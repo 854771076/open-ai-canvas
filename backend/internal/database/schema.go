@@ -21,6 +21,7 @@ func Models() []any {
 		&model.ChannelProtocolSelection{},
 		&model.CloudAgentExecution{},
 		&model.CloudAgentHistoryArchive{},
+		&model.ClientFailure{},
 		&model.UploadReservation{},
 		&model.CloudAgentPiSession{},
 		&model.AgentStorageUsage{},

@@ -8,7 +8,9 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags='-s -w' -o /out/canvas-inspiration-store /src/main.go /src/update.go
 
 # 构建 Vite 前端产物。
-FROM --platform=$BUILDPLATFORM oven/bun:1.3.9 AS web-build
+FROM --platform=$BUILDPLATFORM node:22.19-bookworm-slim AS web-build
+
+COPY --from=oven/bun:1.3.9 /usr/local/bin/bun /usr/local/bin/bun
 
 WORKDIR /app/web
 COPY web/package.json web/bun.lock ./
@@ -31,7 +33,7 @@ ENV CANVAS_BUILD_VERSION=${BUILD_VERSION}
 ENV CANVAS_BUILD_COMMIT=${BUILD_COMMIT}
 ENV CANVAS_BUILD_TIME=${BUILD_TIME}
 # 生产镜像只构建云端工作台前端；Agent Runtime 在后端 Worker 中运行。
-RUN bun test test/module-preload.test.ts && CANVAS_PACKAGED_INSPIRATIONS=1 bun --bun ./node_modules/vite/bin/vite.js build
+RUN bun test test/module-preload.test.ts && CANVAS_PACKAGED_INSPIRATIONS=1 node ./node_modules/vite/bin/vite.js build
 RUN bun scripts/inspiration-content.mjs prepare --package /opt/canvas-inspiration-content/inspiration-content-v1.zip \
     && cd /opt/canvas-inspiration-content && sha256sum inspiration-content-v1.zip > SHA256SUMS
 

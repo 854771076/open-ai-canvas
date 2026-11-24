@@ -465,9 +465,10 @@ var schemaMigrations = []migration{
 		}
 		return nil
 	}},
-	{version: 121, name: "discover_canvases", checksum: "sha256:discover-canvases-v121-20261205", apply: func(tx *gorm.DB) error {
+	{version: 126, name: "discover_canvases", checksum: "sha256:discover-canvases-v121-20261205", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.DiscoverCanvas{}, &model.DiscoverCanvasLike{}, &model.DiscoverCanvasClone{})
 	}},
+	{version: 121, name: "admin_assistant", checksum: "sha256:admin-assistant-v110-20261124", apply: migrateAdminAssistant},
 }
 
 func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {

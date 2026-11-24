@@ -8,9 +8,11 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags='-s -w' -o /out/canvas-inspiration-store /src/main.go /src/update.go
 
 # 构建 Vite 前端产物。
+FROM --platform=$BUILDPLATFORM oven/bun:1.3.9 AS bun-build
+
 FROM --platform=$BUILDPLATFORM node:22.19-bookworm-slim AS web-build
 
-COPY --from=oven/bun:1.3.9 /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=bun-build /usr/local/bin/bun /usr/local/bin/bun
 
 WORKDIR /app/web
 COPY web/package.json web/bun.lock ./

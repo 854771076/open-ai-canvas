@@ -500,6 +500,9 @@ func cloudAgentMediaApprovalPreview(plan *cloudAgentMediaPlan, modelName string)
 	if label := args.dramaVideoApprovalLabel(); label != "" {
 		details = append(details, label)
 	}
+	if args.InheritFromNodeID != "" {
+		details = append(details, "版本来源节点："+truncateRunes(args.InheritFromNodeID, 80))
+	}
 	if modelName != "" {
 		details = append(details, "模型："+truncateRunes(modelName, 120))
 	}

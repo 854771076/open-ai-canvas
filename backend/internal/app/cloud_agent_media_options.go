@@ -24,6 +24,10 @@ func (s *Service) resolveCloudAgentMediaConfiguration(a *cloudAgentMediaArgs, st
 	if err != nil {
 		return err
 	}
+	if a.InheritedOptions != nil {
+		options = *a.InheritedOptions
+	}
+	a.InheritedOptions = &options
 	if selection != nil && !a.ConfigurationChange.includes("model") {
 		a.LogicalModelID, a.ChannelID, a.ChannelModelKey = selection.LogicalModelID, selection.ChannelID, selection.ModelKey
 	}
@@ -106,6 +110,9 @@ func cloudAgentMediaDraftConfiguration(a cloudAgentMediaArgs, doc map[string]any
 				config[key] = value
 			}
 		}
+		if _, exists := config["videoArkPrivateAssetUpload"]; !exists {
+			config["videoArkPrivateAssetUpload"] = meta["arkPrivateAssetUpload"]
+		}
 		options, err = contract.OptionsFromTaskConfig(a.Mode, config)
 		if err != nil {
 			return nil, options, BadAuthRequest("草稿生成配置无效，未提交生成任务")
@@ -152,6 +159,9 @@ func applyCloudAgentMediaDraftOptions(a *cloudAgentMediaArgs, options contract.O
 	}
 	if options.Watermark != nil {
 		a.VideoWatermark = options.Watermark
+	}
+	if options.ArkPrivateAssetUpload != nil {
+		a.VideoArkPrivateAssetUpload = options.ArkPrivateAssetUpload
 	}
 	if options.AudioMode != nil && a.AudioMode == "" {
 		a.AudioMode = *options.AudioMode

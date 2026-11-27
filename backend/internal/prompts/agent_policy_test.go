@@ -16,8 +16,9 @@ func TestLoadAgentPoliciesUsesSingleVersionedContract(t *testing.T) {
 	if strings.Contains(system.Text, "id: cloud-agent-system") || !strings.HasPrefix(system.Text, "# Cloud Agent") {
 		t.Fatalf("metadata leaked into compiled policy body: %q", system.Text)
 	}
-	if len(system.Text) > 12000 {
-		t.Fatalf("single runtime policy exceeds 12KB: %d bytes", len(system.Text))
+	// v24 增加视频观察范围、采样事实与无音频边界，合同约12.7KB，显式保留13KB预算。
+	if len(system.Text) > 13000 {
+		t.Fatalf("single runtime policy exceeds 13KB: %d bytes", len(system.Text))
 	}
 	if media.Text != "" {
 		t.Fatalf("media policy must not be injected a second time: %q", media.Text)
@@ -32,6 +33,7 @@ func TestLoadAgentPoliciesUsesSingleVersionedContract(t *testing.T) {
 		"先调 `drama_get_context`，以其 `readAt` 为准",
 		"`projectWorkflow`", "`segmentIndex` 精读生效全文", "沿用原稿及项目参考", "停在视频草稿和报价之前",
 		"正文完成后必须调用 `drama_project_create`", "默认存草稿", "成功后说明已写入",
+		"canvas_inspect_video", "不分析音频，不编造对白", "未覆盖部分不得说成已读",
 	} {
 		if !strings.Contains(system.Text, phrase) {
 			t.Fatalf("merged system policy lost contract phrase %q", phrase)

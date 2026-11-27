@@ -13072,11 +13072,16 @@
         }
     }
 
-    /* 媒体角标使用固定对比度，避免画布主题和引用激活状态改变其可读性。 */
-    .canvas-node-resource-label {
+    /* 媒体角标保持相同对比度；梳妆台入口放在底部信息区上方，避开右上角编号。 */
+    .canvas-node-resource-label,
+    .canvas-character-dressing-trigger {
         background: var(--canvas-node-media-label-bg);
         color: var(--canvas-node-media-label-ink);
         backdrop-filter: blur(var(--space-2));
+    }
+
+    .canvas-character-dressing-trigger:hover {
+        background: var(--color-neutral-800);
     }
 
     .canvas-node-composer-references {

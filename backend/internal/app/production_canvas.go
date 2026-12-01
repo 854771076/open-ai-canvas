@@ -7,12 +7,12 @@ import (
 	"yingce/backend/internal/model"
 )
 
-func (s *Service) productionCanvasOrigin(userID, id string) (float64, error) {
+func (s *Service) productionCanvasOrigin(userID, id, draftProjectID string) (float64, error) {
 	canvas, err := s.repo.CanvasProjectForUser(userID, id)
 	if err != nil {
 		return 0, NotFound("目标画布不存在或无权访问")
 	}
-	if canvas.ProjectID != "" {
+	if canvas.ProjectID != "" && canvas.ProjectID != draftProjectID {
 		return 0, productionError(409, "production_canvas_link_conflict", "请选择尚未关联其他短剧项目的个人画布")
 	}
 	var payload struct {

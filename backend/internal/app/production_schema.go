@@ -20,7 +20,12 @@ func ProductionToolSchema(name string) map[string]any {
 	case "production_input_create":
 		return object(map[string]any{"name": str("作品名称"), "text": str("UTF-8 小说或剧本文本；大文本可用同名 REST 工具上传")}, "text")
 	case "production_preview":
-		return object(map[string]any{"request": map[string]any{"type": "object", "description": "CreateDramaRequest；可从 capabilities.defaultRequest 复制，填 name、chapters、settings.models。模型选择来自 capabilities.models。", "properties": map[string]any{"name": str("作品名称"), "chapters": map[string]any{"type": "array", "items": object(map[string]any{"title": str("章标题"), "text": str("章正文")}, "text")}, "settings": map[string]any{"type": "object", "description": "短剧模型、风格、画幅、时长及审阅设置"}, "sourceFormat": map[string]any{"type": "string", "enum": []string{"novel", "script", "storyboard"}}, "selectedChapters": map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 0}}}}, "inputId": str("可使用输入工具返回的 inputId 代替 chapters"), "limits": limits, "destinationCanvasId": str("可选：本人尚未关联短剧项目的个人画布 ID，成片追加回填")}, "request", "limits")
+		return object(map[string]any{
+			"request": map[string]any{"type": "object", "description": "CreateDramaRequest；可从 capabilities.defaultRequest 复制，填 name、chapters、settings.models。模型选择来自 capabilities.models。", "properties": map[string]any{"name": str("作品名称"), "chapters": map[string]any{"type": "array", "items": object(map[string]any{"title": str("章标题"), "text": str("章正文")}, "text")}, "settings": map[string]any{"type": "object", "description": "短剧模型、风格、画幅、时长及审阅设置"}, "sourceFormat": map[string]any{"type": "string", "enum": []string{"novel", "script", "storyboard"}}, "selectedChapters": map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 0}}}},
+			"inputId": str("可使用输入工具返回的 inputId 代替 chapters"), "limits": limits,
+			"destinationCanvasId": str("可选：本人未关联项目或关联本次草稿的个人画布 ID，成片追加回填"),
+			"draftProjectId":      str("可选：本人尚未开工的草稿 ID；授权后在原项目启动，草稿版本由服务端冻结"),
+		}, "request", "limits")
 	case "production_start":
 		return object(map[string]any{"previewId": str("预览返回的 previewId"), "digest": str("预览返回的 digest"), "idempotencyKey": key}, "previewId", "digest", "idempotencyKey")
 	case "production_get", "production_artifacts":

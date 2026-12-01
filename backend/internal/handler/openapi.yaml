@@ -86,7 +86,7 @@ paths:
     post:
       tags: [integration]
       summary: 页面和 Skill 共用生产工具入口
-      description: 业务参数以生产 MCP 工具 Schema 为准。启动使用 previewId、digest、idempotencyKey；控制使用 runId、action、expectedRevision、idempotencyKey。Token 身份和额度由服务端解析。
+      description: 业务参数以生产 MCP 工具 Schema 为准。预检可传 draftProjectId，在服务端冻结版本后于原草稿项目启动；启动使用 previewId、digest、idempotencyKey；控制使用 runId、action、expectedRevision、idempotencyKey。Token 身份和额度由服务端解析。
       security: [{sessionCookie: []}, {productionBearer: []}]
       requestBody:
         required: true

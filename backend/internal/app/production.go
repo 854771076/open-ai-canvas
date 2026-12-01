@@ -34,6 +34,8 @@ type ProductionPreviewRequest struct {
 	Limits              ProductionLimits   `json:"limits"`
 	DestinationCanvasID string             `json:"destinationCanvasId,omitempty"`
 	CanvasDeliveryY     float64            `json:"canvasDeliveryY,omitempty"`
+	DraftProjectID      string             `json:"draftProjectId,omitempty"`
+	DraftRevision       int64              `json:"draftRevision,omitempty"`
 }
 type ProductionPreviewView struct {
 	ID           string             `json:"previewId"`
@@ -173,7 +175,7 @@ func (s *Service) PreviewProduction(p *ProductionPrincipal, req ProductionPrevie
 		return ProductionPreviewView{}, err
 	}
 	if req.DestinationCanvasID != "" {
-		y, err := s.productionCanvasOrigin(p.UserID, req.DestinationCanvasID)
+		y, err := s.productionCanvasOrigin(p.UserID, req.DestinationCanvasID, req.DraftProjectID)
 		if err != nil {
 			return ProductionPreviewView{}, err
 		}
@@ -220,7 +222,18 @@ func (s *Service) PreviewProduction(p *ProductionPrincipal, req ProductionPrevie
 	if err := ProductionRenderReady(); err != nil {
 		return ProductionPreviewView{}, productionError(503, "production_render_unavailable", err.Error())
 	}
-	creation, err := s.prepareDramaCreation(p.UserID, newID(), req.Request)
+	projectID := newID()
+	if req.DraftProjectID != "" {
+		project, draft, err := s.dramaForUser(p.UserID, req.DraftProjectID)
+		if err != nil {
+			return ProductionPreviewView{}, err
+		}
+		if draft.Status != model.DramaStatusDraft {
+			return ProductionPreviewView{}, BadAuthRequest("只能从尚未开工的草稿启动生产")
+		}
+		projectID, req.DraftRevision = project.ID, draft.Revision
+	}
+	creation, err := s.prepareDramaCreation(p.UserID, projectID, req.Request)
 	if err != nil {
 		return ProductionPreviewView{}, err
 	}
@@ -295,7 +308,11 @@ func (s *Service) StartProduction(p *ProductionPrincipal, req ProductionStartReq
 	if err = json.Unmarshal([]byte(preview.RequestJSON), &frozen); err != nil {
 		return ProductionRunView{}, err
 	}
-	creation, err := s.prepareDramaCreation(p.UserID, newID(), frozen.Request)
+	projectID := newID()
+	if frozen.DraftProjectID != "" {
+		projectID = frozen.DraftProjectID
+	}
+	creation, err := s.prepareDramaCreation(p.UserID, projectID, frozen.Request)
 	if err != nil {
 		return ProductionRunView{}, err
 	}
@@ -318,7 +335,17 @@ func (s *Service) StartProduction(p *ProductionPrincipal, req ProductionStartReq
 		if err = repo.CreateProductionRun(&run); err != nil {
 			return err
 		}
-		if err = repo.CreateDramaProject(&creation.project, creation.chapters, &creation.production, creation.episodes...); err != nil {
+		if frozen.DraftProjectID != "" {
+			project, err := repo.ProjectForUser(p.UserID, frozen.DraftProjectID)
+			if err != nil {
+				return err
+			}
+			creation.project.CreatedAt = project.CreatedAt
+			// 草稿版本与预检一起冻结，授权后不能覆盖另一个窗口后来保存的内容。
+			if err = repo.ReplaceDramaDraft(&creation.project, creation.chapters, &creation.production, creation.episodes, frozen.DraftRevision); err != nil {
+				return err
+			}
+		} else if err = repo.CreateDramaProject(&creation.project, creation.chapters, &creation.production, creation.episodes...); err != nil {
 			return err
 		}
 		return repo.AddProductionEvent(run.ID, "started", "")
@@ -332,6 +359,9 @@ func (s *Service) StartProduction(p *ProductionPrincipal, req ProductionStartReq
 		}
 		if errors.Is(err, repository.ErrProjectNameConflict) {
 			return ProductionRunView{}, dramaNameConflict()
+		}
+		if errors.Is(err, repository.ErrProductionConflict) || errors.Is(err, repository.ErrDramaDraftStarted) {
+			return ProductionRunView{}, productionError(409, "production_preview_expired", "草稿已变化，请重新预检后授权")
 		}
 		return ProductionRunView{}, err
 	}

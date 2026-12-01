@@ -8,7 +8,7 @@
 | --- | --- |
 | capabilities | `{}` |
 | input_create | `{text,name?}`，UTF-8 TXT/Markdown |
-| preview | `{request,inputId?,limits,destinationCanvasId?}` |
+| preview | `{request,inputId?,limits,destinationCanvasId?,draftProjectId?}`，草稿在原项目启动，预检后变更则需重新授权 |
 | start | `{previewId,digest,idempotencyKey}`，引用已冻结预览，不重复提交 request/limits |
 | get | `{runId}` |
 | list | `{}`，当前无分页或筛选参数 |

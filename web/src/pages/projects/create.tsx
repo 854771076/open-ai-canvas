@@ -284,7 +284,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     const prefill = routeState?.prefill;
     const handedRef = useRef(false);
     // 画布分镜带过来的原画布：作品创建后关联过去，成为它的精修画布。
-    const linkCanvasRef = useRef<string | undefined>(undefined);
+    const linkCanvasRef = useRef<string | undefined>(draft?.form.destinationCanvasId);
     useEffect(() => {
         if (handedRef.current || (!handedFile && !prefill?.text)) return;
         handedRef.current = true;
@@ -319,14 +319,14 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                 episodeMode,
                 // 没选中的章节照常上传，保存为预留章节，之后在制作台加入。
                 ...(allSelected ? {} : { selectedChapters: selectedIndexes }),
-                ...(start ? {} : { draft: { sourceText, styleId } }),
+                ...(start ? {} : { draft: { sourceText, styleId, destinationCanvasId: linkCanvasRef.current } }),
             };
             return draftId ? saveDramaDraft(draftId, input) : createDrama(input);
         },
         onSuccess: async (summary, start) => {
             const canvasId = linkCanvasRef.current;
             if (canvasId) {
-                linkCanvasRef.current = undefined;
+                if (start) linkCanvasRef.current = undefined;
                 const { warning } = await linkCanvasToDrama(canvasId, summary.project.id);
                 if (warning) message.warning(warning);
             }
@@ -389,6 +389,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                         <h1>新建短剧</h1>
                         {recommendation && <span className="drama-step-note">平台推荐 · {recommendation.name}</span>}
                     </header>
+                    <ProductionStartRecovery />
                     <div className="drama-compose-formats">
                         <SourceFormatPicker value={sourceFormat} onChange={setSourceFormat} row />
                         {sourceFormat === "storyboard" && (
@@ -808,10 +809,40 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                         ) : null}
                         {estimate?.note ? <div className="text-[var(--fs-micro)] text-foreground/40">{estimate.note}</div> : null}
                         {!selectedIndexes.length ? <div className="text-[var(--fs-tiny)] text-[var(--status-error)]">请至少选择 1 章</div> : null}
-                        <Button type="primary" size="large" block icon={<Play className="size-4" />} disabled={!canStart} loading={create.isPending && create.variables === true} onClick={() => create.mutate(true)}>
-                            {productionRoute?.start ?? (mediaMode === "manual" ? "开始改编剧本与分镜" : "按自定义路线开工")}
-                            {reservedCount && selectedIndexes.length ? `（${formatCount(selectedIndexes.length)} 章）` : ""}
-                        </Button>
+                        <Checkbox
+                            checked={automaticFinal}
+                            onChange={(event) => {
+                                setAutomaticFinal(event.target.checked);
+                                if (event.target.checked) {
+                                    setMediaMode("auto");
+                                    setReviewMode("auto");
+                                }
+                            }}
+                        >
+                            后台自动成片（显式授权后开工）
+                        </Checkbox>
+                        {automaticFinal ? (
+                            <ProductionLaunch
+                                disabled={!canStart}
+                                draftProjectId={draftId}
+                                destinationCanvasId={linkCanvasRef.current}
+                                getRequest={() => ({
+                                    name: name.trim(),
+                                    chapters: analysis!.chapters.map((chapter) => ({ title: chapter.title, text: chapter.text })),
+                                    settings: { ...settings, models: resolvedModels },
+                                    budgetMicrocredits: Math.round((budgetCredits || 0) * 1000000),
+                                    start: true,
+                                    sourceFormat,
+                                    episodeMode,
+                                    ...(allSelected ? {} : { selectedChapters: selectedIndexes }),
+                                })}
+                            />
+                        ) : (
+                            <Button type="primary" size="large" block icon={<Play className="size-4" />} disabled={!canStart} loading={create.isPending && create.variables === true} onClick={() => create.mutate(true)}>
+                                {productionRoute?.start ?? (mediaMode === "manual" ? "开始改编剧本与分镜" : "按自定义路线开工")}
+                                {reservedCount && selectedIndexes.length ? `（${formatCount(selectedIndexes.length)} 章）` : ""}
+                            </Button>
+                        )}
                         <Button size="large" block disabled={!canSaveDraft} loading={create.isPending && create.variables === false} onClick={() => create.mutate(false)}>
                             保存为草稿
                         </Button>

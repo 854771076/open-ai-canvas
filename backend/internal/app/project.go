@@ -369,7 +369,7 @@ func (s *Service) DeleteProject(userID string, id string) error {
 		if e != nil && !errors.Is(e, gorm.ErrRecordNotFound) {
 			return e
 		}
-		if e == nil && parseDramaSettings(production.SettingsJSON).AutomaticFinal {
+		if e == nil && parseDramaSettings(production.SettingsJSON).AutomaticFinal && production.Status != model.DramaStatusDraft {
 			return productionError(409, "production_history_referenced", "该作品仍由生产运行和交付记录引用，暂不支持删除")
 		}
 	}

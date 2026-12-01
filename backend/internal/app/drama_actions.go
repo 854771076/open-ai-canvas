@@ -134,6 +134,9 @@ func (s *Service) SetDramaRunning(userID string, projectID string, running bool)
 		return DramaSummary{}, err
 	}
 	if running {
+		if parseDramaSettings(productionRow.SettingsJSON).AutomaticFinal {
+			return DramaSummary{}, BadAuthRequest("自动成片草稿必须从生产预检与有限授权入口启动")
+		}
 		if err := s.resumeDrama(productionRow); err != nil {
 			return DramaSummary{}, err
 		}

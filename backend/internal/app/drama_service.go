@@ -199,7 +199,7 @@ func (s *Service) prepareDramaCreation(userID string, projectID string, req Crea
 
 // CreateDrama 一次性写入项目、小说章节与制作控制面；start=true 时立即进入自动制作，否则保存为草稿。
 func (s *Service) CreateDrama(userID string, req CreateDramaRequest) (DramaSummary, error) {
-	if req.Settings.AutomaticFinal {
+	if req.Start && req.Settings.AutomaticFinal {
 		return DramaSummary{}, BadAuthRequest("自动成片必须从生产预检与有限授权入口启动")
 	}
 	creation, err := s.prepareDramaCreation(userID, newID(), req)
@@ -219,7 +219,7 @@ func (s *Service) CreateDrama(userID string, req CreateDramaRequest) (DramaSumma
 // SaveDramaDraft 用创建页的完整表单整体替换一个从未开工的草稿：名称、原文章节、选章、设置与预算；
 // start=true 时替换后直接开工。已开工（状态不再是草稿或已有作业）的作品拒绝，避免覆盖已产出的内容。
 func (s *Service) SaveDramaDraft(userID string, projectID string, req CreateDramaRequest) (DramaSummary, error) {
-	if req.Settings.AutomaticFinal {
+	if req.Start && req.Settings.AutomaticFinal {
 		return DramaSummary{}, BadAuthRequest("自动成片必须从生产预检与有限授权入口启动")
 	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)

@@ -21,7 +21,7 @@ export type ProductionRun = ProductionLimits & {
     createdAt?: string;
 };
 export type ProductionPreview = { previewId: string; digest: string; readyToStart: boolean; reason?: string; request: CreateDramaInput; limits: ProductionLimits; estimate?: DramaEstimate; expiresAt?: string };
-export type ProductionStartInput = { request: CreateDramaInput; limits: ProductionLimits; destinationCanvasId?: string };
+export type ProductionStartInput = { request: CreateDramaInput; limits: ProductionLimits; destinationCanvasId?: string; draftProjectId?: string };
 export type ProductionStartReceipt = { previewId: string; digest: string; idempotencyKey: string };
 
 export function getProductionSetup(signal?: AbortSignal) {

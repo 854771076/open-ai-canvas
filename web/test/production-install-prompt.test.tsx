@@ -97,6 +97,93 @@ test("真实创建页刷新后不依赖正文或推荐配置即可核对原启�
     }
 });
 
+test("真实创建页保存自动成片草稿，并将原项目传给生产预检", async () => {
+    const { default: DramaCreatePage } = await import("../src/pages/projects/create");
+    const previous = useUserStore.getState();
+    useUserStore.setState({ user: { id: "draft-owner", username: "owner", displayName: "owner", role: "user", status: "active" } });
+    const choice = { channelId: "channel", modelKey: "model" };
+    const settings = {
+        automaticFinal: true,
+        aspectRatio: "9:16",
+        episodeMode: "chapter",
+        chaptersPerEpisode: 1,
+        episodeSeconds: 60,
+        reviewMode: "auto",
+        mediaMode: "auto",
+        videoContinuity: "parallel",
+        models: { text: choice, image: choice, video: choice },
+        storyboard: { segmentMode: "fixed", segmentSeconds: 5, segmentMinSeconds: 3, segmentMaxSeconds: 10, pacing: "rapid", dialogue: "dense", transition: "auto", transitionMs: 150, performance: 5, cameraMotion: 3 },
+    };
+    const draft = { projectId: "original-draft", name: "原项目草稿", settings, sourceFormat: "novel", budgetMicrocredits: 10000000, selectedChapters: [0], chapterCount: 1, form: { sourceText: "第一章 重逢\n两人在车站重逢。" } };
+    const get = spyOn(http, "get").mockImplementation((async (url: string) => {
+        if (url.endsWith("/draft")) return draft;
+        if (url.endsWith("/models")) return { defaults: settings.models, options: { text: [], image: [], video: [] } };
+        if (url.endsWith("/asset-schemes")) return { schemes: [], scenePrompt: "", propPrompt: "" };
+        return {};
+    }) as typeof http.get);
+    const saved: Array<{ start: boolean; settings: typeof settings }> = [];
+    const put = spyOn(http, "put").mockImplementation((async (_url: string, input: unknown) => {
+        saved.push(input as (typeof saved)[number]);
+        return { project: { id: draft.projectId }, production: { status: "draft", settings }, episodes: [], jobCounts: { queued: 0, running: 0, failed: 0 }, inbox: [], inboxFailureCount: 0, inboxRetryCounts: { images: 0, videos: 0 }, inboxCount: 0 };
+    }) as typeof http.put);
+    const calls: Array<{ tool: string; arguments: { draftProjectId?: string } }> = [];
+    const post = spyOn(http, "post").mockImplementation((async (url: string, input: unknown) => {
+        if (url.endsWith("/estimate")) return { episodes: 1, shots: 2, images: 3, videos: 2, textCalls: 3, minMicrocredits: 1000000, maxMicrocredits: 2000000, sampleMicrocredits: 1000000, priced: true, note: "", durationMinutes: 1 };
+        if (url.endsWith("/call")) calls.push(input as (typeof calls)[number]);
+        return { previewId: "preview", digest: "digest", readyToStart: false, request: { name: draft.name }, limits: { budgetMicrocredits: 10000000, maxTasks: 100, maxVideoSeconds: 600 } };
+    }) as typeof http.post);
+    const success = mock(() => undefined);
+    const error = mock(() => undefined);
+    const context = spyOn(App, "useApp").mockReturnValue({ message: { success, error, warning: mock(() => undefined) } } as unknown as ReturnType<typeof App.useApp>);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const click = async (label: string) =>
+        act(async () => {
+            Array.from(host.querySelectorAll("button"))
+                .find((b) => b.textContent?.includes(label))!
+                .click();
+            await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+    client.setQueryData(["drama-models"], { defaults: settings.models, options: { text: [], image: [], video: [] } });
+    client.setQueryData(["drama-asset-schemes"], { schemes: [], scenePrompt: "", propPrompt: "" });
+    try {
+        await act(async () => {
+            root.render(
+                <QueryClientProvider client={client}>
+                    <MemoryRouter initialEntries={["/projects/new?draft=original-draft"]}>
+                        <DramaCreatePage />
+                    </MemoryRouter>
+                </QueryClientProvider>,
+            );
+        });
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 60));
+        });
+        expect(host.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked).toBe(true);
+        expect(Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("保存为草稿"))!.disabled, host.textContent || "").toBe(false);
+        await click("保存为草稿");
+        expect(saved).toHaveLength(1);
+        expect(saved[0].start).toBe(false);
+        expect(saved[0].settings.automaticFinal).toBe(true);
+        expect(success).toHaveBeenCalledWith("已保存为草稿，可在作品列表里继续编辑");
+        expect(error).not.toHaveBeenCalled();
+        await click("预检一键生产");
+        expect(calls).toHaveLength(1);
+        expect(calls[0].arguments.draftProjectId).toBe(draft.projectId);
+    } finally {
+        await act(async () => root.unmount());
+        client.clear();
+        host.remove();
+        get.mockRestore();
+        put.mockRestore();
+        post.mockRestore();
+        context.mockRestore();
+        useUserStore.setState(previous);
+    }
+});
+
 test("启动使用服务端预览身份，响应丢失后刷新复用原请求，按账号隔离且不存正文", async () => {
     const previous = useUserStore.getState();
     const owner = { id: "production-owner", username: "owner", displayName: "owner", role: "user" as const, status: "active" as const };

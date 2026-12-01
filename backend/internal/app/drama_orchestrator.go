@@ -2428,7 +2428,7 @@ func (s *Service) submitDramaTask(userID string, req CreateTaskRequest, job *mod
 	prepare := &creationTaskPreparation{}
 	if run, err := s.repo.ProductionRunForProject(job.ProjectID); err == nil {
 		// 复用已存在的最高收费合同，文本按量结算也不能突破本次已预占报价。
-		req.admission = &taskAdmission{MaxCharge: run.BudgetMicrocredits - run.CommittedMicrocredits}
+		req.admission = &taskAdmission{ID: newID(), MaxCharge: run.BudgetMicrocredits - run.CommittedMicrocredits}
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}

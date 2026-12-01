@@ -387,6 +387,10 @@ func (s *Service) GetProduction(p *ProductionPrincipal, id string) (ProductionRu
 	if err != nil {
 		return ProductionRunView{}, err
 	}
+	return productionRunView(run, summary), nil
+}
+
+func productionRunView(run *model.ProductionRun, summary DramaSummary) ProductionRunView {
 	view := ProductionRunView{ProductionRun: *run, RunID: run.ID, Stage: summary.Production.Stage, Episodes: summary.Episodes, AllowedActions: []string{}}
 	if run.Status == "running" {
 		view.AllowedActions = []string{"pause", "cancel"}
@@ -408,33 +412,48 @@ func (s *Service) GetProduction(p *ProductionPrincipal, id string) (ProductionRu
 	if run.Status == "paused" {
 		view.AllowedActions = []string{"resume", "retry", "cancel"}
 	}
-	if totals, e := s.repo.DramaProduction(run.ProjectID); e == nil {
-		if b, e := s.dramaBillingTotals(totals); e == nil {
-			view.ChargedMicrocredits = b.ChargedMicrocredits()
-			view.HeldMicrocredits = b.HeldMicrocredits()
-		}
-	}
-	return view, nil
+	view.ChargedMicrocredits = summary.Production.SpentMicrocredits
+	view.HeldMicrocredits = summary.Production.HeldMicrocredits
+	return view
 }
 
 func (s *Service) ListProductions(p *ProductionPrincipal) ([]ProductionRunView, error) {
 	if _, err := s.productionUser(p, false); err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.ProductionRuns(p.UserID)
+	rows, err := s.repo.ProductionRuns(p.UserID, p.CredentialID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ProjectID)
+	}
+	summaries, err := s.repo.ProductionListSummaries(p.UserID, ids)
+	if err != nil {
+		return nil, err
+	}
+	billing, err := s.repo.DramaBillingTotals(p.UserID, ids)
 	if err != nil {
 		return nil, err
 	}
 	out := []ProductionRunView{}
 	for _, row := range rows {
-		if p.CredentialID != "" && row.CredentialID != p.CredentialID {
-			continue
+		item, ok := summaries[row.ProjectID]
+		if !ok {
+			return nil, NotFound("生产运行关联的短剧不存在")
 		}
-		v, e := s.GetProduction(p, row.ID)
-		if e != nil {
-			return nil, e
+		settings := parseDramaSettings(item.SettingsJSON)
+		totals := billing[row.ProjectID]
+		summary := DramaSummary{Production: DramaProductionView{
+			Stage: item.Stage, Status: item.Status, PauseReason: item.PauseReason,
+			SpentMicrocredits: totals.ChargedMicrocredits(), HeldMicrocredits: totals.HeldMicrocredits(),
+		}, InboxFailureCount: int(item.Failures)}
+		// 与详情的下一步规则保持一致：失败优先于审阅；列表不携带完整分集与正文。
+		if item.Failures == 0 && (item.PromptReviews > 0 || item.RewriteReviews > 0 || settings.ReviewMode == DramaReviewEvery && item.UnapprovedReviews > 0 || settings.ReviewMode == DramaReviewSample && !item.SampleApproved && item.SampleReady > 0) {
+			summary.Production.NextAction.Action = DramaNextActionReview
 		}
-		out = append(out, v)
+		out = append(out, productionRunView(&row, summary))
 	}
 	return out, nil
 }
@@ -776,6 +795,14 @@ func (s *Service) ensureManualProductionTask(userID, id string) error {
 		return err
 	}
 	if parseDramaSettings(production.SettingsJSON).AutomaticFinal {
+		run, err := s.repo.ProductionRunForProject(id)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		// 终态之后由用户重新提交的精修走普通任务计费，不续用已结束的有限生产授权。
+		if err == nil && (run.Status == "completed" || run.Status == "cancelled" || run.Status == "failed") {
+			return nil
+		}
 		return productionError(409, "production_managed_task", "自动生产任务只能通过生产运行的有限重试入口提交")
 	}
 	return nil

@@ -1,11 +1,18 @@
 import { useRef, useState } from "react";
-import { Alert, App, Button, Input, InputNumber, Popconfirm, Spin } from "antd";
+import { Alert, App, Button, Input, InputNumber, Popconfirm, Skeleton } from "antd";
+import { ArrowUpRight, BookOpen, Cable, ChevronDown, Copy, KeyRound, Plus, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { useUserStore } from "@/stores/use-user-store";
-import { controlProduction, createProductionToken, getProductionSetup, listProductionRuns, listProductionTokens, revokeProductionToken, type ProductionLimits } from "@/services/api/production";
+import { AppDrawer } from "@/components/ui/product/app-drawer";
+import { StatusBadge, type StatusBadgeProps } from "@/components/ui/base/badges/status-badge";
+import { controlProduction, createProductionToken, getProductionSetup, listProductionRuns, listProductionTokens, revokeProductionToken, type ProductionCredential, type ProductionLimits } from "@/services/api/production";
 import { ProductionInstallPrompt } from "./production-install-prompt";
+import { ProductionGuide } from "./production-guide";
 import { productionReasonLabel, productionStageLabel, productionStatusLabel } from "@/lib/drama/production-labels";
+import "./production-pane.css";
+
+const runTones: Record<string, StatusBadgeProps["tone"]> = { completed: "success", running: "loading", queued: "loading", blocked: "warning", waiting_review: "warning", paused: "neutral", failed: "error" };
 
 export function ProductionPane() {
     const userId = useUserStore((state) => state.user?.id);
@@ -22,6 +29,8 @@ function ProductionAccountPane({ userId }: { userId: string }) {
     const [maxTasks, setMaxTasks] = useState<number | null>(100);
     const [maxVideoSeconds, setMaxVideoSeconds] = useState<number | null>(600);
     const [token, setToken] = useState("");
+    const [guideOpen, setGuideOpen] = useState(false);
+    const [authorizationOpen, setAuthorizationOpen] = useState(false);
     const controlKeys = useRef(new Map<string, string>());
     const setup = useQuery({ queryKey: ["production-setup", userId], queryFn: ({ signal }) => getProductionSetup(signal), gcTime: 0 });
     const tokens = useQuery({ queryKey: ["production-tokens", userId], queryFn: ({ signal }) => listProductionTokens(signal), gcTime: 0 });
@@ -55,154 +64,306 @@ function ProductionAccountPane({ userId }: { userId: string }) {
         },
     });
     const valid = name.trim() && days && credits && maxTasks && maxVideoSeconds && [days, credits * 1000000, maxTasks, maxVideoSeconds].every((value) => Number.isSafeInteger(value) && value > 0);
+    const now = Date.now();
+    const activeTokens = (tokens.data?.items || []).filter((item) => !item.revokedAt && new Date(item.expiresAt).getTime() > now);
+    const inactiveTokens = (tokens.data?.items || []).filter((item) => !activeTokens.includes(item));
+    const closeAuthorization = () => {
+        setToken("");
+        setAuthorizationOpen(false);
+    };
+    const renderCredential = (item: ProductionCredential) => (
+        <div key={item.id} className="production-credential">
+            <KeyRound size={17} aria-hidden />
+            <div className="production-credential-copy">
+                <strong>{item.name}</strong>
+                <p>
+                    {formatLimits(item)}
+                    <span className="production-separator">·</span>到期 {formatProductionDate(item.expiresAt)}
+                </p>
+            </div>
+            {item.revokedAt ? (
+                <StatusBadge label="已撤销" />
+            ) : new Date(item.expiresAt).getTime() <= now ? (
+                <StatusBadge label="已过期" />
+            ) : (
+                <Popconfirm title="撤销后此 Token 无法继续生产，是否撤销？" onConfirm={() => revoke.mutateAsync(item.id)}>
+                    <Button danger loading={revoke.isPending && revoke.variables === item.id}>
+                        撤销授权
+                    </Button>
+                </Popconfirm>
+            )}
+        </div>
+    );
+    const copyEndpoint = async () => {
+        if (!setup.data?.mcpUrl) return;
+        try {
+            await navigator.clipboard.writeText(setup.data.mcpUrl);
+            message.success("已复制 MCP 地址");
+        } catch {
+            message.warning("剪贴板不可用，请选中地址手动复制");
+        }
+    };
     return (
-        <div className="space-y-6">
-            <div className="settings-pane-header">
+        <div className="production-pane">
+            <header className="production-heading">
                 <div>
                     <h2>Agent 生产接入</h2>
-                    <p>连接本站生产 MCP 与 Skill；安装连接后，按有限授权启动短剧生产。</p>
+                    <p>把短剧生产连接到外部 Agent，让创作在后台持续进行。</p>
                 </div>
-            </div>
-            <section className="settings-section space-y-3">
+                <Button icon={<BookOpen size={15} aria-hidden />} onClick={() => setGuideOpen(true)}>
+                    接入文档
+                </Button>
+            </header>
+
+            <section className="production-connect" aria-labelledby="production-connect-title">
+                <div className="production-connect-heading">
+                    <div className="production-icon">
+                        <Cable aria-hidden />
+                    </div>
+                    <div className="production-connect-copy">
+                        <h3 id="production-connect-title">连接你的 Agent</h3>
+                        <p>复制安装提示词，交给 Codex、Claude Code 或其他 MCP 宿主。</p>
+                    </div>
+                    {setup.data && <StatusBadge tone={setup.data.enabled ? "success" : "warning"} label={setup.data.enabled ? "自动生产已开放" : "自动生产未开放"} />}
+                </div>
                 {setup.isPending ? (
-                    <Spin />
+                    <Skeleton active paragraph={{ rows: 2 }} title={false} />
                 ) : setup.isError ? (
                     <Alert type="error" title={setup.error.message} action={<Button onClick={() => void setup.refetch()}>重试</Button>} />
                 ) : (
                     <>
                         {!setup.data.enabled && <Alert type="warning" title={setup.data.reason || "本站暂未开放自动生产"} />}
-                        <p className="break-all text-sm">
-                            站点：{setup.data.site}
-                            <br />
-                            MCP：{setup.data.mcpUrl}
-                            <br />
-                            认证：{setup.data.authMethods.join("、")}
-                        </p>
+                        <div className="production-endpoint">
+                            <div>
+                                <span>MCP 服务地址</span>
+                                <code>{setup.data.mcpUrl}</code>
+                            </div>
+                            <Button icon={<Copy size={15} aria-hidden />} aria-label="复制 MCP 服务地址" onClick={() => void copyEndpoint()} />
+                        </div>
+                        <div className="production-connection-meta">
+                            <span>Streamable HTTP</span>
+                            <span>{setup.data.authMethods.map((method) => (method === "bearer" ? "Bearer Token" : method)).join("、")}</span>
+                            <span>个人空间</span>
+                        </div>
                         <ProductionInstallPrompt prompt={setup.data.installPrompt} />
-                        <p className="text-sm text-muted-foreground">安装只授权接入配置与只读验证。请在宿主的安全凭据配置中填写 Token，不要将 Token 发到聊天。</p>
+                        <p className="production-security">
+                            <ShieldCheck size={15} aria-hidden />
+                            安装仅连接服务，不会启动收费任务。生产前请单独创建有限授权。
+                        </p>
                     </>
                 )}
             </section>
-            <section className="settings-section space-y-3">
-                <h3>有限生产授权</h3>
-                <div className="grid gap-3 sm:grid-cols-2">
-                    <label>
-                        授权名称
-                        <Input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
-                    </label>
-                    <label>
-                        有效天数
-                        <InputNumber className="!w-full" min={1} max={365} precision={0} value={days} onChange={setDays} />
-                    </label>
-                    <label>
-                        累计积分上限
-                        <InputNumber className="!w-full" min={1} precision={0} value={credits} onChange={setCredits} />
-                    </label>
-                    <label>
-                        累计任务上限
-                        <InputNumber className="!w-full" min={1} precision={0} value={maxTasks} onChange={setMaxTasks} />
-                    </label>
-                    <label>
-                        累计视频秒数上限
-                        <InputNumber className="!w-full" min={1} precision={0} value={maxVideoSeconds} onChange={setMaxVideoSeconds} />
-                    </label>
-                </div>
-                <Button
-                    loading={create.isPending}
-                    disabled={!valid || !setup.data?.enabled || Boolean(token)}
-                    onClick={() => create.mutate({ name: name.trim(), days: days!, budgetMicrocredits: credits! * 1000000, maxTasks: maxTasks!, maxVideoSeconds: maxVideoSeconds! })}
-                >
-                    创建生产 Token
-                </Button>
-                {token && (
-                    <div className="space-y-2">
-                        <Alert type="warning" title="Token 仅展示这一次，请保存在宿主安全凭据配置中" />
-                        <Input.TextArea readOnly value={token} aria-label="一次性生产 Token" />
-                        <Button onClick={() => setToken("")}>已安全保存，关闭显示</Button>
+
+            <section className="production-section" aria-labelledby="production-authorization-title">
+                <div className="production-section-heading">
+                    <div>
+                        <h3 id="production-authorization-title">
+                            有限生产授权 <span className="production-count">{activeTokens.length}</span>
+                        </h3>
+                        <p>为每个 Agent 设置独立额度，随时撤销。</p>
                     </div>
-                )}
+                    <Button icon={<Plus size={15} aria-hidden />} disabled={!setup.data?.enabled} onClick={() => setAuthorizationOpen(true)}>
+                        新建授权
+                    </Button>
+                </div>
                 {tokens.isError && <Alert type="error" title={tokens.error.message} action={<Button onClick={() => void tokens.refetch()}>重试</Button>} />}
                 {tokens.isPending ? (
-                    <Spin />
-                ) : tokens.data?.items.length === 0 ? (
-                    <p>尚无生产授权。</p>
-                ) : (
-                    tokens.data?.items.map((item) => (
-                        <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3">
-                            <div>
-                                <b>{item.name}</b>
-                                <p className="text-sm text-muted-foreground">
-                                    到期：{item.expiresAt} · {formatLimits(item)}
-                                    {item.revokedAt ? " · 已撤销" : ""}
-                                </p>
-                            </div>
-                            <Popconfirm title="撤销后此 Token 无法继续生产，是否撤销？" onConfirm={() => revoke.mutateAsync(item.id)}>
-                                <Button danger disabled={Boolean(item.revokedAt)} loading={revoke.isPending && revoke.variables === item.id}>
-                                    撤销授权
-                                </Button>
-                            </Popconfirm>
+                    <Skeleton active paragraph={{ rows: 1 }} title={false} />
+                ) : !tokens.isError && activeTokens.length === 0 ? (
+                    <div className="production-empty">
+                        <KeyRound aria-hidden />
+                        <div>
+                            <strong>还没有有效授权</strong>
+                            <p>完成安装后，新建授权并将 Token 保存在 Agent 的安全凭据配置中。</p>
                         </div>
-                    ))
+                    </div>
+                ) : (
+                    <div className="production-credentials">{activeTokens.map(renderCredential)}</div>
+                )}
+                {inactiveTokens.length > 0 && (
+                    <details className="production-archive">
+                        <summary>
+                            已失效授权（{inactiveTokens.length}）<ChevronDown size={15} aria-hidden />
+                        </summary>
+                        <div className="production-credentials">{inactiveTokens.map(renderCredential)}</div>
+                    </details>
                 )}
             </section>
-            <section className="settings-section space-y-3">
-                <div className="flex items-center justify-between">
-                    <h3>后台生产运行</h3>
-                    <Button onClick={() => void runs.refetch()} loading={runs.isFetching}>
+
+            <section className="production-section" aria-labelledby="production-runs-title">
+                <div className="production-section-heading">
+                    <div>
+                        <h3 id="production-runs-title">后台生产运行</h3>
+                        <p>关掉浏览器后继续生产，回到这里查看进度和成片。</p>
+                    </div>
+                    <Button icon={<RefreshCw size={15} aria-hidden />} onClick={() => void runs.refetch()} loading={runs.isFetching}>
                         刷新
                     </Button>
                 </div>
-                <Link to="/projects/new?production=1">创建自动成片任务</Link>
                 {runs.isError && <Alert type="error" title={runs.error.message} />}
                 {runs.isPending ? (
-                    <Spin />
-                ) : runs.data?.items.length === 0 ? (
-                    <p>暂无后台生产运行。</p>
+                    <Skeleton active paragraph={{ rows: 3 }} title={false} />
+                ) : !runs.isError && runs.data?.items.length === 0 ? (
+                    <div className="production-empty">
+                        <Workflow aria-hidden />
+                        <div>
+                            <strong>准备好开始第一部短剧了吗？</strong>
+                            <p>从短剧页面创建任务，或让已连接的 Agent 提交素材并预检。</p>
+                            <Link to="/projects/new?production=1">
+                                创建自动成片任务 <ArrowUpRight size={14} aria-hidden />
+                            </Link>
+                        </div>
+                    </div>
                 ) : (
-                    runs.data?.items.map((run) => (
-                        <article key={run.runId} className="space-y-2 border-b border-border py-3">
-                            <Link to={`/projects/${encodeURIComponent(run.projectId)}`}>{run.name || run.runId}</Link>
-                            <p>
-                                {productionStatusLabel(run.status)} · {productionStageLabel(run.stage)} · 任务 {run.tasksUsed}/{run.maxTasks} · 视频 {run.videoSecondsUsed}/{run.maxVideoSeconds} 秒
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                                {formatLimits(run)}
-                                {` · 已承诺 ${run.committedMicrocredits / 1000000} 积分 · 实收 ${(run.chargedMicrocredits || 0) / 1000000} 积分 · 冻结 ${(run.heldMicrocredits || 0) / 1000000} 积分`}
-                                {run.reason ? ` · ${productionReasonLabel(run.reason)}` : ""}
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                                {(["pause", "resume", "retry", "cancel"] as const).map((action) => {
-                                    const allowed = run.allowedActions.includes(action);
-                                    const label = { pause: "暂停", resume: "恢复", retry: "重试", cancel: "取消" }[action];
-                                    return (
-                                        allowed && (
-                                            <Popconfirm
-                                                key={action}
-                                                title={`确认${label}此运行？已接受的任务和费用仍会保留。`}
-                                                onConfirm={() => {
-                                                    const identity = `${run.runId}/${run.revision}/${action}`;
-                                                    const idempotencyKey = controlKeys.current.get(identity) || crypto.randomUUID();
-                                                    controlKeys.current.set(identity, idempotencyKey);
-                                                    return control.mutateAsync({ runId: run.runId, action, expectedRevision: run.revision, idempotencyKey });
-                                                }}
-                                            >
-                                                <Button size="small" danger={action === "cancel"} loading={control.isPending && control.variables?.runId === run.runId}>
-                                                    {label}
-                                                </Button>
-                                            </Popconfirm>
-                                        )
-                                    );
-                                })}
-                            </div>
-                            {run.allowedActions.includes("review") && <Link to={`/projects/${encodeURIComponent(run.projectId)}`}>打开制作台审阅</Link>}
-                        </article>
-                    ))
+                    <div className="production-runs">
+                        {runs.data?.items.map((run) => (
+                            <article key={run.runId} className="production-run">
+                                <div className="production-run-heading">
+                                    <div>
+                                        <Link className="production-run-title" to={`/projects/${encodeURIComponent(run.projectId)}`}>
+                                            {run.name || run.runId}
+                                            <ArrowUpRight size={15} aria-hidden />
+                                        </Link>
+                                        {run.createdAt && <p className="production-muted">{formatProductionDate(run.createdAt)}</p>}
+                                    </div>
+                                    <StatusBadge tone={runTones[run.status] || "neutral"} label={`${productionStatusLabel(run.status)} · ${productionStageLabel(run.stage)}`} />
+                                </div>
+                                <div className="production-run-metrics">
+                                    <div>
+                                        <span>实际费用</span>
+                                        <strong>实收 {formatCredits(run.chargedMicrocredits || 0)} 积分</strong>
+                                    </div>
+                                    <div>
+                                        <span>生成任务</span>
+                                        <strong>
+                                            {run.tasksUsed}
+                                            <small> / {run.maxTasks}</small>
+                                        </strong>
+                                    </div>
+                                    <div>
+                                        <span>视频授权用量</span>
+                                        <strong>
+                                            {run.videoSecondsUsed}
+                                            <small> / {run.maxVideoSeconds} 秒</small>
+                                        </strong>
+                                    </div>
+                                </div>
+                                {run.reason && <p className="production-run-reason">{productionReasonLabel(run.reason)}</p>}
+                                <div className="production-run-footer">
+                                    <details className="production-billing">
+                                        <summary>
+                                            费用与授权明细
+                                            <ChevronDown size={14} aria-hidden />
+                                        </summary>
+                                        <p>
+                                            {formatLimits(run)} · 已承诺 {formatCredits(run.committedMicrocredits)} 积分 · 冻结 {formatCredits(run.heldMicrocredits || 0)} 积分
+                                        </p>
+                                    </details>
+                                    <div className="production-actions">
+                                        {(["pause", "resume", "retry", "cancel"] as const).map((action) => {
+                                            if (!run.allowedActions.includes(action)) return null;
+                                            const label = { pause: "暂停", resume: "恢复", retry: "重试", cancel: "取消" }[action];
+                                            return (
+                                                <Popconfirm
+                                                    key={action}
+                                                    title={`确认${label}此运行？已接受的任务和费用仍会保留。`}
+                                                    onConfirm={() => {
+                                                        const identity = `${run.runId}/${run.revision}/${action}`;
+                                                        const idempotencyKey = controlKeys.current.get(identity) || crypto.randomUUID();
+                                                        controlKeys.current.set(identity, idempotencyKey);
+                                                        return control.mutateAsync({ runId: run.runId, action, expectedRevision: run.revision, idempotencyKey });
+                                                    }}
+                                                >
+                                                    <Button danger={action === "cancel"} loading={control.isPending && control.variables?.runId === run.runId}>
+                                                        {label}
+                                                    </Button>
+                                                </Popconfirm>
+                                            );
+                                        })}
+                                        {run.allowedActions.includes("review") && <Link to={`/projects/${encodeURIComponent(run.projectId)}`}>打开制作台审阅</Link>}
+                                    </div>
+                                </div>
+                            </article>
+                        ))}
+                        {runs.data && runs.data.items.length > 0 && (
+                            <Link className="production-new-run" to="/projects/new?production=1">
+                                <Plus size={15} aria-hidden />
+                                创建自动成片任务
+                            </Link>
+                        )}
+                    </div>
                 )}
             </section>
+
+            <ProductionGuide open={guideOpen} onClose={() => setGuideOpen(false)} setup={setup.data} />
+            <AppDrawer open={authorizationOpen} onClose={closeAuthorization} title="新建有限生产授权" size={480} maskClosable={!create.isPending} closable={!create.isPending} keyboard={!create.isPending}>
+                <div className="production-authorization-form">
+                    {token ? (
+                        <>
+                            <Alert type="success" title="生产授权已创建" />
+                            <p className="production-muted">Token 仅展示这一次，请保存在宿主安全凭据配置中。关闭后无法再次查看。</p>
+                            <Input.TextArea readOnly value={token} aria-label="一次性生产 Token" autoSize={{ minRows: 3, maxRows: 5 }} />
+                            <Button onClick={closeAuthorization}>已安全保存，关闭显示</Button>
+                        </>
+                    ) : (
+                        <>
+                            <p className="production-muted">授权限定累计用量，不会立即扣费。每个 Agent 使用独立 Token，便于管理和撤销。</p>
+                            <label>
+                                授权名称
+                                <Input value={name} placeholder="例如：Codex 短剧助手" maxLength={80} onChange={(event) => setName(event.target.value)} />
+                            </label>
+                            <label>
+                                累计积分上限
+                                <InputNumber className="!w-full" min={1} precision={0} value={credits} placeholder="填写本次可用的积分额度" onChange={setCredits} />
+                            </label>
+                            <div className="production-form-grid">
+                                <label>
+                                    累计任务上限
+                                    <InputNumber className="!w-full" min={1} max={5000} precision={0} value={maxTasks} onChange={setMaxTasks} />
+                                </label>
+                                <label>
+                                    累计视频秒数上限
+                                    <InputNumber className="!w-full" min={1} max={36000} precision={0} value={maxVideoSeconds} onChange={setMaxVideoSeconds} />
+                                </label>
+                            </div>
+                            <label>
+                                有效天数
+                                <InputNumber className="!w-full" min={1} max={365} precision={0} value={days} onChange={setDays} />
+                            </label>
+                            <p className="production-security">
+                                <ShieldCheck size={16} aria-hidden />
+                                不要将 Token 放进聊天、安装提示词或分享链接。
+                            </p>
+                            <div className="production-actions">
+                                <Button
+                                    type="primary"
+                                    loading={create.isPending}
+                                    disabled={!valid || !setup.data?.enabled}
+                                    onClick={() => create.mutate({ name: name.trim(), days: days!, budgetMicrocredits: credits! * 1000000, maxTasks: maxTasks!, maxVideoSeconds: maxVideoSeconds! })}
+                                >
+                                    创建生产 Token
+                                </Button>
+                                <Button disabled={create.isPending} onClick={closeAuthorization}>
+                                    取消
+                                </Button>
+                            </div>
+                        </>
+                    )}
+                </div>
+            </AppDrawer>
         </div>
     );
 }
 
 function formatLimits(limits: ProductionLimits) {
-    return `${limits.budgetMicrocredits / 1000000} 积分 / ${limits.maxTasks} 个任务 / ${limits.maxVideoSeconds} 秒视频`;
+    return `${formatCredits(limits.budgetMicrocredits)} 积分 / ${limits.maxTasks} 个任务 / ${limits.maxVideoSeconds} 秒视频`;
+}
+
+function formatCredits(microcredits: number) {
+    return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 }).format(microcredits / 1000000);
+}
+
+function formatProductionDate(value: string) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "时间不可用" : new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
 }

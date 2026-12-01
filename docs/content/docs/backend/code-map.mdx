@@ -511,3 +511,5 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 ## 短剧自动生产
 
 普通用户生产 HTTP/MCP 位于 `handler/production.go`，通过 service 别名进入 app 的共用生产合同。`app/production.go` 负责有限授权、预览、启动与控制；`production_call.go` / `production_schema.go` 负责工具分派和发现；`production_render.go` / `production_canvas.go` 负责服务端合成及稳定画布回填；`production_skill.go` 嵌入并分发无凭据 Skill 包。持久化及原子准入位于 `repository/production.go`，调度复用短剧任务与现有计费。客户端页面在项目创建页和设置生产接入页，业务请求统一使用 `services/api/production.ts`。使用边界见[自动生产与接入](production-automation.mdx)。
+
+设置接入页由 `web/src/pages/settings/production-pane.tsx` 协调本站配置、授权及运行；`production-install-prompt.tsx` 处理提示词复制与失败后的手动复制；`production-guide.tsx` 在共享 AppDrawer 内提供用户接入文档，`production-pane.css` 使用工作区 token 并按容器宽度适配。

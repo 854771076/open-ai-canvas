@@ -138,7 +138,8 @@ func (r *dramaRun) productionRenderTimeline(episode *model.DramaEpisode) (render
 		}
 		duration := segment.VideoContentDurationMs
 		if duration <= 0 {
-			duration = int64(segment.VideoSeconds) * 1000
+			// 未指定裁切时使用整段素材实长；VideoSeconds 已向上取整，不能用来校验或延长原片。
+			duration = info.DurationMs
 		}
 		if duration <= 0 || info.DurationMs+100 < duration {
 			return renderProject{}, fmt.Errorf("第 %d 段实际时长 %dms 不足内容所需 %dms", segment.SegmentIndex+1, info.DurationMs, duration)

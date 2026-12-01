@@ -345,16 +345,18 @@ test("安装提示词完整复制服务端内容，剪贴板失败后保留可�
     const root = createRoot(host);
     try {
         await act(async () => root.render(<ProductionInstallPrompt prompt={prompt} />));
-        const text = host.querySelector("textarea")!;
-        expect(text.value).toBe(prompt);
-        expect(text.readOnly).toBe(true);
+        expect(host.querySelector("textarea")).toBeNull();
+        expect(host.querySelector("[aria-expanded]")?.getAttribute("aria-expanded")).toBe("false");
         await act(async () => host.querySelector("button")!.click());
         expect(clipboard).toHaveBeenLastCalledWith(prompt);
         expect(success).toHaveBeenCalledTimes(1);
         clipboard.mockRejectedValueOnce(new Error("blocked"));
         await act(async () => host.querySelector("button")!.click());
         expect(warning).toHaveBeenCalledTimes(1);
+        const text = host.querySelector("textarea")!;
         expect(text.value).toBe(prompt);
+        expect(text.readOnly).toBe(true);
+        expect(host.querySelector("[aria-expanded]")?.getAttribute("aria-expanded")).toBe("true");
         await act(async () => root.render(<ProductionInstallPrompt prompt="" />));
         expect(host.querySelector("button")!.disabled).toBe(true);
     } finally {
@@ -362,5 +364,81 @@ test("安装提示词完整复制服务端内容，剪贴板失败后保留可�
         host.remove();
         context.mockRestore();
         clipboard.mockRestore();
+    }
+});
+
+test("接入页默认折叠失效授权，文档使用本站地址且打开文档不执行生产写入", async () => {
+    const context = spyOn(App, "useApp").mockReturnValue({ message: { success: mock(() => undefined), warning: mock(() => undefined), error: mock(() => undefined) } } as unknown as ReturnType<typeof App.useApp>);
+    const previous = useUserStore.getState();
+    useUserStore.setState({ user: { id: "guide-owner", username: "owner", displayName: "owner", role: "user", status: "active" } });
+    const limits = { budgetMicrocredits: 10000000, maxTasks: 10, maxVideoSeconds: 60 };
+    const get = spyOn(http, "get").mockImplementation((async (url: string) =>
+        url.endsWith("/setup")
+            ? {
+                  site: "https://production.example.com",
+                  mcpUrl: "https://production.example.com/api/production/mcp",
+                  skillUrl: "https://production.example.com/api/production/skill/latest",
+                  installerUrl: "https://production.example.com/api/production/skill/install.py",
+                  installPrompt: "服务端安装提示词",
+                  authMethods: ["bearer"],
+                  enabled: true,
+              }
+            : {
+                  items: [
+                      { ...limits, id: "active", name: "当前 Agent", expiresAt: "2099-01-01T00:00:00Z" },
+                      { ...limits, id: "revoked", name: "已撤销的 Agent", expiresAt: "2099-01-01T00:00:00Z", revokedAt: "2026-01-01T00:00:00Z" },
+                      { ...limits, id: "expired", name: "已过期的 Agent", expiresAt: "2000-01-01T00:00:00Z" },
+                  ],
+              }) as typeof http.get);
+    const post = spyOn(http, "post").mockResolvedValue({ items: [] });
+    const clipboard = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    try {
+        await act(async () => {
+            root.render(
+                <QueryClientProvider client={client}>
+                    <MemoryRouter>
+                        <ProductionPane />
+                    </MemoryRouter>
+                </QueryClientProvider>,
+            );
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        });
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+        const archive = host.querySelector("details.production-archive") as HTMLDetailsElement;
+        expect(archive.open).toBe(false);
+        expect(archive.querySelector("summary")?.textContent).toContain("已失效授权（2）");
+        expect(host.querySelector(".production-count")?.textContent).toBe("1");
+        expect(host.querySelector("textarea")).toBeNull();
+        await act(async () => {
+            (host.querySelector('[aria-label="复制 MCP 服务地址"]') as HTMLButtonElement).click();
+        });
+        expect(clipboard).toHaveBeenLastCalledWith("https://production.example.com/api/production/mcp");
+        await act(async () => {
+            Array.from(host.querySelectorAll("button"))
+                .find((button) => button.textContent === "接入文档")!
+                .click();
+            await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+        const dialog = document.querySelector('[role="dialog"]');
+        expect(dialog?.textContent).toContain("Agent 生产接入文档");
+        expect(dialog?.textContent).toContain("https://production.example.com/api/production/mcp");
+        expect(dialog?.textContent).toContain("production_artifacts");
+        expect(dialog?.querySelector('a[href="https://production.example.com/api/production/skill/latest"]')).not.toBeNull();
+        expect(post.mock.calls.every(([, body]) => (body as { tool: string }).tool === "production_list")).toBe(true);
+    } finally {
+        await act(async () => root.unmount());
+        client.clear();
+        host.remove();
+        get.mockRestore();
+        post.mockRestore();
+        clipboard.mockRestore();
+        context.mockRestore();
+        useUserStore.setState(previous);
     }
 });

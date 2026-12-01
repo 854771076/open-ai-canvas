@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -177,6 +178,58 @@ func TestProductionRenderRejectsUnusableSegmentsAndDoesNotLoop(t *testing.T) {
 	run.active, run.newJobs = nil, nil
 	if err := run.enqueueProductionRender(episode); err != nil || len(run.newJobs) != 0 {
 		t.Fatalf("failed render requeued: %v %+v", err, run.newJobs)
+	}
+}
+
+func TestProductionRenderUsesActualDurationForUntrimmedSegments(t *testing.T) {
+	requireFFmpegTools(t)
+	svc, fake := newDramaTestService(t)
+	svc.dataDir = t.TempDir()
+	projectID := createTestDrama(t, svc, DramaReviewAuto).Project.ID
+	runDramaTicks(t, svc, projectID, 24)
+	summary, err := svc.DramaSummary("usr-drama", projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	episode, err := svc.repo.DramaEpisode(projectID, summary.Episodes[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := seedLocalVideoResource(t, svc, "usr-drama", 64, 96, nil)
+	videoPath := filepath.Join(svc.dataDir, "resources", filepath.FromSlash(resource.ObjectKey))
+	if output, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=64x96:r=25", "-t", "0.4", "-c:v", "libx264", "-pix_fmt", "yuv420p", videoPath).CombinedOutput(); err != nil {
+		t.Fatalf("生成非整秒视频失败：%v %s", err, output)
+	}
+	info, err := svc.probeStoredResourceMedia(context.Background(), resource)
+	if err != nil || info.DurationMs <= 300 || info.DurationMs%1000 == 0 {
+		t.Fatalf("夹具需要非整秒视频：%+v %v", info, err)
+	}
+	production, _ := svc.repo.DramaProduction(projectID)
+	project, _ := svc.repo.ProjectForUser("usr-drama", projectID)
+	run := &dramaRun{s: svc, production: production, project: project, settings: parseDramaSettings(production.SettingsJSON)}
+	for _, contentMs := range []int64{0, 300} {
+		if err := fake.db.Model(&model.DramaSegment{}).Where("episode_id = ?", episode.ID).Updates(map[string]any{
+			"video_resource_id": resource.ID, "video_content_duration_ms": contentMs,
+			"video_seconds": (info.DurationMs + 999) / 1000,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		timeline, err := run.productionRenderTimeline(episode)
+		if err != nil {
+			t.Fatalf("内容时长 %dms 不应被向上取整的展示秒数拒绝：%v", contentMs, err)
+		}
+		want := contentMs
+		if want == 0 {
+			want = info.DurationMs
+		}
+		if len(timeline.Clips) == 0 || timeline.DurationMs != int64(len(timeline.Clips))*want {
+			t.Fatalf("合成总时长不符合实际素材：%+v，期望每段 %dms", timeline, want)
+		}
+		for i, clip := range timeline.Clips {
+			if clip.StartMs != int64(i)*want || clip.DurationMs != want || clip.SourceDurationMs != info.DurationMs {
+				t.Fatalf("内容时长 %dms 的片段时序错误：%+v", contentMs, clip)
+			}
+		}
 	}
 }
 

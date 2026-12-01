@@ -21,6 +21,9 @@ import (
 // AddDramaEpisode 新增一集：这段原文直接成为新的一集，调度循环为它写剧本，已有各集的内容不受影响。
 // 不指定锚点时追加到末尾；指定时插到那一集之前或之后，后续集号顺延。
 func (s *Service) AddDramaEpisode(userID, projectID string, req AddDramaEpisodeRequest) (DramaEpisodeDetail, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return DramaEpisodeDetail{}, err
+	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return DramaEpisodeDetail{}, err
@@ -97,6 +100,9 @@ func (s *Service) addDramaEpisodeSource(projectID string, chapter *model.Project
 // 只属于这一集的原文退回原著目录的预留章节，之后可以重新加入制作。
 // 这一集生成过视频时 confirm 必须是“第 N 集”（不计空白），否则返回 409 drama_episode_confirm_required。
 func (s *Service) DeleteDramaEpisode(userID, projectID, episodeID, confirm string) error {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return err
+	}
 	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return err
@@ -312,6 +318,9 @@ func (s *Service) ProduceDramaChapters(userID, projectID string, req ProduceDram
 
 // UpdateDramaChapter 修改原文；已写好的剧本保持不变，用户确认后点重新改编才会按新原文重写。
 func (s *Service) UpdateDramaChapter(userID, projectID, chapterID string, req UpdateDramaChapterRequest) (model.ProjectUnit, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return model.ProjectUnit{}, err
+	}
 	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return model.ProjectUnit{}, err
@@ -368,6 +377,9 @@ func (s *Service) UpdateDramaChapter(userID, projectID, chapterID string, req Up
 
 // UpdateDramaEpisode 修改集标题或素材类型；素材类型在下次重新改编时生效。
 func (s *Service) UpdateDramaEpisode(userID, projectID, episodeID string, req UpdateDramaEpisodeRequest) (model.DramaEpisode, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return model.DramaEpisode{}, err
+	}
 	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return model.DramaEpisode{}, err
@@ -405,6 +417,9 @@ func (s *Service) UpdateDramaEpisode(userID, projectID, episodeID string, req Up
 
 // InsertDramaShot 在指定镜头前或后插入一个空镜头，沿用其场景与出场角色，归入同一剧情段。
 func (s *Service) InsertDramaShot(userID, projectID, shotID string, req InsertDramaShotRequest) (model.DramaShot, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return model.DramaShot{}, err
+	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return model.DramaShot{}, err
@@ -466,6 +481,9 @@ func (s *Service) InsertDramaShot(userID, projectID, shotID string, req InsertDr
 
 // DeleteDramaShot 删除一个镜头，空段和后续序号在同一个事务内更新。
 func (s *Service) DeleteDramaShot(userID, projectID, shotID string) error {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return err
+	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return err
@@ -491,6 +509,9 @@ func (s *Service) DeleteDramaShot(userID, projectID, shotID string) error {
 // SetDramaCastImage 用用户上传的图片作为参考图并锁定：之后不会被自动或批量重做覆盖，
 // 生成剧情段视频时这张图随请求发送，并在提示词里标明形象以它为准。
 func (s *Service) SetDramaCastImage(userID, projectID, castID string, req SetDramaCastImageRequest) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err

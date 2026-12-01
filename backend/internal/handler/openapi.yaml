@@ -49,6 +49,92 @@ tags:
   - name: discover
     description: 发现广场公开浏览、点赞、模板复刻与管理员上架管理
 paths:
+  /production/setup:
+    get:
+      tags: [integration]
+      summary: 普通用户生产接入地址、安装提示词及能力
+      responses: {"200": {description: data 包含 site、mcpUrl、skillUrl、installerUrl、installPrompt、enabled、reason、authMethods}}
+  /production/tokens:
+    get:
+      tags: [integration]
+      summary: 浏览器读取本人有限生产凭据，不返回 Token 原文
+      responses: {"200": {description: data.items 最多 50 条}}
+    post:
+      tags: [integration]
+      summary: 同源浏览器签发有限生产 Token，原文仅返回一次
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, days, budgetMicrocredits, maxTasks, maxVideoSeconds]
+              properties:
+                name: {type: string, maxLength: 80}
+                days: {type: integer, minimum: 1, maximum: 365}
+                budgetMicrocredits: {type: integer, format: int64, minimum: 1, maximum: 1000000000000}
+                maxTasks: {type: integer, minimum: 1, maximum: 5000}
+                maxVideoSeconds: {type: integer, minimum: 0, maximum: 36000}
+      responses: {"200": {description: data 包含 credential 和一次性 token，禁止缓存}, "403": {description: Token 本身不能签发新凭据}}
+  /production/tokens/{id}:
+    parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+    delete:
+      tags: [integration]
+      summary: 同源浏览器撤销本人生产 Token
+      responses: {"200": {description: 已撤销，不撤回已准入的任务}}
+  /production/call:
+    post:
+      tags: [integration]
+      summary: 页面和 Skill 共用生产工具入口
+      description: 业务参数以生产 MCP 工具 Schema 为准。启动使用 previewId、digest、idempotencyKey；控制使用 runId、action、expectedRevision、idempotencyKey。Token 身份和额度由服务端解析。
+      security: [{sessionCookie: []}, {productionBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tool, arguments]
+              additionalProperties: false
+              properties:
+                tool: {type: string}
+                arguments: {type: object}
+      responses: {"200": {description: 标准业务信封}, "409": {description: 额度、预览、修订冲突或操作不允许}, "429": {description: 账号限流}}
+  /production/mcp:
+    post:
+      tags: [integration]
+      summary: 普通用户短剧生产 Streamable HTTP MCP
+      security: [{productionBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object}}}}
+      responses: {"200": {description: MCP JSON-RPC 响应，业务失败使用 isError}, "401": {description: 生产 Bearer Token 已失效或缺失}}
+  /production/runs/{runId}/resources/{resourceId}:
+    parameters:
+      - {in: path, name: runId, required: true, schema: {type: string}}
+      - {in: path, name: resourceId, required: true, schema: {type: string}}
+    get:
+      tags: [integration]
+      summary: 按运行归属下载成片，沿用资源分发合同
+      security: [{sessionCookie: []}, {productionBearer: []}]
+      responses: {"200": {description: 成片二进制}, "206": {description: 范围响应}, "307": {description: 对象存储签名跳转，调用方不得跨域转发 Bearer}, "404": {description: 非当前运行产物或不可访问}}
+  /production/skill/latest:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产 Skill 内容版本、哈希、大小和兼容清单
+      responses: {"200": {description: 标准信封，禁止缓存}}
+  /production/skill/install.py:
+    get:
+      tags: [integration]
+      security: []
+      summary: 后端托管的无凭据生产 Skill 安装客户端
+      responses: {"200": {description: Python 标准库客户端，禁止缓存}}
+  /production/skill/releases/{version}:
+    parameters: [{in: path, name: version, required: true, schema: {type: string}}]
+    get:
+      tags: [integration]
+      security: []
+      summary: 下载指定内容版本的 Skill ZIP
+      responses: {"200": {description: immutable ZIP}, "304": {description: 哈希未变化}, "404": {description: 当前服务不提供此版本}}
   /characters/{assetId}/representations:
     put:
       summary: 替换角色形象表达并创建不可变版本
@@ -6111,6 +6197,10 @@ components:
       schema:
         type: string
   securitySchemes:
+    productionBearer:
+      type: http
+      scheme: bearer
+      description: 普通用户签发的有限生产 Token，与管理员 Token 隔离；当前不提供生产 OAuth
     adminAssistantBearer:
       type: http
       scheme: bearer

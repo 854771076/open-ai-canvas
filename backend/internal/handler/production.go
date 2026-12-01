@@ -1,0 +1,224 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"yingce/backend/internal/service"
+)
+
+func productionPrincipal(c *gin.Context, svc *service.Service, write bool) (*service.ProductionPrincipal, error) {
+	if h := c.GetHeader("Authorization"); h != "" {
+		fields := strings.Fields(h)
+		if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
+			return nil, service.Unauthorized("需要生产 Bearer Token")
+		}
+		return svc.AuthenticateProduction(fields[1])
+	}
+	u, err := currentUser(c, svc)
+	if err != nil {
+		return nil, err
+	}
+	if write {
+		base, err := service.AssistantBaseURL()
+		if err != nil {
+			return nil, err
+		}
+		if c.GetHeader("Origin") != base {
+			return nil, service.Forbidden("需要同源浏览器操作")
+		}
+	}
+	return &service.ProductionPrincipal{UserID: u.ID}, nil
+}
+
+func RegisterProductionRoutes(api *gin.RouterGroup, svc *service.Service) {
+	RegisterProductionSkillRoutes(api, svc)
+	g := api.Group("/production")
+	g.GET("/setup", func(c *gin.Context) {
+		p, err := productionPrincipal(c, svc, false)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		caps, err := svc.ProductionCapabilities(p)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		site, err := service.AssistantBaseURL()
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"site": site, "mcpUrl": site + "/api/production/mcp", "skillUrl": site + "/api/production/skill/latest", "installerUrl": site + "/api/production/skill/install.py", "installPrompt": service.ProductionInstallInstructions(site), "enabled": caps["enabled"], "reason": caps["reason"], "authMethods": []string{"bearer"}})
+	})
+	g.GET("/tokens", func(c *gin.Context) {
+		if c.GetHeader("Authorization") != "" {
+			failService(c, service.Forbidden("凭据管理仅支持本人浏览器登录"))
+			return
+		}
+		p, err := productionPrincipal(c, svc, false)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		items, err := svc.ProductionTokens(p.UserID)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"items": items})
+	})
+	g.POST("/tokens", func(c *gin.Context) {
+		if c.GetHeader("Authorization") != "" {
+			failService(c, service.Forbidden("不能用生产 Token 创建新授权"))
+			return
+		}
+		p, err := productionPrincipal(c, svc, true)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		var req service.ProductionTokenRequest
+		if !assistantDecode(c, &req) {
+			return
+		}
+		out, err := svc.CreateProductionToken(p.UserID, req)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		ok(c, out)
+	})
+	g.DELETE("/tokens/:id", func(c *gin.Context) {
+		if c.GetHeader("Authorization") != "" {
+			failService(c, service.Forbidden("凭据撤销仅支持本人浏览器登录"))
+			return
+		}
+		p, err := productionPrincipal(c, svc, true)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		if err = svc.RevokeProductionToken(p.UserID, c.Param("id")); err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"revoked": true})
+	})
+	g.POST("/call", func(c *gin.Context) {
+		p, err := productionPrincipal(c, svc, true)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		if !enforceRateLimit(c, "production:"+p.UserID, 120, time.Minute) {
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<20)
+		var req struct {
+			Tool      string          `json:"tool"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		d := json.NewDecoder(c.Request.Body)
+		d.DisallowUnknownFields()
+		if err = d.Decode(&req); err != nil {
+			failService(c, service.BadAuthRequest("生产请求格式错误"))
+			return
+		}
+		var extra any
+		if d.Decode(&extra) != io.EOF {
+			failService(c, service.BadAuthRequest("仅允许一个请求对象"))
+			return
+		}
+		out, err := svc.CallProduction(p, req.Tool, req.Arguments)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		ok(c, out)
+	})
+	g.GET("/runs/:runId/resources/:resourceId", func(c *gin.Context) {
+		p, err := productionPrincipal(c, svc, false)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		delivery, err := svc.ProductionDownload(p, c.Param("runId"), c.Param("resourceId"), c.GetHeader("Range"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		serveResourceDelivery(c, delivery, "private, no-store", "attachment")
+	})
+	handler := productionMCP(svc)
+	g.Any("/mcp", func(c *gin.Context) {
+		if !enforceRateLimit(c, "production-mcp:"+c.ClientIP(), 240, time.Minute) {
+			return
+		}
+		if origin := c.GetHeader("Origin"); origin != "" {
+			base, err := service.AssistantBaseURL()
+			if err != nil || origin != base {
+				c.AbortWithStatus(http.StatusForbidden)
+				return
+			}
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
+		handler.ServeHTTP(c.Writer, c.Request)
+	})
+}
+
+type productionContextKey struct{}
+
+func productionMCP(svc *service.Service) http.Handler {
+	server := mcp.NewServer(&mcp.Implementation{Name: "pixelshort-production", Version: "1"}, nil)
+	for _, tool := range service.ProductionToolNames {
+		name := tool
+		server.AddTool(&mcp.Tool{Name: name, Description: "短剧生产业务工具；先查询 production_capabilities。写操作受本人生产授权、额度和幂等约束。", InputSchema: service.ProductionToolSchema(name)}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			p, _ := ctx.Value(productionContextKey{}).(*service.ProductionPrincipal)
+			out, err := svc.CallProduction(p, name, req.Params.Arguments)
+			if err != nil {
+				reason := "production_error"
+				code := 500
+				retryable := false
+				var appErr *service.AppError
+				if errors.As(err, &appErr) {
+					reason = string(appErr.Reason)
+					code = appErr.Code
+					retryable = appErr.Retryable
+				}
+				raw, _ := json.Marshal(map[string]any{"code": code, "reason": reason, "msg": err.Error(), "retryable": retryable})
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}, nil
+			}
+			raw, err := json.Marshal(out)
+			if err != nil {
+				return nil, err
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}, StructuredContent: out}, nil
+		})
+	}
+	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fields := strings.Fields(r.Header.Get("Authorization"))
+		if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="pixelshort-production"`)
+			http.Error(w, "需要生产 Bearer Token", 401)
+			return
+		}
+		p, err := svc.AuthenticateProduction(fields[1])
+		if err != nil {
+			http.Error(w, "生产授权已失效", 401)
+			return
+		}
+		stream.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), productionContextKey{}, p)))
+	})
+}

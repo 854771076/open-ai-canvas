@@ -28,7 +28,10 @@ func (w *taskWorkerCoordinator) processTimelineRender(task *model.Task, ctx cont
 	if err != nil {
 		return w.failTimelineTask(task, "合成环境不可用", err.Error())
 	}
-	var input timelineRenderInput
+	var input struct {
+		timelineRenderInput
+		RequireAudio bool `json:"productionRequireAudio"`
+	}
 	if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
 		return w.failTimelineTask(task, "合成输入无效", "任务缺少有效的时间线快照")
 	}
@@ -55,6 +58,9 @@ func (w *taskWorkerCoordinator) processTimelineRender(task *model.Task, ctx cont
 		hasAudio, probeErr := probeHasAudioStream(ctx, seg.Source.Path)
 		if probeErr != nil {
 			return w.failTimelineTask(task, "检测素材音轨失败", "检测素材音轨失败："+renderFailureReason(probeErr))
+		}
+		if input.RequireAudio && !hasAudio {
+			return w.failTimelineTask(task, "素材声音不符合要求", "自动成片要求原视频音轨，但剧情段缺少可读取的音轨；请补齐声音或明确选择静音")
 		}
 		seg.Source.HasAudio = hasAudio
 	}
@@ -94,9 +100,24 @@ func (w *taskWorkerCoordinator) processTimelineRender(task *model.Task, ctx cont
 	if stat.Size() == 0 {
 		return w.failTimelineTask(task, "合成产物为空", "合成输出文件为空，请重试合成")
 	}
-	durationMs := planDurationMs(plan)
-	fileName := fmt.Sprintf("timeline-render-%s.mp4", time.Now().Format("20060102-150405"))
+	// 必须以文件事实登记产物，计划时长不能证明 ffmpeg 实际产出了有效视频。
+	info, err := probeMediaFile(ctx, renderedPath)
+	if err != nil || info.Width <= 0 || info.Height <= 0 || info.DurationMs <= 0 {
+		return w.failTimelineTask(task, "成片校验失败", "合成输出缺少有效视频轨、尺寸或实际时长，请处理后重试合成")
+	}
 	outWidth, outHeight := plan.size()
+	plannedDuration := planDurationMs(plan)
+	if info.Width != outWidth || info.Height != outHeight || info.DurationMs+100 < plannedDuration || info.DurationMs > plannedDuration+100 {
+		return w.failTimelineTask(task, "成片校验失败", "合成输出的实际尺寸或时长不符合时间线，请处理后重试合成")
+	}
+	if input.RequireAudio {
+		hasAudio, audioErr := probeHasAudioStream(ctx, renderedPath)
+		if audioErr != nil || !hasAudio {
+			return w.failTimelineTask(task, "成片校验失败", "合成输出缺少要求的音轨，请处理后重试合成")
+		}
+	}
+	durationMs := info.DurationMs
+	fileName := fmt.Sprintf("timeline-render-%s.mp4", time.Now().Format("20060102-150405"))
 	resource, _, err := s.storeResource(task.UserID, "media", fileName, "video/mp4", stat.Size(), outWidth, outHeight, durationMs, file, nil, false)
 	if err != nil || resource == nil {
 		return w.failTimelineTask(task, "保存成片失败", renderSaveFailureMessage(err))

@@ -8,6 +8,49 @@ import (
 	"yingce/backend/internal/model"
 )
 
+func TestProductionRealSubmissionKeepsDistinctTaskAndBillingIdentity(t *testing.T) {
+	t.Setenv("CANVAS_PRODUCTION_ENABLED", "true")
+	s, db, args := agentMediaFixture(t)
+	agent, state := agentMediaRun(t, s, args, "auto")
+	req, _, err := s.prepareCloudAgentMedia(agent, &state, agentMediaCall(args))
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectID := req.ProjectID
+	for _, row := range []any{
+		&model.DramaProduction{ProjectID: projectID, UserID: agent.UserID, Status: model.DramaStatusRunning, SettingsJSON: "{}"},
+		&model.ProductionRun{ID: newID(), UserID: agent.UserID, ProjectID: projectID, PreviewID: newID(), Status: "running", ConfigJSON: "{}", BudgetMicrocredits: 1000, MaxTasks: 10, MaxVideoSeconds: 100},
+	} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[string]bool{}
+	for i := 0; i < 2; i++ {
+		job := &model.DramaJob{ID: newID(), ProjectID: projectID, Kind: model.DramaJobSegmentVideo, Status: model.DramaJobQueued}
+		if err := s.repo.CreateDramaJobs([]model.DramaJob{*job}); err != nil {
+			t.Fatal(err)
+		}
+		// 保留真实创建、计费预留、额度准入和作业绑定，只不启动执行器。
+		task, err := s.submitDramaTask(agent.UserID, req, job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.ID == "" || seen[task.ID] || job.TaskID != task.ID {
+			t.Fatalf("任务身份或绑定错误：task=%q job=%q", task.ID, job.TaskID)
+		}
+		seen[task.ID] = true
+		var order model.BillingOrder
+		if err := db.First(&order, "id = ?", task.BillingOrderID).Error; err != nil || order.TaskID != task.ID {
+			t.Fatalf("计费关联错误：%+v %v", order, err)
+		}
+		var attempt model.ProductionAttempt
+		if err := db.First(&attempt, "task_id = ?", task.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestProductionReviewIsRevisionBoundAndReplays(t *testing.T) {
 	s, f, run := productionAdmissionFixture(t, 100)
 	p := &ProductionPrincipal{UserID: "usr-drama"}

@@ -11,6 +11,7 @@ import (
 var ErrProductionLimit = errors.New("production_limit_exceeded")
 var ErrProductionConflict = errors.New("production_revision_conflict")
 var ErrProductionStorage = errors.New("生产正文与预览容量达到 64 MiB 上限")
+var ErrProductionHistoryReferenced = errors.New("production_history_referenced")
 
 func (r *Repository) checkProductionInputStorage(userID string, incoming int64) error {
 	if err := r.db.Where("user_id = ? AND expires_at < ? AND id NOT IN (?)", userID, time.Now(), r.db.Model(&model.ProductionRun{}).Select("preview_id")).Delete(&model.ProductionPreview{}).Error; err != nil {

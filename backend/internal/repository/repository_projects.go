@@ -70,6 +70,23 @@ func (r *Repository) UpdateProject(project *model.Project) error {
 
 func (r *Repository) DeleteProject(userID string, id string, canvasUpdates []model.CanvasProject) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		var project model.Project
+		if err := tx.First(&project, "id = ? AND user_id = ?", id, userID).Error; err != nil {
+			return err
+		}
+		if project.Type == "short-drama" {
+			// 与草稿授权开工使用相同的账号锁，不能在读取草稿状态后删除刚建立运行的项目。
+			if err := New(tx).LockProductionOwner(userID); err != nil {
+				return err
+			}
+			var runCount int64
+			if err := tx.Model(&model.ProductionRun{}).Where("project_id = ?", id).Count(&runCount).Error; err != nil {
+				return err
+			}
+			if runCount > 0 {
+				return ErrProductionHistoryReferenced
+			}
+		}
 		var canvasIDs []string
 		if err := tx.Model(&model.CanvasProject{}).
 			Where("user_id = ? AND project_id = ?", userID, id).

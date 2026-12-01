@@ -2,8 +2,10 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 func TestProductionAutomaticDraftSavesAndStartsOriginalProject(t *testing.T) {
@@ -31,6 +33,11 @@ func TestProductionAutomaticDraftSavesAndStartsOriginalProject(t *testing.T) {
 	}
 	if _, err = s.SetDramaRunning(p.UserID, draft.Project.ID, true); err == nil {
 		t.Fatal("旧开工入口不能绕过有限授权")
+	}
+	directStart := req
+	directStart.Start = true
+	if _, err = s.SaveDramaDraft(p.UserID, draft.Project.ID, directStart); err == nil {
+		t.Fatal("草稿保存接口也不能直接开工")
 	}
 	previewReq := ProductionPreviewRequest{DraftProjectID: draft.Project.ID, DestinationCanvasID: "draft-canvas", Request: req, Limits: ProductionLimits{BudgetMicrocredits: 1000000, MaxTasks: 100, MaxVideoSeconds: 300}}
 	preview, err := s.PreviewProduction(p, previewReq)
@@ -60,6 +67,9 @@ func TestProductionAutomaticDraftSavesAndStartsOriginalProject(t *testing.T) {
 	if run.ProjectID != draft.Project.ID {
 		t.Fatal("启动草稿不应另建项目")
 	}
+	if err = s.repo.DeleteProject(p.UserID, run.ProjectID, nil); !errors.Is(err, repository.ErrProductionHistoryReferenced) {
+		t.Fatalf("已授权项目不能沿用旧草稿删除检查：%v", err)
+	}
 	again, err := s.StartProduction(p, start)
 	if err != nil || again.ID != run.ID {
 		t.Fatalf("启动重放错误：%+v %v", again, err)
@@ -67,6 +77,15 @@ func TestProductionAutomaticDraftSavesAndStartsOriginalProject(t *testing.T) {
 	var jobs int64
 	if err = f.db.Model(&model.DramaJob{}).Where("project_id = ?", run.ProjectID).Count(&jobs).Error; err != nil || jobs != 0 {
 		t.Fatal("测试只授权建档，不执行上游")
+	}
+	deletableRequest := req
+	deletableRequest.Name = "可删除的自动模式草稿"
+	deletable, err := s.CreateDrama(p.UserID, deletableRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.DeleteProject(p.UserID, deletable.Project.ID); err != nil {
+		t.Fatalf("没有生产运行的草稿应可删除：%v", err)
 	}
 }
 

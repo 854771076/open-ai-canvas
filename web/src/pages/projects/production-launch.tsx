@@ -7,9 +7,9 @@ import type { CreateDramaInput } from "@/services/api/drama";
 import { useUserStore } from "@/stores/use-user-store";
 import { clearProductionStartReceipt, readProductionStartReceipt, saveProductionStartReceipt } from "@/lib/drama/production-start-recovery";
 
-export function ProductionLaunch({ disabled, getRequest, destinationCanvasId }: { disabled: boolean; getRequest: () => CreateDramaInput; destinationCanvasId?: string }) {
+export function ProductionLaunch({ disabled, getRequest, destinationCanvasId, draftProjectId }: { disabled: boolean; getRequest: () => CreateDramaInput; destinationCanvasId?: string; draftProjectId?: string }) {
     const userId = useUserStore((state) => state.user?.id);
-    return userId ? <ProductionAccountLaunch key={userId} userId={userId} disabled={disabled} getRequest={getRequest} destinationCanvasId={destinationCanvasId} /> : <Alert type="warning" title="请先登录后启动生产" />;
+    return userId ? <ProductionAccountLaunch key={userId} userId={userId} disabled={disabled} getRequest={getRequest} destinationCanvasId={destinationCanvasId} draftProjectId={draftProjectId} /> : <Alert type="warning" title="请先登录后启动生产" />;
 }
 
 export function ProductionStartRecovery() {
@@ -17,7 +17,21 @@ export function ProductionStartRecovery() {
     return userId ? <ProductionAccountLaunch key={userId} userId={userId} disabled recoveryOnly /> : null;
 }
 
-function ProductionAccountLaunch({ userId, disabled, getRequest, destinationCanvasId, recoveryOnly = false }: { userId: string; disabled: boolean; getRequest?: () => CreateDramaInput; destinationCanvasId?: string; recoveryOnly?: boolean }) {
+function ProductionAccountLaunch({
+    userId,
+    disabled,
+    getRequest,
+    destinationCanvasId,
+    draftProjectId,
+    recoveryOnly = false,
+}: {
+    userId: string;
+    disabled: boolean;
+    getRequest?: () => CreateDramaInput;
+    destinationCanvasId?: string;
+    draftProjectId?: string;
+    recoveryOnly?: boolean;
+}) {
     const { message } = App.useApp();
     const navigate = useNavigate();
     const [maxTasks, setMaxTasks] = useState<number | null>(100);
@@ -97,6 +111,7 @@ function ProductionAccountLaunch({ userId, disabled, getRequest, destinationCanv
                             request: { ...request, start: true, settings: { ...request.settings, automaticFinal: true, mediaMode: "auto", reviewMode: "auto" } },
                             limits: { budgetMicrocredits: request.budgetMicrocredits, maxTasks: maxTasks!, maxVideoSeconds: maxVideoSeconds! },
                             destinationCanvasId,
+                            draftProjectId,
                         });
                     }}
                 >

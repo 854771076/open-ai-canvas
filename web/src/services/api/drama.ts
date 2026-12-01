@@ -524,7 +524,7 @@ export type CreateDramaInput = {
 };
 
 /** 草稿回填所需的原始正文与画风 ID；章节按当前分集方式从原始正文重新拆分。 */
-export type DramaDraftForm = { sourceText: string; styleId?: string };
+export type DramaDraftForm = { sourceText: string; styleId?: string; destinationCanvasId?: string };
 
 export type DramaDraft = {
     projectId: string;

@@ -306,8 +306,9 @@ type CreateDramaRequest struct {
 
 // DramaDraftForm 是创建页里设置之外、回填所需的表单内容：导入的原始正文（按当前分集方式重新拆章）和画风 ID。
 type DramaDraftForm struct {
-	SourceText string `json:"sourceText"`
-	StyleID    string `json:"styleId,omitempty"`
+	SourceText          string `json:"sourceText"`
+	StyleID             string `json:"styleId,omitempty"`
+	DestinationCanvasID string `json:"destinationCanvasId,omitempty"`
 }
 
 // DramaDraftView 是草稿回填创建页所需的全部内容；SelectedChapters 是加入制作的章节下标（从 0 起）。

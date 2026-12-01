@@ -850,3 +850,5 @@ Schema 32 为 `channel_models` 新增 `tags`（TEXT、NOT NULL、默认 `'[]'`�
 Schema 126 `production_automation` 新增 `production_credentials`（仅令牌摘要、累计有限委托及撤销时间）、`production_previews`（不可变预览请求、摘要与有效期）、`production_runs`（所有者、唯一请求键及预览、冻结配置、版本与累计准入消耗）、`production_attempts`（任务与计费订单的单次准入事实）、`production_inputs`（个人归属正文）、`production_events`（递增事件游标）。Schema 127 `production_command_receipts` 新增 `production_commands`，以运行和幂等键为联合主键，保存控制及审阅参数摘要；状态变更与回执同事务写入。
 
 任务、生产尝试和计费预留必须在同一事务提交。运行、凭据消耗均按任务提交报价保守累计，实际实收与冻结读取现有计费事实，不能混用。个人输入与预览正文总大小限制为 64 MiB；过期且未绑定运行的预览在正文写入事务中清理。上述表在 PostgreSQL 启用 RLS，业务访问仍须显式按所有者过滤。迁移工具已包含这些表，不能遗漏命令回执导致迁库后重复操作。
+
+自动成片草稿仍保存于现有 `drama_productions`，`settings_json.automaticFinal` 在草稿阶段仅表示表单选择，不构成执行授权。`draft_json.destinationCanvasId` 可保存来源画布；预览正文保存 `draftProjectId` 及服务端读取的 `draftRevision`。启动在同一事务内核对草稿版本、替换草稿和建立运行，不新增表列或迁移。所有草稿替换均锁定原控制面行，生产预检版本不匹配时拒绝覆盖。

@@ -95,6 +95,8 @@ export type DramaTextThinking = Partial<Record<"bible" | "plan" | "script" | "pr
 export type DramaTransition = "cut" | "fadeblack" | "fadewhite";
 
 export type DramaSettings = {
+    /** 显式启用后台合成；旧手工制作不自动升级为成片生产。 */
+    automaticFinal?: boolean;
     aspectRatio: string;
     episodeSeconds: number;
     stylePrompt: string;
@@ -658,8 +660,9 @@ export function deleteDramaShot(projectId: string, shotId: string) {
     return http.delete<{ deleted: boolean }>(`${base(projectId)}/shots/${encodeURIComponent(shotId)}`);
 }
 
-export function approveDramaEpisode(projectId: string, episodeId: string) {
-    return http.post<DramaEpisodeDetail>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/approve`);
+export function approveDramaEpisode(projectId: string, episodeId: string, input?: { useExistingPrompts?: boolean; revision: number }) {
+    const path = `${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/approve`;
+    return input ? http.post<DramaEpisodeDetail>(path, input) : http.post<DramaEpisodeDetail>(path);
 }
 
 export function rescriptDramaEpisode(projectId: string, episodeId: string) {

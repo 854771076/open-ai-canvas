@@ -1,0 +1,59 @@
+import { http } from "./request";
+import type { CreateDramaInput, DramaEstimate } from "./drama";
+
+export type ProductionLimits = { budgetMicrocredits: number; maxTasks: number; maxVideoSeconds: number };
+export type ProductionSetup = { site: string; mcpUrl: string; skillUrl: string; installerUrl: string; installPrompt: string; enabled: boolean; reason?: string; authMethods: string[] };
+export type ProductionCredential = ProductionLimits & { id: string; name: string; expiresAt: string; revokedAt?: string };
+export type ProductionRun = ProductionLimits & {
+    runId: string;
+    projectId: string;
+    name?: string;
+    status: string;
+    stage?: string;
+    revision: number;
+    allowedActions: string[];
+    committedMicrocredits: number;
+    chargedMicrocredits?: number;
+    heldMicrocredits?: number;
+    tasksUsed: number;
+    videoSecondsUsed: number;
+    reason?: string;
+    createdAt?: string;
+};
+export type ProductionPreview = { previewId: string; digest: string; readyToStart: boolean; reason?: string; request: CreateDramaInput; limits: ProductionLimits; estimate?: DramaEstimate; expiresAt?: string };
+export type ProductionStartInput = { request: CreateDramaInput; limits: ProductionLimits; destinationCanvasId?: string };
+export type ProductionStartReceipt = { previewId: string; digest: string; idempotencyKey: string };
+
+export function getProductionSetup(signal?: AbortSignal) {
+    return http.get<ProductionSetup>("/production/setup", { signal });
+}
+export function listProductionTokens(signal?: AbortSignal) {
+    return http.get<{ items: ProductionCredential[] }>("/production/tokens", { signal });
+}
+export function createProductionToken(input: ProductionLimits & { name: string; days: number }) {
+    return http.post<{ credential: ProductionCredential; token: string }>("/production/tokens", input);
+}
+export function revokeProductionToken(id: string) {
+    return http.delete(`/production/tokens/${encodeURIComponent(id)}`);
+}
+function productionCall<T>(tool: string, args: object, signal?: AbortSignal) {
+    return http.post<T>("/production/call", { tool, arguments: args }, { signal });
+}
+export function previewProduction(input: ProductionStartInput) {
+    return productionCall<ProductionPreview>("production_preview", input);
+}
+export function startProduction(input: ProductionStartReceipt) {
+    return productionCall<ProductionRun>("production_start", input);
+}
+export function listProductionRuns(signal?: AbortSignal) {
+    return productionCall<{ items: ProductionRun[] }>("production_list", {}, signal);
+}
+export function getProductionRun(runId: string, signal?: AbortSignal) {
+    return productionCall<ProductionRun>("production_get", { runId }, signal);
+}
+export function getProductionArtifacts(runId: string, signal?: AbortSignal) {
+    return productionCall<{ items: Array<{ episodeId: string; resourceId: string; downloadUrl: string; stale: boolean; revision: number }> }>("production_artifacts", { runId }, signal);
+}
+export function controlProduction(input: { runId: string; action: "pause" | "resume" | "cancel" | "retry"; expectedRevision: number; idempotencyKey: string }) {
+    return productionCall<ProductionRun>("production_control", input);
+}

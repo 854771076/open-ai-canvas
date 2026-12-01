@@ -39,6 +39,11 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 	if err != nil {
 		return nil, err
 	}
+	if strings.Contains(task.InputJSON, `"drama_production"`) || task.Type == model.TaskTypeTimelineRender {
+		if err := s.ensureManualProductionTask(userID, task.ProjectID); err != nil {
+			return nil, err
+		}
+	}
 	if task.MediaRecoveryJSON != "" {
 		return nil, BadAuthRequest("作品已生成，请使用重试保存，不要重复生成")
 	}

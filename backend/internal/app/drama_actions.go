@@ -19,6 +19,12 @@ import (
 // 调度循环的结果写入带状态条件，因此两边并发时以用户最新意图为准。
 
 func (s *Service) UpdateDramaSettings(userID string, projectID string, req UpdateDramaSettingsRequest) (DramaSummary, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return DramaSummary{}, err
+	}
+	if req.Settings != nil && req.Settings.AutomaticFinal {
+		return DramaSummary{}, BadAuthRequest("不能通过作品设置开启自动生产")
+	}
 	_, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return DramaSummary{}, err
@@ -93,6 +99,9 @@ func (s *Service) UpdateDramaSettings(userID string, projectID string, req Updat
 }
 
 func (s *Service) SetDramaRunning(userID string, projectID string, running bool) (DramaSummary, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return DramaSummary{}, err
+	}
 	_, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return DramaSummary{}, err
@@ -249,6 +258,9 @@ func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string) (Dram
 
 // RescriptDramaEpisode 重新改编一集；旧镜头的产物版本保留在版本库中。
 func (s *Service) RescriptDramaEpisode(userID string, projectID string, episodeID string) (DramaEpisodeDetail, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return DramaEpisodeDetail{}, err
+	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return DramaEpisodeDetail{}, err
@@ -323,6 +335,9 @@ func (s *Service) ComposeDramaEpisode(userID, projectID, episodeID string) (Dram
 
 // UpdateDramaShot 修改镜头内容，并只把受影响的下游槽位标为过期。
 func (s *Service) UpdateDramaShot(userID, projectID, shotID string, req UpdateDramaShotRequest) (model.DramaShot, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return model.DramaShot{}, err
+	}
 	plan, err := s.prepareDramaShotUpdate(userID, projectID, shotID, req)
 	if err != nil {
 		return model.DramaShot{}, err
@@ -435,6 +450,9 @@ func (s *Service) prepareDramaShotUpdate(userID, projectID, shotID string, req U
 }
 
 func (s *Service) UpdateDramaCast(userID string, projectID string, castID string, req UpdateDramaCastRequest) (model.DramaCast, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return model.DramaCast{}, err
+	}
 	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return model.DramaCast{}, err
@@ -495,6 +513,9 @@ func (s *Service) UpdateDramaCast(userID string, projectID string, castID string
 // AddDramaCastLook 为角色新增一套造型：造型是角色的子行，只承载这套造型的名称、外观与默认适用章节；
 // 名称、别名与声音沿用所属角色。新造型只保存为草稿，用户单独请求生成后才进入调度。
 func (s *Service) AddDramaCastLook(userID, projectID, castID string, req DramaCastLookRequest) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err
@@ -539,6 +560,9 @@ func (s *Service) AddDramaCastLook(userID, projectID, castID string, req DramaCa
 
 // UpdateDramaCastLook 只保存造型设定；外观变化可按请求标记下游视频过期，图片始终由用户单独请求生成。
 func (s *Service) UpdateDramaCastLook(userID, projectID, lookID string, req DramaCastLookRequest) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err
@@ -597,6 +621,9 @@ func (s *Service) UpdateDramaCastLook(userID, projectID, lookID string, req Dram
 
 // DeleteDramaCastLook 删除一套造型；引用它的镜头回退到角色本体，受影响的剧情段视频过期需重做。
 func (s *Service) DeleteDramaCastLook(userID, projectID, lookID string, restyleSegments bool) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err
@@ -640,6 +667,9 @@ func dramaNormalizeLookRange(from, to *int) (int, int) {
 // clear=true 时清除，只按声线描述生成。视频模型支持参考音频时，该角色说话的剧情段会带上这段样本；
 // restyleSegments=true 时让引用该角色的剧情段视频过期，需重新生成。造型沿用所属角色的声音，不能单独指定。
 func (s *Service) SetDramaCastVoice(userID, projectID, castID string, req SetDramaCastVoiceRequest, clear bool) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err
@@ -683,6 +713,9 @@ func (s *Service) SetDramaCastVoice(userID, projectID, castID string, req SetDra
 // RegenerateDramaCast 重做参考图；restyleSegments=true 时让引用该设定的剧情段视频过期，需重新生成。
 // 段提示词只引用“参考图N”编号，不随图片内容变化，保持不变。
 func (s *Service) RegenerateDramaCast(userID string, projectID string, castID string, restyleSegments bool) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err
@@ -779,6 +812,9 @@ type RegenerateDramaCastsRequest struct {
 
 // RegenerateDramaCasts 按当前参考图方案重做某一类（角色/道具/场景）全部未锁定的参考图（换方案后使用）。
 func (s *Service) RegenerateDramaCasts(userID string, projectID string, req RegenerateDramaCastsRequest) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	if req.Kind != "character" && req.Kind != "prop" && req.Kind != "scene" {
 		return nil, BadAuthRequest("请选择要重做的是角色、道具还是场景")
 	}
@@ -905,6 +941,9 @@ type GenerateDramaSegmentsRequest struct {
 
 // GenerateDramaSegments 显式请求剧情段视频重生成，所有段先校验再统一写入。
 func (s *Service) GenerateDramaSegments(userID, projectID, episodeID string, req GenerateDramaSegmentsRequest) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	project, p, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err

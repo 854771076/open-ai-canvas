@@ -86,6 +86,7 @@ func (s *Service) tickDramaProductions(ctx context.Context) {
 	if s.IsDraining() {
 		return
 	}
+	s.tickProductionDeliveries()
 	productions, err := s.repo.RunningDramaProductions(dramaProjectsPerTick)
 	if err != nil {
 		slog.Warn("drama scheduler load failed", "error", err)
@@ -146,6 +147,13 @@ func (s *Service) tickDrama(productionRow *model.DramaProduction) error {
 		return err
 	}
 	allowGeneration := run.production.Status == model.DramaStatusRunning
+	if allowGeneration && run.settings.AutomaticFinal {
+		if err := s.checkProductionProgress(run.production); err != nil {
+			allowGeneration = false
+			run.production.Status = model.DramaStatusPaused
+			run.production.PauseReason = err.Error()
+		}
+	}
 	if allowGeneration {
 		if err := run.loadCasts(); err != nil {
 			return err
@@ -162,7 +170,10 @@ func (s *Service) tickDrama(productionRow *model.DramaProduction) error {
 	if err := run.dispatch(allowGeneration); err != nil {
 		return err
 	}
-	return s.repo.SaveDramaProductionProgress(run.production, status, run.production.Status != status)
+	if err := s.repo.SaveDramaProductionProgress(run.production, status, run.production.Status != status); err != nil {
+		return err
+	}
+	return s.syncProductionRun(project.ID)
 }
 
 func (r *dramaRun) loadCasts() error {
@@ -473,6 +484,10 @@ func (r *dramaRun) enqueue(kind, episodeID, shotID, castID string, priority int,
 	r.active[key] = true
 	now := time.Now()
 	job := model.DramaJob{ID: newID(), ProjectID: r.project.ID, Status: model.DramaJobQueued, Kind: kind, EpisodeID: episodeID, ShotID: shotID, CastID: castID, Priority: priority, Label: truncateRunes(label, 200), CreatedAt: now, UpdatedAt: now}
+	if r.settings.AutomaticFinal {
+		// 自动运行输入冻结；稳定业务身份在租约过期或多副本同时规划时仍只产生一条作业。
+		job.ID = "pjob" + productionDigest([]any{r.project.ID, key, payload})[:32]
+	}
 	if payload != nil {
 		encoded, _ := json.Marshal(payload)
 		job.PayloadJSON = string(encoded)
@@ -567,6 +582,14 @@ func (r *dramaRun) plan() error {
 			allDone = false
 		}
 		loadedStage := episode.Stage
+		if loadedStage == model.DramaEpisodeRender || (loadedStage == model.DramaEpisodeDone && !episode.FinalStale) {
+			if loadedStage == model.DramaEpisodeRender && r.settings.AutomaticFinal {
+				if err := r.enqueueProductionRender(episode); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		if episode.Stage == model.DramaEpisodeQueued {
 			if inFlight >= dramaEpisodeWindow {
 				continue
@@ -2020,6 +2043,12 @@ func (s *Service) submitDramaTask(userID string, req CreateTaskRequest, job *mod
 		return s.dramaTaskHook(userID, req, nil)
 	}
 	prepare := &creationTaskPreparation{}
+	if run, err := s.repo.ProductionRunForProject(job.ProjectID); err == nil {
+		// 复用已存在的最高收费合同，文本按量结算也不能突破本次已预占报价。
+		req.admission = &taskAdmission{MaxCharge: run.BudgetMicrocredits - run.CommittedMicrocredits}
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
 	req.creationPrepare = prepare
 	task, err := s.CreateTask(userID, req)
 	if err != nil {
@@ -2072,12 +2101,27 @@ func (s *Service) persistDramaTask(job *model.DramaJob, task *model.Task, order 
 	// 读到的状态时生效；期间被取消或重试则整笔回滚，不留下已扣费却没人认领的任务。
 	s.storageMu.Lock()
 	err = s.repo.Transaction(func(repo *repository.Repository) error {
+		if err := repo.ReserveProductionTask(job.ProjectID, task, order, productionTaskSeconds(task), productionEnabled()); err != nil {
+			return err
+		}
+		if !job.RunWhilePaused {
+			status, err := repo.DramaProductionStatusForUpdate(job.ProjectID)
+			if err != nil {
+				return err
+			}
+			if status != model.DramaStatusRunning {
+				return repository.ErrDramaJobChanged
+			}
+		}
 		if err := createTaskWithStorageQuotaRepository(repo, task, order, policy); err != nil {
 			return err
 		}
 		return repo.BindDramaJobTask(&bound, job.Status, job.TaskID)
 	})
 	s.storageMu.Unlock()
+	if errors.Is(err, repository.ErrProductionLimit) {
+		return nil, productionError(409, "production_limit_exceeded", "已达到运行或外部委托上限，停止新任务提交")
+	}
 	if errors.Is(err, repository.ErrActiveTaskLimit) {
 		return nil, BadAuthRequest(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", policy.Task.ActiveTaskLimit))
 	}

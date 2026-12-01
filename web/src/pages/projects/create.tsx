@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { App, Button, Input, InputNumber, Select } from "antd";
+import { App, Button, Checkbox, Input, InputNumber, Select } from "antd";
 import { AlertTriangle, ArrowLeft, BookOpenText, ClipboardPaste, FileUp, Cpu, Play } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
@@ -40,6 +40,8 @@ import { DramaAssetImageModels, DramaTextSteps, VideoResolutionField } from "./s
 import { EpisodeDurationInput, StoryboardRules } from "./storyboard-rules";
 import { DramaStylePicker } from "./style-picker";
 import { ChapterPickList } from "./chapter-pick-list";
+import { ProductionLaunch } from "./production-launch";
+import { readProductionStartReceipt } from "@/lib/drama/production-start-recovery";
 import "./drama.css";
 
 const MAX_FILE_BYTES = 40 * 1024 * 1024;
@@ -71,6 +73,7 @@ export default function DramaCreatePage() {
     const location = useLocation();
     const [searchParams] = useSearchParams();
     const [pasteMode, setPasteMode] = useState(searchParams.get("paste") === "1");
+    const [automaticFinal, setAutomaticFinal] = useState(() => searchParams.get("production") === "1" || Boolean(draft?.settings.automaticFinal) || Boolean(readProductionStartReceipt(userId)));
     const [pasteText, setPasteText] = useState("");
     // ?draft=<作品 ID>：回到创建页继续编辑草稿，保存时整体替换这个草稿而不是新建作品。
     const draftId = searchParams.get("draft") || "";
@@ -154,6 +157,7 @@ export default function DramaCreatePage() {
     // 服务端只在支持图生视频时下发 tailFrameChain，缺省即不支持。
     const tailFrameProblem = videoContinuity === "tail_frame" && Boolean(videoOption) && !videoOption?.tailFrameChain;
     const settings = {
+        automaticFinal,
         aspectRatio,
         episodeSeconds,
         stylePrompt: style?.prompt || "",

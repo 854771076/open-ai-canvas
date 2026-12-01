@@ -49,6 +49,10 @@ type CanvasTopBarProps = Pick<CanvasProjectHeadingProps, "view" | "onViewChange"
     onShare?: () => void;
     shortcutRequestNonce: number;
     onEnterFocusMode: () => void;
+    onAutomaticDrama?: () => void;
+    automaticDramaDisabled?: boolean;
+    automaticDramaBusy?: boolean;
+    automaticDramaHint?: string;
     shortDramaGuide?: { progress: CanvasShortDramaProgress; collapsed: boolean; onToggle: () => void };
 };
 
@@ -179,7 +183,22 @@ export function CanvasProjectHeading({
     );
 }
 
-export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch, onImportLibTV, onImportTapNow, onShare, shortcutRequestNonce, onEnterFocusMode, shortDramaGuide }: CanvasTopBarProps) {
+export function CanvasTopBar({
+    projectHeading,
+    view,
+    onViewChange,
+    onOpenSearch,
+    onImportLibTV,
+    onImportTapNow,
+    onShare,
+    shortcutRequestNonce,
+    onEnterFocusMode,
+    onAutomaticDrama,
+    automaticDramaDisabled,
+    automaticDramaBusy,
+    automaticDramaHint,
+    shortDramaGuide,
+}: CanvasTopBarProps) {
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
     const dockStyle = canvasDockStyle(theme, theme.node.text);
     const user = useUserStore((state) => state.user);
@@ -200,6 +219,22 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                 <CanvasViewSwitch view={view} onChange={onViewChange} dockStyle={dockStyle} theme={theme} />
 
                 <div className="canvas-topbar-cluster canvas-topbar-tools-cluster pointer-events-auto col-start-3 row-start-1 flex items-center gap-2 justify-self-end" style={dockStyle}>
+                    {onAutomaticDrama && (
+                        <CanvasTopBarTooltip label={automaticDramaHint || "把选中的文本交给短剧自动生产，成片回到本画布"}>
+                            <Button
+                                type="text"
+                                className="canvas-topbar-action !h-10 !rounded-xl !px-2"
+                                style={{ color: theme.node.text }}
+                                disabled={automaticDramaDisabled}
+                                loading={automaticDramaBusy}
+                                icon={<Clapperboard className="size-4" />}
+                                onClick={onAutomaticDrama}
+                                aria-label="自动制作短剧"
+                            >
+                                <span className="hidden lg:inline">自动制作短剧</span>
+                            </Button>
+                        </CanvasTopBarTooltip>
+                    )}
                     {/* <CanvasTopBarTooltip label="搜索画布节点">
                         <Button
                             type="text"

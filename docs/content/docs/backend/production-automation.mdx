@@ -1,0 +1,49 @@
+---
+title: 短剧自动生产与外部 Agent 接入
+---
+
+短剧创建页可选择后台自动成片。设置模型、正数积分预算、任务数量和视频累计秒数上限后，先预检，再确认有限授权。后台复用短剧调度器完成改编、参考图、剧情段视频和服务端 MP4 合成；关闭浏览器不影响已持久化的运行。预检是估计，每次任务提交仍须在同一事务内核验报价、运行与委托剩余额度及实际计费预留。
+
+自由画布顶部的“自动制作短剧”只读取选中文本节点。画布保存成功后进入创建页，最终成片以稳定节点追加到原个人画布；保留原节点，回写重放不覆盖用户编辑。团队画布和已经关联其他项目的画布尚不支持此入口。
+
+## 部署前提
+
+`CANVAS_PRODUCTION_ENABLED` 默认关闭。启用前须提供可执行的 FFmpeg、ffprobe，配置准确的 `CANVAS_PUBLIC_BASE_URL`、HTTPS 入口和 CORS 来源，开放短剧功能并配置可报价的模型。能力查询会返回实际渲染就绪状态、模型目录和预设请求。本期只支持个人归属及可核验金额的计费方式；公司 MemHub 凭据拒绝自动生产。
+
+## 页面与接入
+
+设置 → Agent 生产接入提供服务器生成的完整安装提示词、有限生产 Token 管理和后台运行列表。Token 仅创建时展示一次，服务端只存摘要。只能使用本人浏览器登录创建或撤销 Token，不能使用生产 Token 再签发凭据。
+
+点击“复制 Agent 安装提示词”，交给外部 Agent。提示词包含本站 MCP、Skill 清单及安装器地址，要求先识别宿主，再校验包并配置连接。安装器负责受管 Skill 文件的原子安装和更新；宿主 MCP 注册由 Agent 按实际宿主处理，无法自动注册时提供最小手工步骤。安装本身不授权收费生产或自动批准审阅。
+
+Skill 与恢复状态、凭据分开保存。使用隐藏输入或宿主秘密管理配置 Token，不要把凭据发到聊天、写入安装提示词、URL、Skill 或 Git。卸载、退出本地配置不等于撤销服务端授权。
+
+## HTTP 与 MCP
+
+全部业务方法共用身份、资源归属、有限授权和调度服务。
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /api/production/setup` | 登录后读取本站接入地址和安装提示词 |
+| `GET/POST /api/production/tokens` | 本人浏览器列出或签发委托凭据 |
+| `DELETE /api/production/tokens/:id` | 本人浏览器撤销凭据 |
+| `POST /api/production/call` | REST 工具调用，正文为 tool 与 arguments |
+| `/api/production/mcp` | Bearer 认证的无状态 Streamable HTTP MCP |
+| `GET /api/production/runs/:runId/resources/:resourceId` | 校验运行归属后交付成片 |
+| `GET /api/production/skill/latest` | 无凭据发布清单，含大小、SHA256、API 兼容范围 |
+| `GET /api/production/skill/install.py` | 无凭据安装器 |
+| `GET /api/production/skill/releases/:version.zip` | 内容标识版本的 Skill 包 |
+
+工具包括 `production_capabilities`、`production_input_create`、`production_preview`、`production_start`、`production_get`、`production_list`、`production_events`、`production_control`、`production_review`、`production_artifacts`。精确输入 schema 以 MCP tools/list 为准，HTTP 合同同时维护在 OpenAPI 中。
+
+先创建输入或直接提供 chapters，再预览；启动仅接受 `previewId`、原 `digest` 与稳定 `idempotencyKey`。同一预览不能生成第二条运行。启动响应丢失时保留原键，核对或重放原请求。网页仅按当前账号在会话存储保留这三个核对字段，不保存正文或密钥。
+
+控制操作需要运行版本和幂等键；审阅需要集版本、显式 approved 和幂等键。原委托被撤销或过期后不能恢复继续收费。暂停、取消不保证供应商立即停止已在途请求。任务准入保守累计提交时的报价、任务数和视频秒数，失败不自动返还这些授权消耗；实际实收及冻结单独展示。
+
+事件按递增 ID 查询，after 为最后已读事件 ID，每页最多 100 条；列表最多返回最近 100 条运行。输入最多 600 万字且 24 MiB，每次最多选 100 章；每个用户输入正文和预览正文合计 64 MiB，过期且未绑定运行的预览会在后续写入时清理。运行授权最多 5000 个任务、36000 秒视频，不支持无限预算或运行中扩大授权。
+
+## 验收边界
+
+无模型费用验收使用受控模型结果和真实 FFmpeg，覆盖两集有效 MP4、持久仓库恢复、幂等启动、下载及画布回填；模型任务费用准入另用事务测试核对任务与计费预留。真实 MCP SDK 握手及调用、实际后端托管包安装、页面复制与授权交互分别验证。它们不等于真实模型艺术质量、生产 HTTPS、多副本协调或真实付费供应商验收。
+
+当前不提供生产 MCP OAuth、Webhook、团队生产、运行中 amend 或通用画布 DAG 执行。CLI 下载拒绝重定向；云存储签名跳转部署需要通过页面下载。启用对外服务前须逐项完成相应环境验收，不能仅凭健康检查宣称生产链通过。

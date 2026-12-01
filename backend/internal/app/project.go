@@ -360,8 +360,18 @@ func normalizeProjectDefaultModel(value string) (string, error) {
 }
 
 func (s *Service) DeleteProject(userID string, id string) error {
-	if _, err := s.repo.ProjectForUser(userID, id); err != nil {
+	project, err := s.repo.ProjectForUser(userID, id)
+	if err != nil {
 		return err
+	}
+	if project.Type == "short-drama" {
+		production, e := s.repo.DramaProduction(id)
+		if e != nil && !errors.Is(e, gorm.ErrRecordNotFound) {
+			return e
+		}
+		if e == nil && parseDramaSettings(production.SettingsJSON).AutomaticFinal {
+			return productionError(409, "production_history_referenced", "该作品仍由生产运行和交付记录引用，暂不支持删除")
+		}
 	}
 	canvases, err := s.repo.ProjectCanvasDocuments(userID, id)
 	if err != nil {

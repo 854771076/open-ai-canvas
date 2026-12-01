@@ -111,6 +111,8 @@ export type DramaSettings = {
     imageConcurrency?: number;
     videoConcurrency?: number;
     novelDialogueMode?: DramaNovelDialogueMode;
+    /** 显式启用后台合成；旧手工制作不自动升级为成片生产。 */
+    automaticFinal?: boolean;
     aspectRatio: string;
     episodeSeconds: number;
     stylePrompt: string;
@@ -778,7 +780,7 @@ export function insertFirstDramaShot(projectId: string, episodeId: string) {
     return http.post<{ shot: DramaShot }>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/shots`);
 }
 
-export function approveDramaEpisode(projectId: string, episodeId: string, input?: { useExistingPrompts: true; revision: number }) {
+export function approveDramaEpisode(projectId: string, episodeId: string, input?: { useExistingPrompts?: boolean; revision: number }) {
     const path = `${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/approve`;
     return input ? http.post<DramaEpisodeDetail>(path, input) : http.post<DramaEpisodeDetail>(path);
 }

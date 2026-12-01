@@ -424,6 +424,9 @@ func dramaSegmentChangedError() *AppError {
 // AdoptDramaSegmentVideo 把画布上的视频采用为剧情段当前视频（HTTP 入口）。
 // 写入只做数据库操作；随后在请求内抽尾帧并校准时长，失败或超时时由调度循环补做。
 func (s *Service) AdoptDramaSegmentVideo(userID, projectID, episodeID string, index int, req AdoptDramaSegmentVideoRequest) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	plan, err := s.prepareDramaSegmentAdoption(userID, projectID, episodeID, index, req)
 	if err != nil {
 		return nil, err
@@ -455,6 +458,9 @@ func (s *Service) AdoptDramaSegmentVideo(userID, projectID, episodeID string, in
 // RestoreDramaSegmentTake 把本段已有的视频版本设为当前播放版本。
 // 复用采用写入（时长、尾帧、成片过期），但不新建版本记录、不删除其它版本、不级联后续段。
 func (s *Service) RestoreDramaSegmentTake(userID, projectID, episodeID string, index int, req RestoreDramaSegmentTakeRequest) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	plan, err := s.prepareDramaSegmentTakeRestore(userID, projectID, episodeID, index, req)
 	if err != nil {
 		return nil, err

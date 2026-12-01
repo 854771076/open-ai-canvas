@@ -145,6 +145,7 @@ import { getGenerationCount } from "@/lib/canvas/canvas-project-generation";
 import { canvasReferenceImageDimensions } from "@/lib/canvas/canvas-reference-image-size";
 import { cancelGenerationTask } from "@/services/api/task-center";
 import { CanvasProjectHeading, CanvasTopBar, type CanvasProjectView } from "./canvas-project-top-bar";
+import { selectedProductionText } from "@/lib/canvas/production-selection";
 import { CanvasAssetView } from "@/components/canvas/canvas-asset-view";
 import type { CanvasAssetVersion } from "@/lib/canvas/canvas-asset-catalog";
 import { canDownloadCanvasNodeMedia } from "@/lib/canvas/canvas-media-download";
@@ -561,6 +562,27 @@ function CanvasViewportPage() {
         [persistLocalEdits, projectId, setConnections, setNodes],
     );
     const linkedProjectId = shortDramaEnabled ? currentProject?.projectId || "" : "";
+    const [automaticDramaBusy, setAutomaticDramaBusy] = useState(false);
+    const automaticDramaBlocked = Boolean(workspaceTeamId || currentProject?.projectId);
+    const startAutomaticDrama = async () => {
+        if (automaticDramaBlocked || automaticDramaBusy) return;
+        const text = selectedProductionText(nodesRef.current, selectedNodeIdsRef.current);
+        if (!text) {
+            message.warning("请先选择包含正文的文本节点");
+            return;
+        }
+        setAutomaticDramaBusy(true);
+        try {
+            const saved = await saveCanvasProject({ requireRemote: true });
+            if (!saved) {
+                message.error("画布尚未保存到服务端，请重试保存后再开始自动制作");
+                return;
+            }
+            navigate("/projects/new?production=1", { state: { prefill: { text, name: currentProject?.title || "画布短剧", canvasId: projectId } } });
+        } finally {
+            setAutomaticDramaBusy(false);
+        }
+    };
     const linkedProjectQuery = useQuery({ queryKey: ["project", linkedProjectId], queryFn: () => getProject(linkedProjectId), enabled: Boolean(linkedProjectId) });
     const refetchLinkedProject = linkedProjectQuery.refetch;
     const archiveNodesToLinkedFolder = useCallback(
@@ -3118,6 +3140,10 @@ function CanvasViewportPage() {
                                     shortcutRequestNonce={shortcutRequestNonce}
                                     onOpenSearch={() => setNodeSearchOpen(true)}
                                     onEnterFocusMode={enterFocusMode}
+                                    onAutomaticDrama={shortDramaEnabled || workspaceTeamId ? () => void startAutomaticDrama() : undefined}
+                                    automaticDramaDisabled={automaticDramaBlocked}
+                                    automaticDramaBusy={automaticDramaBusy}
+                                    automaticDramaHint={workspaceTeamId ? "团队画布暂不支持自动短剧生产" : currentProject?.projectId ? "此画布已关联项目，请在原项目中管理生产" : undefined}
                                     shortDramaGuide={shortDramaGuide}
                                 />
                             ) : null}

@@ -177,6 +177,8 @@ func normalizedDramaSkillRef(value *DramaSkillRef) *DramaSkillRef {
 
 type DramaSettings struct {
 	production.Settings
+	// AutomaticFinal 仅由显式生产授权启动，旧作品和手工制作保持本机成片。
+	AutomaticFinal bool `json:"automaticFinal,omitempty"`
 	// PromptSkill 为空时按内置格式撰写段视频提示词。
 	PromptSkill *DramaSkillRef `json:"promptSkill,omitempty"`
 	// BibleSkill / ScriptSkill 是资产提取与分镜拆分的写作技能，为空按内置规则；输出结构始终由系统固定。

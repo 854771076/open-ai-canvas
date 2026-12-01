@@ -85,6 +85,7 @@ func Models() []any {
 		&model.RedeemBatch{},
 		&model.RedeemCode{},
 		&model.AdminAuditEvent{},
+		&model.ProductionCredential{}, &model.ProductionPreview{}, &model.ProductionRun{}, &model.ProductionAttempt{}, &model.ProductionInput{}, &model.ProductionEvent{}, &model.ProductionCommand{},
 		&model.AssistantCredential{},
 		&model.AssistantOAuthClient{},
 		&model.AssistantOAuthCode{},

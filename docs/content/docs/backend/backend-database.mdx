@@ -904,3 +904,8 @@ Schema 32 为 `channel_models` 新增 `tags`（TEXT、NOT NULL、默认 `'[]'`�
 ### 参考素材发送策略
 
 渠道默认策略保存于 `system_settings` 的 `channel_media_transport:<channelId>`，与渠道编辑在同一事务提交；未提交字段保持已有值。模型覆盖保存在已有 `capability_config_json.mediaTransport`。字段 `image`、`audio`、`video` 分别支持 `inherit`、`protocol`、`url`、`base64`；不新增数据表、列或迁移版本。渠道复制、导入导出保留策略，不包含素材签名或凭证。执行时由后端重新读取管理员配置，客户端任务不能覆盖系统渠道策略。
+# 短剧自动生产持久化
+
+Schema 126 `production_automation` 新增 `production_credentials`（仅令牌摘要、累计有限委托及撤销时间）、`production_previews`（不可变预览请求、摘要与有效期）、`production_runs`（所有者、唯一请求键及预览、冻结配置、版本与累计准入消耗）、`production_attempts`（任务与计费订单的单次准入事实）、`production_inputs`（个人归属正文）、`production_events`（递增事件游标）。Schema 127 `production_command_receipts` 新增 `production_commands`，以运行和幂等键为联合主键，保存控制及审阅参数摘要；状态变更与回执同事务写入。
+
+任务、生产尝试和计费预留必须在同一事务提交。运行、凭据消耗均按任务提交报价保守累计，实际实收与冻结读取现有计费事实，不能混用。个人输入与预览正文总大小限制为 64 MiB；过期且未绑定运行的预览在正文写入事务中清理。上述表在 PostgreSQL 启用 RLS，业务访问仍须显式按所有者过滤。迁移工具已包含这些表，不能遗漏命令回执导致迁库后重复操作。

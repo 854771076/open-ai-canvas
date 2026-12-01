@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { App, Button, Input, InputNumber, Select } from "antd";
+import { App, Button, Checkbox, Input, InputNumber, Select } from "antd";
 import { AlertTriangle, ArrowLeft, BookOpenText, ClipboardPaste, FileUp, Cpu, Play } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
@@ -47,6 +47,8 @@ import { DramaSoundField, WorldNotesField } from "./drama-shared";
 import { EpisodeDurationInput, StoryboardRules } from "./storyboard-rules";
 import { DramaStylePicker } from "./style-picker";
 import { ChapterPickList } from "./chapter-pick-list";
+import { ProductionLaunch } from "./production-launch";
+import { readProductionStartReceipt } from "@/lib/drama/production-start-recovery";
 import "./drama.css";
 
 const MAX_FILE_BYTES = 40 * 1024 * 1024;
@@ -101,6 +103,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     const location = useLocation();
     const [searchParams] = useSearchParams();
     const [pasteMode, setPasteMode] = useState(searchParams.get("paste") === "1");
+    const [automaticFinal, setAutomaticFinal] = useState(() => searchParams.get("production") === "1" || Boolean(draft?.settings.automaticFinal) || Boolean(readProductionStartReceipt(userId)));
     const [pasteText, setPasteText] = useState("");
     const draftId = draft?.projectId;
     const [sourceText, setSourceText] = useState(draft?.form.sourceText ?? "");
@@ -188,6 +191,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     // 服务端只在支持图生视频时下发 tailFrameChain，缺省即不支持。
     const tailFrameProblem = videoContinuity !== "parallel" && Boolean(videoOption) && !videoOption?.tailFrameChain;
     const settings = {
+        automaticFinal,
         aspectRatio,
         episodeSeconds,
         stylePrompt: style?.prompt || "",

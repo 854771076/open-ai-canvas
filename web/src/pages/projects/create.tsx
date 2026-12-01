@@ -40,7 +40,7 @@ import { DramaAssetImageModels, DramaTextSteps, VideoResolutionField } from "./s
 import { EpisodeDurationInput, StoryboardRules } from "./storyboard-rules";
 import { DramaStylePicker } from "./style-picker";
 import { ChapterPickList } from "./chapter-pick-list";
-import { ProductionLaunch } from "./production-launch";
+import { ProductionLaunch, ProductionStartRecovery } from "./production-launch";
 import { readProductionStartReceipt } from "@/lib/drama/production-start-recovery";
 import "./drama.css";
 

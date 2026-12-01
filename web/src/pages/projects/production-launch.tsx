@@ -12,7 +12,12 @@ export function ProductionLaunch({ disabled, getRequest, destinationCanvasId }: 
     return userId ? <ProductionAccountLaunch key={userId} userId={userId} disabled={disabled} getRequest={getRequest} destinationCanvasId={destinationCanvasId} /> : <Alert type="warning" title="请先登录后启动生产" />;
 }
 
-function ProductionAccountLaunch({ userId, disabled, getRequest, destinationCanvasId }: { userId: string; disabled: boolean; getRequest: () => CreateDramaInput; destinationCanvasId?: string }) {
+export function ProductionStartRecovery() {
+    const userId = useUserStore((state) => state.user?.id);
+    return userId ? <ProductionAccountLaunch key={userId} userId={userId} disabled recoveryOnly /> : null;
+}
+
+function ProductionAccountLaunch({ userId, disabled, getRequest, destinationCanvasId, recoveryOnly = false }: { userId: string; disabled: boolean; getRequest?: () => CreateDramaInput; destinationCanvasId?: string; recoveryOnly?: boolean }) {
     const { message } = App.useApp();
     const navigate = useNavigate();
     const [maxTasks, setMaxTasks] = useState<number | null>(100);
@@ -53,17 +58,22 @@ function ProductionAccountLaunch({ userId, disabled, getRequest, destinationCanv
         start.mutate(receipt);
     };
     const valid = [maxTasks, maxVideoSeconds].every((value) => value !== null && Number.isSafeInteger(value) && value > 0);
+    if (recoveryOnly && !pending) return null;
     return (
         <div className="space-y-3" aria-label="自动成片生产">
             <p className="text-sm">后台自动成片：预检通过后授权开工，关闭浏览器后继续生产。需设置大于零的积分预算。</p>
-            <label className="block">
-                任务上限
-                <InputNumber className="!w-full" min={1} precision={0} value={maxTasks} disabled={Boolean(prepared || pending)} onChange={setMaxTasks} />
-            </label>
-            <label className="block">
-                视频累计秒数上限
-                <InputNumber className="!w-full" min={1} precision={0} value={maxVideoSeconds} disabled={Boolean(prepared || pending)} onChange={setMaxVideoSeconds} />
-            </label>
+            {!recoveryOnly && (
+                <>
+                    <label className="block">
+                        任务上限
+                        <InputNumber className="!w-full" min={1} precision={0} value={maxTasks} disabled={Boolean(prepared || pending)} onChange={setMaxTasks} />
+                    </label>
+                    <label className="block">
+                        视频累计秒数上限
+                        <InputNumber className="!w-full" min={1} precision={0} value={maxVideoSeconds} disabled={Boolean(prepared || pending)} onChange={setMaxVideoSeconds} />
+                    </label>
+                </>
+            )}
             {pending ? (
                 <>
                     <Alert type="warning" title="有一次启动结果待确认" description="使用已保存的预览与原请求键核对运行，不会提交新的正文或扩大授权。" />
@@ -77,6 +87,7 @@ function ProductionAccountLaunch({ userId, disabled, getRequest, destinationCanv
                     disabled={disabled || !valid}
                     loading={preview.isPending}
                     onClick={() => {
+                        if (!getRequest) return;
                         const request = getRequest();
                         if (!Number.isSafeInteger(request.budgetMicrocredits) || request.budgetMicrocredits <= 0) {
                             message.error("请先设置大于零的有限积分预算");

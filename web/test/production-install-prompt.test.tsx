@@ -31,7 +31,7 @@ const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query
 const { MemoryRouter, useLocation } = await import("react-router");
 const { http } = await import("../src/services/api/request");
 const { useUserStore } = await import("../src/stores/use-user-store");
-const { readProductionStartReceipt } = await import("../src/lib/drama/production-start-recovery");
+const { readProductionStartReceipt, saveProductionStartReceipt } = await import("../src/lib/drama/production-start-recovery");
 type CreateDramaInput = import("../src/services/api/drama").CreateDramaInput;
 
 afterAll(() => {
@@ -39,6 +39,61 @@ afterAll(() => {
     for (const [key, descriptor] of globals) {
         if (descriptor) Object.defineProperty(globalThis, key, descriptor);
         else Reflect.deleteProperty(globalThis, key);
+    }
+});
+
+test("真实创建页刷新后不依赖正文或推荐配置即可核对原启动", async () => {
+    const { default: DramaCreatePage } = await import("../src/pages/projects/create");
+    const previous = useUserStore.getState();
+    const owner = { id: "recovery-owner", username: "owner", displayName: "owner", role: "user" as const, status: "active" as const };
+    useUserStore.setState({ user: owner });
+    const receipt = { previewId: "original-preview", digest: "original-digest", idempotencyKey: "original-start-key" };
+    saveProductionStartReceipt(owner.id, receipt);
+    const get = spyOn(http, "get").mockRejectedValue(new Error("推荐配置不可用"));
+    const calls: unknown[] = [];
+    const post = spyOn(http, "post").mockImplementation((async (_url: string, body: unknown) => {
+        calls.push(body);
+        return { runId: "original-run", projectId: "original-project", status: "running", revision: 1 };
+    }) as typeof http.post);
+    const context = spyOn(App, "useApp").mockReturnValue({ message: { error: mock(() => undefined) } } as unknown as ReturnType<typeof App.useApp>);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Probe() {
+        return <span data-location>{useLocation().pathname}</span>;
+    }
+    try {
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={client}>
+                    <MemoryRouter initialEntries={["/projects/new?production=1"]}>
+                        <DramaCreatePage />
+                        <Probe />
+                    </MemoryRouter>
+                </QueryClientProvider>,
+            ),
+        );
+        expect(host.textContent).toContain("有一次启动结果待确认");
+        expect(host.querySelector("textarea")).toBeNull();
+        await act(async () => {
+            Array.from(host.querySelectorAll("button"))
+                .find((b) => b.textContent?.includes("核对并重试原启动"))!
+                .click();
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(calls).toEqual([{ tool: "production_start", arguments: receipt }]);
+        expect(readProductionStartReceipt(owner.id)).toBeUndefined();
+        expect(host.querySelector("[data-location]")?.textContent).toBe("/projects/original-project");
+    } finally {
+        await act(async () => root.unmount());
+        client.clear();
+        host.remove();
+        get.mockRestore();
+        post.mockRestore();
+        context.mockRestore();
+        useUserStore.setState(previous);
+        dom.sessionStorage.clear();
     }
 });
 

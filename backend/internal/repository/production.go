@@ -156,10 +156,62 @@ func (r *Repository) ProductionRunForPreview(userID, id string) (*model.Producti
 	err := r.db.Where("user_id = ? AND preview_id = ?", userID, id).First(&row).Error
 	return &row, err
 }
-func (r *Repository) ProductionRuns(userID string) ([]model.ProductionRun, error) {
+func (r *Repository) ProductionRuns(userID, credentialID string) ([]model.ProductionRun, error) {
 	var v []model.ProductionRun
-	err := r.db.Where("user_id = ?", userID).Order("created_at DESC").Limit(100).Find(&v).Error
+	query := r.db.Where("user_id = ?", userID)
+	if credentialID != "" {
+		query = query.Where("credential_id = ?", credentialID)
+	}
+	err := query.Order("created_at DESC").Limit(100).Find(&v).Error
 	return v, err
+}
+
+// ProductionListSummary 只投影列表状态需要的计数，不读取原稿、分集正文或完整收件箱。
+type ProductionListSummary struct {
+	ProjectID         string
+	Status            string
+	Stage             string
+	PauseReason       string
+	SettingsJSON      string
+	SampleApproved    bool
+	Failures          int64
+	PromptReviews     int64
+	RewriteReviews    int64
+	UnapprovedReviews int64
+	SampleReady       int64
+}
+
+func (r *Repository) ProductionListSummaries(userID string, projectIDs []string) (map[string]ProductionListSummary, error) {
+	out := make(map[string]ProductionListSummary, len(projectIDs))
+	if len(projectIDs) == 0 {
+		return out, nil
+	}
+	episodes := r.db.Model(&model.DramaEpisode{}).Where("project_id IN ?", projectIDs).Group("project_id").Select(`project_id,
+		SUM(CASE WHEN error <> '' THEN 1 ELSE 0 END) AS failures,
+		SUM(CASE WHEN stage = 'review' AND rewrite_review_required = ? THEN 1 ELSE 0 END) AS rewrite_reviews,
+		SUM(CASE WHEN stage = 'review' AND approved = ? THEN 1 ELSE 0 END) AS unapproved_reviews,
+		SUM(CASE WHEN number = 1 AND stage = 'done' AND final_stale = ? THEN 1 ELSE 0 END) AS sample_ready`, true, false, false)
+	segments := r.db.Model(&model.DramaSegment{}).Where("project_id IN ?", projectIDs).Group("project_id").Select(`project_id,
+		SUM(CASE WHEN prompt_status = 'failed' OR video_status = 'failed' THEN 1 ELSE 0 END) AS failures,
+		SUM(CASE WHEN prompt_status IN ('review', 'conflict') THEN 1 ELSE 0 END) AS prompt_reviews`)
+	casts := r.db.Model(&model.DramaCast{}).Where("project_id IN ?", projectIDs).Group("project_id").Select(`project_id,
+		SUM(CASE WHEN image_status = 'failed' THEN 1 ELSE 0 END) AS failures`)
+	var rows []ProductionListSummary
+	err := r.db.Table("drama_productions AS p").Select(`p.project_id, p.status, p.stage, p.pause_reason, p.settings_json, p.sample_approved,
+		COALESCE(e.failures, 0) + COALESCE(s.failures, 0) + COALESCE(c.failures, 0) AS failures,
+		COALESCE(s.prompt_reviews, 0) AS prompt_reviews, COALESCE(e.rewrite_reviews, 0) AS rewrite_reviews,
+		COALESCE(e.unapproved_reviews, 0) AS unapproved_reviews, COALESCE(e.sample_ready, 0) AS sample_ready`).
+		Joins("LEFT JOIN (?) AS e ON e.project_id = p.project_id", episodes).
+		Joins("LEFT JOIN (?) AS s ON s.project_id = p.project_id", segments).
+		Joins("LEFT JOIN (?) AS c ON c.project_id = p.project_id", casts).
+		Where("p.user_id = ? AND p.project_id IN ?", userID, projectIDs).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ProjectID] = row
+	}
+	return out, nil
 }
 func (r *Repository) CreateProductionRun(v *model.ProductionRun) error { return r.db.Create(v).Error }
 func (r *Repository) AddProductionEvent(runID, kind, payload string) error {

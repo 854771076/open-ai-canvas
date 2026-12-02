@@ -69,7 +69,7 @@ export async function exerciseTravelTimeline({ page, frame, check, out }) {
         }),
         "连续Delete只删除所选位移姿态，保留演员和走位路径",
     );
-    await page.keyboard.press("Meta+z");
+    await page.keyboard.press("ControlOrMeta+z");
     await moving().first().waitFor();
     check((await read()).travel.id === original.travel.id, "键盘撤销恢复原位移身份与裁剪结果");
     const beforeCancel = await read();
@@ -110,7 +110,7 @@ export async function exerciseTravelTimeline({ page, frame, check, out }) {
     );
     await track.getByRole("button", { name: "未播放的位移姿态 御剑", exact: true }).click();
     check((await read()).selection?.id === original.travel.id && (await moving().count()) === 0, "被走位片段裁掉的位移明确显示未播放，仍可选中修复");
-    await page.keyboard.press("Meta+z");
+    await page.keyboard.press("ControlOrMeta+z");
     assert.equal((await read()).path, replayPath);
     await frame.evaluate(() => {
         const { session } = window.__editorDebug,

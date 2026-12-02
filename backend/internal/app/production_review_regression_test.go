@@ -111,6 +111,60 @@ type productionQueryCounter struct {
 	count *int
 }
 
+func TestProductionArtifactsBatchQueriesAndDownloadScope(t *testing.T) {
+	s, f, run := productionAdmissionFixture(t, 100)
+	p := &ProductionPrincipal{UserID: "usr-drama"}
+	count := 0
+	f.db.Logger = productionQueryCounter{Interface: f.db.Logger, count: &count}
+	add := func(number int) {
+		resource := model.Resource{ID: newID(), UserID: p.UserID, Status: model.ResourceStatusReady, MimeType: "video/mp4"}
+		ep := model.DramaEpisode{ID: newID(), ProjectID: run.ProjectID, Number: number, Revision: int64(number), FinalResourceID: resource.ID, FinalStale: number%2 == 0}
+		if err := f.db.Create(&resource).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.Create(&ep).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	measure := func(want int) (int, int) {
+		count = 0
+		result, err := s.ProductionArtifacts(p, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listQueries := count
+		items := result["items"].([]map[string]any)
+		if len(items) != want {
+			t.Fatalf("交付数量错误：%d，预期%d", len(items), want)
+		}
+		for i, item := range items {
+			if item["episodeNumber"] != i+1 || item["revision"] != int64(i+1) || item["stale"] != ((i+1)%2 == 0) {
+				t.Fatalf("批量读取丢失顺序、修订或过期状态：%v", item)
+			}
+		}
+		count = 0
+		if _, err := s.ProductionDownload(p, run.ID, "not-a-final-resource", ""); err == nil {
+			t.Fatal("非当前项目成片不能下载")
+		}
+		return listQueries, count
+	}
+	add(1)
+	listBaseline, downloadBaseline := measure(1)
+	for i := 2; i <= 100; i++ {
+		add(i)
+	}
+	listQueries, downloadQueries := measure(100)
+	if listQueries != listBaseline || downloadQueries != downloadBaseline {
+		t.Fatalf("交付查询不能随分集数增长：列表%d→%d，下载%d→%d", listBaseline, listQueries, downloadBaseline, downloadQueries)
+	}
+	if _, err := s.ProductionArtifacts(&ProductionPrincipal{UserID: p.UserID, CredentialID: "foreign-credential"}, run.ID); err == nil {
+		t.Fatal("批量交付读取不能绕过凭据范围")
+	}
+	if _, err := s.ProductionArtifacts(&ProductionPrincipal{UserID: "other-user"}, run.ID); err == nil {
+		t.Fatal("批量交付读取不能绕过用户范围")
+	}
+}
+
 func (l productionQueryCounter) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
 	*l.count++
 	l.Interface.Trace(ctx, begin, fc, err)

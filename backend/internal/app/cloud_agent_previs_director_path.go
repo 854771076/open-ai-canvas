@@ -45,7 +45,23 @@ func cloudAgentPrevisDirectorClearPath(scene, state map[string]any, operation cl
 	if projected == nil || len(previsMapSafe(projected["transform"])) == 0 {
 		return empty, cloudAgentFieldError("id", "invalid_native_document", "对象投影无效，请在导演台重新保存")
 	}
-	// 与人工 clearPath 一致：只冻结位置并移除路径，其他朝向、表演、镜头目标和焦距轨道保持原状。
+	// heading 与位置共享源时钟；移除路径前将它合入基座，保留独立表演和旋转轨道。
+	if entity["kind"] == "actor" {
+		heading, err := cloudAgentDirectorSourceHeading(path, cloudAgentDirectorPathSourceTime(path, *operation.Time))
+		if err != nil {
+			return empty, err
+		}
+		if heading != nil {
+			rotation, ok := cloudAgentPrevisNumberVec3(entity["rotation"])
+			if !ok || !cloudAgentPrevisFinite(rotation[1]+*heading) {
+				return empty, cloudAgentFieldError("id", "invalid_native_document", "对象基础朝向无效，请在导演台修复后重试")
+			}
+			rotation[1] += *heading
+			entity["rotation"] = cloudAgentPrevisVec3(rotation)
+			entity["face"] = "fixed"
+			previsMapSafe(projected["transform"])["rotation"] = cloudAgentPrevisVec3(rotation)
+		}
+	}
 	entity["position"], entity["path"] = cloudAgentPrevisVec3(position), nil
 	previsMapSafe(projected["transform"])["position"] = cloudAgentPrevisVec3(position)
 	return cloudAgentApprovalPreviewItem{Operation: operation.Type, NodeID: operation.ID, NodeTitle: stringValue(entity["name"]), Summary: "按指定播放头冻结原生位置并清除路径，保留动作与其他轨道"}, nil
@@ -143,7 +159,7 @@ func cloudAgentPrevisDirectorSetPath(state map[string]any, operation cloudAgentP
 		points = append(points, point)
 	}
 	entity["path"] = map[string]any{"smooth": false, "points": points}
-	if actor {
+	if actor && (orient || entity["face"] != "target") {
 		entity["face"] = "fixed"
 	}
 	return cloudAgentApprovalPreviewItem{Operation: operation.Type, NodeID: operation.ID, NodeTitle: stringValue(entity["name"]), Summary: summary + "；写入原生位置轨道，保留动作片段"}, nil
@@ -247,7 +263,7 @@ func cloudAgentPrevisDirectorCopyPath(state, entity map[string]any, operation cl
 		}
 	}
 	entity["path"] = path
-	if entity["kind"] == "actor" {
+	if entity["kind"] == "actor" && (orient || entity["face"] != "target") {
 		entity["face"] = "fixed"
 		if orient {
 			entity["face"] = "path"

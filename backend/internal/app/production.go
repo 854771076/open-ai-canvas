@@ -98,9 +98,6 @@ func (s *Service) productionUser(p *ProductionPrincipal, write bool) (*model.Use
 		if err := s.RequireFeature(FeatureShortDrama); err != nil {
 			return nil, err
 		}
-		if u.CredentialPolicy == model.CredentialPolicyMemhub {
-			return nil, productionError(409, "production_billing_unsupported", "当前公司凭据尚不支持可核验金额上限的自动生产")
-		}
 	}
 	return u, nil
 }
@@ -400,7 +397,7 @@ func productionRunView(run *model.ProductionRun, summary DramaSummary) Productio
 			view.Status = "blocked"
 			view.Reason = summary.Production.PauseReason
 			view.AllowedActions = []string{"resume", "retry", "cancel"}
-		} else if summary.Production.NextAction.Action == DramaNextActionReview {
+		} else if productionReviewPending(summary) {
 			view.Status = "waiting_review"
 			view.AllowedActions = []string{"pause", "cancel", "review"}
 		} else if summary.InboxFailureCount > 0 {
@@ -415,6 +412,18 @@ func productionRunView(run *model.ProductionRun, summary DramaSummary) Productio
 	view.ChargedMicrocredits = summary.Production.SpentMicrocredits
 	view.HeldMicrocredits = summary.Production.HeldMicrocredits
 	return view
+}
+
+func productionReviewPending(summary DramaSummary) bool {
+	if summary.InboxFailureCount > 0 {
+		return false
+	}
+	for _, item := range summary.Inbox {
+		if item.Kind == "review" {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) ListProductions(p *ProductionPrincipal) ([]ProductionRunView, error) {
@@ -451,7 +460,7 @@ func (s *Service) ListProductions(p *ProductionPrincipal) ([]ProductionRunView, 
 		}, InboxFailureCount: int(item.Failures)}
 		// 与详情的下一步规则保持一致：失败优先于审阅；列表不携带完整分集与正文。
 		if item.Failures == 0 && (item.PromptReviews > 0 || item.RewriteReviews > 0 || settings.ReviewMode == DramaReviewEvery && item.UnapprovedReviews > 0 || settings.ReviewMode == DramaReviewSample && !item.SampleApproved && item.SampleReady > 0) {
-			summary.Production.NextAction.Action = DramaNextActionReview
+			summary.Inbox = []DramaInboxItem{{Kind: "review"}}
 		}
 		out = append(out, productionRunView(&row, summary))
 	}
@@ -535,30 +544,10 @@ func (s *Service) ControlProduction(p *ProductionPrincipal, id, action string, r
 			return err
 		}
 		if action == "retry" {
-			production, err := repo.DramaProduction(run.ProjectID)
-			if err != nil {
-				return err
-			}
-			timing, err := retryDramaScriptTiming(repo, p.UserID, run.ProjectID)
-			if err != nil {
-				return err
-			}
-			if err = retryInvalidDramaPlan(repo, production); err != nil {
-				return err
-			}
-			if err = retryEpisodeRewriteJobs(repo, run.ProjectID, timing); err != nil {
-				return err
-			}
-			if err = repo.RetryDramaResultJobs(run.ProjectID, "", timing); err != nil {
-				return err
-			}
-			if _, err = repo.RetryFailedDramaSegments(run.ProjectID, true); err != nil {
-				return err
-			}
-			if _, err = s.retryFailedDramaCastImages(repo, run.ProjectID); err != nil {
-				return err
-			}
-			return repo.ClearDramaEpisodeErrors(run.ProjectID, timing)
+			// 复用本站现有重试策略；运行状态与控制回执仍与重试同事务提交。
+			txService := &Service{repo: repo, dataDir: s.dataDir}
+			_, err := txService.RetryFailedDrama(p.UserID, run.ProjectID)
+			return err
 		}
 		return nil
 	})
@@ -622,7 +611,7 @@ func (s *Service) CreateProductionInput(p *ProductionPrincipal, name, text strin
 }
 
 func (s *Service) ProductionCapabilities(p *ProductionPrincipal) (map[string]any, error) {
-	u, err := s.productionUser(p, false)
+	_, err := s.productionUser(p, false)
 	if err != nil {
 		return nil, err
 	}
@@ -630,10 +619,6 @@ func (s *Service) ProductionCapabilities(p *ProductionPrincipal) (map[string]any
 	enabled := productionEnabled() && ready
 	if !productionEnabled() {
 		reason = "自动生产未启用"
-	}
-	if u.CredentialPolicy == model.CredentialPolicyMemhub {
-		enabled = false
-		reason = "公司凭据暂不支持金额硬上限"
 	}
 	if feature, err := s.FeatureEnabled(FeatureShortDrama); err != nil {
 		return nil, err
@@ -645,11 +630,8 @@ func (s *Service) ProductionCapabilities(p *ProductionPrincipal) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	preset, err := s.RecommendedDramaSettingsPreset(p.UserID)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"apiVersion": 1, "enabled": enabled, "reason": reason, "authMethods": []string{"bearer"}, "scope": "personal", "automaticFinal": true, "canvasDelivery": true, "maxChaptersPerRun": 100, "maxTasks": 5000, "maxVideoSeconds": 36000, "renderReady": ready, "inputs": []string{"text", "chapters"}, "output": "mp4", "limitsAccounting": "conservative_submission_quotes", "amend": false, "models": catalog, "defaultRequest": preset.NewCreationRequest()}, nil
+	request := CreateDramaRequest{Settings: DramaSettings{Models: catalog.Defaults}.normalized()}
+	return map[string]any{"apiVersion": 1, "enabled": enabled, "reason": reason, "authMethods": []string{"bearer"}, "scope": "personal", "automaticFinal": true, "canvasDelivery": true, "maxChaptersPerRun": 100, "maxTasks": 5000, "maxVideoSeconds": 36000, "renderReady": ready, "inputs": []string{"text", "chapters"}, "output": "mp4", "limitsAccounting": "conservative_submission_quotes", "amend": false, "models": catalog, "defaultRequest": request}, nil
 }
 
 // guardProductionEdit 约束已有手工写入口，避免修改冻结输入后仍借原自动运行继续收费。

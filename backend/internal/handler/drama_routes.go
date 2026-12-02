@@ -198,8 +198,14 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 		episode, err := svc.UpdateDramaEpisode(userID, c.Param("id"), c.Param("episodeId"), req)
 		return gin.H{"episode": episode}, err
 	}))
-	r.POST("/dramas/:id/episodes/:episodeId/approve", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
-		return svc.ApproveDramaEpisode(userID, c.Param("id"), c.Param("episodeId"))
+	r.POST("/dramas/:id/episodes/:episodeId/approve", dramaRoute(svc, 16<<10, func(c *gin.Context, userID string) (any, error) {
+		var req service.ApproveDramaEpisodeRequest
+		if c.Request.ContentLength != 0 {
+			if err := bindDramaJSON(c, &req); err != nil {
+				return nil, err
+			}
+		}
+		return svc.ApproveDramaEpisode(userID, c.Param("id"), c.Param("episodeId"), req)
 	}))
 	r.POST("/dramas/:id/episodes/:episodeId/rescript", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		return svc.RescriptDramaEpisode(userID, c.Param("id"), c.Param("episodeId"))

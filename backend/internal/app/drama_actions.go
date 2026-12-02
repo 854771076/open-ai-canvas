@@ -219,7 +219,11 @@ func (e *episodeRewind) commit() error {
 	return nil
 }
 
-func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string) (DramaEpisodeDetail, error) {
+type ApproveDramaEpisodeRequest struct {
+	Revision *int64 `json:"revision"`
+}
+
+func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string, requests ...ApproveDramaEpisodeRequest) (DramaEpisodeDetail, error) {
 	project, p, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return DramaEpisodeDetail{}, err
@@ -229,6 +233,14 @@ func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string) (Dram
 		return DramaEpisodeDetail{}, err
 	}
 	settings := parseDramaSettings(p.SettingsJSON)
+	if settings.AutomaticFinal {
+		if err := s.checkProductionProgress(p); err != nil {
+			return DramaEpisodeDetail{}, err
+		}
+		if len(requests) != 1 || requests[0].Revision == nil || *requests[0].Revision != episode.Revision {
+			return DramaEpisodeDetail{}, productionError(409, "production_revision_conflict", "本集版本已变化，请重新审阅")
+		}
+	}
 	if settings.ReviewMode == DramaReviewSample && episode.Number == 1 {
 		if episode.Stage != model.DramaEpisodeDone || episode.FinalResourceID == "" || episode.FinalStale {
 			return DramaEpisodeDetail{}, BadAuthRequest("样片完成后才能确认样片")
@@ -249,7 +261,7 @@ func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string) (Dram
 				return DramaEpisodeDetail{}, BadAuthRequest("所有剧情段视频提示词就绪后才能确认")
 			}
 		}
-		if err := s.repo.UpdateDramaEpisodeUser(episode.ID, map[string]any{"approved": true, "stage": model.DramaEpisodeVideo}); err != nil {
+		if err := s.repo.UpdateDramaEpisodeUser(episode.ID, map[string]any{"approved": true, "stage": model.DramaEpisodeVideo, "rewrite_review_required": false}); err != nil {
 			return DramaEpisodeDetail{}, err
 		}
 	}

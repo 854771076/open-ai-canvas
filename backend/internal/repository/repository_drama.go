@@ -677,7 +677,7 @@ func (r *Repository) CreateDramaJobs(jobs []model.DramaJob) error {
 		if len(batch) == 0 {
 			return nil
 		}
-		return tx.Create(&batch).Error
+		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoNothing: true}).Create(&batch).Error
 	})
 }
 
@@ -1425,6 +1425,13 @@ func (r *Repository) RetryDramaResultJobs(projectID string) error {
 		}
 		return nil
 	})
+}
+
+// 收费任务准入与暂停控制锁定同一行，防止旧调度快照在暂停提交后继续派发。
+func (r *Repository) DramaProductionStatusForUpdate(projectID string) (string, error) {
+	var row model.DramaProduction
+	err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).Select("status").Where("project_id = ?", projectID).First(&row).Error
+	return row.Status, err
 }
 
 // ReopenDramaSegmentVideoJob 把生成任务已成功、回写失败的段视频作业重新置为运行中，

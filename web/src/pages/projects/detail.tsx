@@ -237,7 +237,11 @@ export default function DramaStudioPage() {
         onError: (error) => errorMessage(error, "操作失败"),
     });
     const approve = useMutation({
-        mutationFn: () => approveDramaEpisode(projectId, episodeId),
+        mutationFn: () => {
+            const revision = detail?.episode.id === episodeId ? detail.episode.revision : undefined;
+            if (summary?.production.settings.automaticFinal && revision === undefined) throw Error("请刷新本集后再审阅");
+            return approveDramaEpisode(projectId, episodeId, revision === undefined ? undefined : { revision });
+        },
         onSuccess: () => {
             invalidate(episodeId);
             message.success(episodeRow?.number === 1 && summary?.production.settings.reviewMode === "sample" ? "样片已确认，全剧开始自动制作" : "已通过，开始生成视频");
@@ -487,7 +491,11 @@ export default function DramaStudioPage() {
                                 {awaitingCount} 集
                             </Button>
                         ) : null}
-                        {production.status !== "completed" ? (
+                        {production.settings.automaticFinal ? (
+                            <Button icon={<Clapperboard className="size-4" />} onClick={() => navigate("/settings?section=production")}>
+                                生产运行与控制
+                            </Button>
+                        ) : production.status !== "completed" ? (
                             <Button type={running ? "default" : "primary"} icon={running ? <Pause className="size-4" /> : <Play className="size-4" />} loading={toggleRun.isPending} onClick={() => toggleRun.mutate()} aria-label={runLabel} title={runLabel}>
                                 <span className="drama-topbar-action-label">{runLabel}</span>
                             </Button>

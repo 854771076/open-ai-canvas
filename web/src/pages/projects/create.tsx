@@ -11,6 +11,7 @@ import { decodeNovelText } from "@/lib/canvas/canvas-document";
 import { analyzeNovel, EPISODE_GROUP_CHARS, EPISODE_SOURCE_CHARS, sourceChars, titleFromFileName, type NovelAnalysis } from "@/lib/drama/novel-parse";
 import { defaultChapterSelection, groupChapterEpisodes } from "@/lib/drama/chapter-selection";
 import { ApiError } from "@/services/api/request";
+import { useUserStore } from "@/stores/use-user-store";
 import { linkCanvasToDrama } from "@/services/drama-canvas";
 import { dramaChoiceKey, dramaResolutionAfterModelChange, dramaVideoOptionFits, dramaVideoRatioIssue, dramaVideoResolutionIssue, dramaVideoResolutionValue } from "@/lib/drama/model-choice";
 import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
@@ -66,6 +67,7 @@ const EPISODE_MODES: Array<{ value: DramaEpisodeMode; title: string; detail: str
 ];
 
 export default function DramaCreatePage() {
+    const userId = useUserStore((state) => state.user?.id);
     const navigate = useNavigate();
     const { message } = App.useApp();
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -73,7 +75,7 @@ export default function DramaCreatePage() {
     const location = useLocation();
     const [searchParams] = useSearchParams();
     const [pasteMode, setPasteMode] = useState(searchParams.get("paste") === "1");
-    const [automaticFinal, setAutomaticFinal] = useState(() => searchParams.get("production") === "1" || Boolean(draft?.settings.automaticFinal) || Boolean(readProductionStartReceipt(userId)));
+    const [automaticFinal, setAutomaticFinal] = useState(() => searchParams.get("production") === "1" || Boolean(readProductionStartReceipt(userId)));
     const [pasteText, setPasteText] = useState("");
     // ?draft=<作品 ID>：回到创建页继续编辑草稿，保存时整体替换这个草稿而不是新建作品。
     const draftId = searchParams.get("draft") || "";
@@ -229,7 +231,7 @@ export default function DramaCreatePage() {
     const prefill = routeState?.prefill;
     const handedRef = useRef(false);
     // 画布分镜带过来的原画布：作品创建后关联过去，成为它的精修画布。
-    const linkCanvasRef = useRef<string | undefined>(draft?.form.destinationCanvasId);
+    const linkCanvasRef = useRef<string | undefined>(undefined);
     useEffect(() => {
         if (handedRef.current || (!handedFile && !prefill?.text)) return;
         handedRef.current = true;
@@ -253,6 +255,8 @@ export default function DramaCreatePage() {
         if (!draft || hydratedRef.current === draft.projectId) return;
         hydratedRef.current = draft.projectId;
         const saved = draft.settings;
+        setAutomaticFinal(Boolean(saved.automaticFinal));
+        linkCanvasRef.current = draft.form.destinationCanvasId;
         setName(draft.name);
         setSourceFormat(draft.sourceFormat);
         if (saved.episodeMode) setChapterMode(saved.episodeMode);
@@ -782,7 +786,7 @@ export default function DramaCreatePage() {
                             />
                         ) : (
                             <Button type="primary" size="large" block icon={<Play className="size-4" />} disabled={!canStart} loading={create.isPending && create.variables === true} onClick={() => create.mutate(true)}>
-                                {productionRoute?.start ?? (mediaMode === "manual" ? "开始改编剧本与分镜" : "按自定义路线开工")}
+                                {mediaMode === "manual" ? "开始改编剧本与分镜" : "开始自动制作"}
                                 {reservedCount && selectedIndexes.length ? `（${formatCount(selectedIndexes.length)} 章）` : ""}
                             </Button>
                         )}

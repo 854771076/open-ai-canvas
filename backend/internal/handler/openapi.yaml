@@ -656,6 +656,25 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "416": { description: Range 不满足原始媒体长度 }
+  /dramas/{id}/episodes/{episodeId}/approve:
+    post:
+      tags: [Drama]
+      summary: 确认本集视频提示词或样片
+      description: 自动生产必须提交本集当前 revision，运行暂停或版本变化时拒绝；手工制作可省略请求体。
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: episodeId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                revision: {type: integer, format: int64, minimum: 0}
+      responses:
+        '200': {description: 成功，data 为本集详情}
+        '409': {description: 运行不可审阅或集版本已变化}
   /dramas/{id}/episodes/{episodeId}/jianying-draft/preview:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string } }

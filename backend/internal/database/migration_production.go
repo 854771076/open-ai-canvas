@@ -14,7 +14,8 @@ func migrateProduction(tx *gorm.DB) error {
 		{&model.DramaJob{}, "RunWhilePaused"},
 		{&model.DramaSegment{}, "VideoContentDurationMs"},
 	} {
-		if !tx.Migrator().HasColumn(column.entity, column.field) {
+		// 历史升级可能只初始化部分业务表；增量迁移不为缺失的旧业务表直接加列。
+		if tx.Migrator().HasTable(column.entity) && !tx.Migrator().HasColumn(column.entity, column.field) {
 			if err := tx.Migrator().AddColumn(column.entity, column.field); err != nil {
 				return err
 			}

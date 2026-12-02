@@ -44,7 +44,7 @@ export function PrevisViewToolbar({ viewMode, onViewModeChange, inline = false }
                             style={active ? { background: "var(--previs-dock-active-surface)", color: "var(--previs-dock-fg-strong)" } : undefined}
                             onClick={(event) => {
                                 onViewModeChange(item.mode);
-                                // 焦点留在按钮上会让交互控件守卫吃掉 W/E/R 变换快捷键。
+                                // 焦点留在按钮上会让交互控件守卫吃掉 2/3/4 变换快捷键。
                                 releasePrevisFocusAfterPointer(event);
                             }}
                         >

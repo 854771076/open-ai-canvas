@@ -114,6 +114,9 @@ func cloudAgentPrevisSceneRead(repo *repository.Repository, userID, canvasID str
 		if _, ok := findPrevisShot(scene, args.ShotID); !ok {
 			return nil, BadAuthRequest("导演镜头不存在或不属于指定场景")
 		}
+		if scene["directorDocument"] != nil && args.ShotID != stringValue(scene["activeShotId"]) {
+			return nil, cloudAgentFieldError("shotId", "native_scene_scope", "V3 工具读取当前活动戏段的对象与机位；请先在导演台切换到目标镜头并保存，再重新读取")
+		}
 	}
 	objectIDs := make(map[string]bool, len(args.ObjectIDs))
 	for _, id := range args.ObjectIDs {
@@ -134,9 +137,26 @@ func cloudAgentPrevisSceneRead(repo *repository.Repository, userID, canvasID str
 		"catalog":            cloudAgentPrevisCatalogGuide(),
 		"guidance":           "安全摘要。修改用 previs_apply_patch；预演用 previs_preview；布局规划用 includeTransforms=true 获取精确坐标。设计运镜前读 manual=shots。snapshotHash 只代表该场景。",
 	}
-	if reviews := cloudAgentPrevisShotReviews(scene); len(reviews) > 0 {
-		result["review"] = reviews
-		result["reviewGuide"] = cloudAgentPrevisReviewGuide
+	if scene["directorDocument"] != nil {
+		result["editor"] = "director-desk-v3"
+		result["directorCapabilities"] = cloudAgentPrevisDirectorCapabilities()
+		if timeline, err := cloudAgentPrevisDirectorTimeline(scene, objectIDs); err == nil {
+			result["directorTimeline"] = timeline
+			delete(projection, "markers")
+			delete(projection, "paths")
+			if blocking := previsMapSafe(timeline["blocking"]); len(blocking) > 0 {
+				projection["markers"], projection["paths"] = blocking["markers"], blocking["paths"]
+			}
+		} else {
+			return nil, err
+		}
+		result["guidance"] = "V3 原生工程的画布投影摘要。先读 manual=director、directorCapabilities 和 directorTimeline：支持场景／天气和实体编辑，动作片段用 director_clip_add/update/split/remove；旧动作按 motionAliases 映射。位置路径按 pathEditing 设置、复制和清除。世界运镜用 camera_move/ camera_move_remove，手法与配方见 catalog；原生机位与路径作为基础，世界运镜在其上叠加。删除实体前读 manual=edit。使用 snapshotHash 提交 previs_apply_patch，成功后重新读取。previs_preview 请求浏览器按原生节目时间线编码白模；回执只表示请求已发出，需保持画布打开并等待正式保存。不能把摘要当作完整工程覆盖。"
+	}
+	if scene["directorDocument"] == nil {
+		if reviews := cloudAgentPrevisShotReviews(scene); len(reviews) > 0 {
+			result["review"] = reviews
+			result["reviewGuide"] = cloudAgentPrevisReviewGuide
+		}
 	}
 	return result, nil
 }
@@ -180,6 +200,9 @@ func cloudAgentPrevisSpatialLayout(scene map[string]any, objectFilters ...map[st
 			"hasMotionPath": obj["motionPath"] != nil,
 		}
 		cloudAgentPrevisProjectCatalogFields(entry, obj)
+		if summary := cloudAgentPrevisModelSummary(obj); summary != nil {
+			entry["modelSummary"] = summary
+		}
 		if stringValue(obj["kind"]) == "sculpt" {
 			if normalized, err := cloudAgentPrevisNormalizeSculpt(obj["sculpt"]); err == nil {
 				entry["sculpt"] = normalized
@@ -237,6 +260,7 @@ func cloudAgentPrevisSpatialLayout(scene map[string]any, objectFilters ...map[st
 		"objects": objLayouts,
 		"cameras": camLayouts,
 		"shots":   shotLayouts,
+		"lights":  cloudAgentPrevisLightRead(scene, objectFilters...),
 	}
 }
 
@@ -294,7 +318,7 @@ func cloudAgentPrevisPreview(repo *repository.Repository, userID, canvasID strin
 	if requestID == "" {
 		requestID = fmt.Sprintf("previs-preview-%s-%s", args.SceneID, args.ShotID)
 	}
-	return map[string]any{
+	result := map[string]any{
 		"previewRequestId": requestID,
 		"canvasId":         canvasID,
 		"sceneId":          args.SceneID,
@@ -307,7 +331,17 @@ func cloudAgentPrevisPreview(repo *repository.Repository, userID, canvasID strin
 		"snapshotHash":     creationHash(scene),
 		"execution":        "browser_previs_viewport",
 		"text":             "已请求世界引擎在浏览器视口录制白模预演；录制完成后会回写为画布视频节点。",
-	}, nil
+	}
+	if scene["directorDocument"] != nil {
+		native, err := cloudAgentNativePrevisPreview(scene, args.ShotID, args.Duration, args.FPS)
+		if err != nil {
+			return nil, err
+		}
+		for key, value := range native {
+			result[key] = value
+		}
+	}
+	return result, nil
 }
 
 // cloudAgentPrevisShotAspectRatio 返回镜头画幅；未设置时与前端一致按 9:16 竖屏。
@@ -392,6 +426,16 @@ func projectPrevisScene(scene map[string]any, shotID string, objectIDs map[strin
 		}
 		cameras = append(cameras, entry)
 	}
+	allLights := cloudAgentPrevisLightRead(scene)
+	lights := allLights
+	if len(objectIDs) > 0 {
+		lights = make([]map[string]any, 0)
+		for _, light := range allLights {
+			if objectIDs[stringValue(light["id"])] {
+				lights = append(lights, light)
+			}
+		}
+	}
 	projection := map[string]any{
 		"id":           stringValue(scene["id"]),
 		"title":        truncateRunes(stringValue(scene["title"]), 160),
@@ -399,7 +443,8 @@ func projectPrevisScene(scene map[string]any, shotID string, objectIDs map[strin
 		"shots":        shots,
 		"objects":      objects,
 		"cameras":      cameras,
-		"lightCount":   len(creationMaps(scene["lights"])),
+		"lightCount":   len(allLights),
+		"lights":       lights,
 	}
 	if markers := cloudAgentPrevisProjectMarkers(scene); len(markers) > 0 {
 		projection["markers"] = markers
@@ -413,7 +458,7 @@ func projectPrevisScene(scene map[string]any, shotID string, objectIDs map[strin
 	return projection
 }
 
-// cloudAgentPrevisProjectCatalogFields 只投影目录 ID 与布景参数，不含任何 URL。
+// cloudAgentPrevisProjectCatalogFields 只投影已校验的目录参数与布景配方，不透传自由元数据或 URL。
 func cloudAgentPrevisProjectCatalogFields(entry map[string]any, object map[string]any) {
 	if travels := cloudAgentPrevisProjectTravels(object); len(travels) > 0 {
 		entry["travels"] = travels
@@ -430,6 +475,20 @@ func cloudAgentPrevisProjectCatalogFields(entry map[string]any, object map[strin
 	case "prop":
 		entry["propId"] = stringValue(object["propId"])
 		entry["variant"] = int(numberValue(object["variant"], 0))
+		stored := previsMapSafe(object["params"])
+		if params, err := cloudAgentPrevisNormalizeParams(stringValue(object["propId"]), stored, nil); err != nil {
+			entry["paramsStatus"] = "invalid_saved_params"
+		} else {
+			values := map[string]any{}
+			for key := range params {
+				if value, exists := stored[key]; exists {
+					values[key] = value
+				}
+			}
+			if len(values) > 0 {
+				entry["params"], entry["paramsBasis"] = values, "stored"
+			}
+		}
 	case "layout":
 		if layout, ok := object["layout"].(map[string]any); ok {
 			entry["layout"] = map[string]any{"template": stringValue(layout["template"]), "seed": int(numberValue(layout["seed"], 0)), "size": numberValue(layout["size"], 0), "density": numberValue(layout["density"], 0.75), "crowd": boolValue(layout["crowd"], true)}

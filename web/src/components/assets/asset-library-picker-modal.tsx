@@ -1,7 +1,7 @@
 import { App, Button, Dropdown, Popconfirm } from "antd";
 import { useTranslation } from "react-i18next";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { Check, ChevronDown, FileText, FolderOpen, HardDrive, Image as ImageIcon, Info, LibraryBig, LoaderCircle, Music2, Puzzle, RotateCcw, Search, Trash2, Upload, UserRound, Video, X } from "lucide-react";
+import { Box, Check, ChevronDown, FileText, FolderOpen, HardDrive, Image as ImageIcon, Info, LibraryBig, LoaderCircle, Music2, Puzzle, RotateCcw, Search, Trash2, Upload, UserRound, Video, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useUserStore } from "@/stores/use-user-store";
@@ -24,9 +24,10 @@ import { fetchOfficialAssets, importOfficialAssetToProject, importOfficialAssetT
 
 import "./asset-library-picker-modal.css";
 
-export type AssetPickerMediaKind = "image" | "video" | "audio" | "entity" | "text";
+export type AssetPickerMediaKind = "image" | "video" | "audio" | "entity" | "text" | "model";
 
 export const ASSET_PICKER_MEDIA_KIND_LABELS: Record<AssetPickerMediaKind, string> = {
+    model: "3D 模型",
     get image() {
         return translate("library.picker.kind.image");
     },
@@ -258,7 +259,7 @@ export function AssetLibraryPickerModal({
     const [importingOfficialId, setImportingOfficialId] = useState("");
     // 两个来源同时读取，角标不能随当前选中的来源切换统计口径。
     const remoteEnabled = (remoteLibrary || Boolean(projectId)) && Boolean(userId);
-    const officialEnabled = open && Boolean(userId) && sessionHydrated;
+    const officialEnabled = open && Boolean(userId) && sessionHydrated && remoteKind !== "model";
     const officialMediaKind = remoteKind || (mediaKind === "all" ? undefined : mediaKind);
     useEffect(() => {
         const timer = window.setTimeout(() => setRemoteKeyword(keyword.trim()), 250);
@@ -327,7 +328,7 @@ export function AssetLibraryPickerModal({
     const remoteItems = useMemo<AssetLibraryPickerItem[]>(() => {
         if (remoteQuery.data?.source === "project") return remoteQuery.data.assets.map(projectImageToPickerItem);
         return (remoteQuery.data?.assets || [])
-            .filter((asset) => asset.kind !== "model" && (asset.kind !== "entity" || (allowCharacters && asset.category === "character")))
+            .filter((asset) => (asset.kind !== "model" || remoteKind === "model" || mediaKinds.includes("model")) && (asset.kind !== "entity" || (allowCharacters && asset.category === "character")))
             .map((asset) =>
                 remoteAssetToPickerItem(
                     asset,
@@ -336,7 +337,7 @@ export function AssetLibraryPickerModal({
                     remoteItemDisabledReason?.(asset),
                 ),
             );
-    }, [acceptRemoteItems, allowCharacters, remoteItemDisabledReason, remoteQuery.data, items]);
+    }, [acceptRemoteItems, allowCharacters, remoteItemDisabledReason, remoteQuery.data, items, remoteKind, mediaKinds]);
     const uploadInputRef = useRef<HTMLInputElement>(null);
     const gridWrapRef = useRef<HTMLDivElement>(null);
     const pickedRemoteRef = useRef(new Map<string, AssetLibraryPickerItem>());
@@ -687,11 +688,13 @@ export function AssetLibraryPickerModal({
                                     <span>{t("library.picker.sourceLocal")}</span>
                                     <em>{localSourceCount}</em>
                                 </button>
-                                <button type="button" role="tab" aria-selected={source === "official"} className={cn("asset-picker-source-tab", source === "official" && "is-active")} onClick={() => selectSource("official")}>
-                                    <LibraryBig aria-hidden="true" />
-                                    <span>官方素材</span>
-                                    <em>{officialSourceCount}</em>
-                                </button>
+                                {remoteKind !== "model" && (
+                                    <button type="button" role="tab" aria-selected={source === "official"} className={cn("asset-picker-source-tab", source === "official" && "is-active")} onClick={() => selectSource("official")}>
+                                        <LibraryBig aria-hidden="true" />
+                                        <span>官方素材</span>
+                                        <em>{officialSourceCount}</em>
+                                    </button>
+                                )}
                                 {hasPluginSource ? (
                                     <Dropdown
                                         trigger={["click"]}
@@ -962,17 +965,20 @@ export function remoteAssetToPickerItem(asset: Asset, known: AssetLibraryPickerI
         title: asset.title,
         category: asset.category || "other",
         archived: asset.status === "archived",
-        kindLabel: translate(
-            asset.kind === "image"
-                ? "library.picker.kind.image"
-                : asset.kind === "video"
-                  ? "library.picker.kind.video"
-                  : asset.kind === "audio"
-                    ? "library.picker.kind.audio"
-                    : asset.kind === "entity"
-                      ? "library.picker.kind.character"
-                      : "library.picker.kind.text",
-        ),
+        kindLabel:
+            asset.kind === "model"
+                ? "3D 模型"
+                : translate(
+                      asset.kind === "image"
+                          ? "library.picker.kind.image"
+                          : asset.kind === "video"
+                            ? "library.picker.kind.video"
+                            : asset.kind === "audio"
+                              ? "library.picker.kind.audio"
+                              : asset.kind === "entity"
+                                ? "library.picker.kind.character"
+                                : "library.picker.kind.text",
+                  ),
         searchText: (asset.tags ?? []).join(" "),
         ...known,
         disabledReason: known?.disabledReason || (!known && !acceptRemoteItems ? translate("library.picker.notApplicable") : disabledReason),
@@ -994,11 +1000,11 @@ function projectImageToPickerItem(asset: ProjectAsset): AssetLibraryPickerItem {
     };
 }
 
-// 角色卡、3D 模型等非媒体条目没有媒体类型，媒体筛选生效时不参与匹配。
+// 模型仅在调用方明确声明支持时出现，普通生图／生视频入口维持原有范围。
 export function pickerItemMediaKind(item: AssetLibraryPickerItem): AssetPickerMediaKind | undefined {
     if (item.mediaKind) return item.mediaKind;
     const kind = item.external?.item.kind || item.asset?.kind;
-    return kind === "image" || kind === "video" || kind === "audio" || kind === "text" ? kind : undefined;
+    return kind === "image" || kind === "video" || kind === "audio" || kind === "text" || kind === "model" ? kind : undefined;
 }
 
 function OfficialPickerCard({ item, importing, onImport, projectId }: { item: OfficialAsset; importing: boolean; onImport: () => void; projectId?: string }) {
@@ -1150,6 +1156,7 @@ function renderPickerFolders(folders: AssetLibraryPickerFolder[], items: AssetLi
 function kindIcon(item: AssetLibraryPickerItem): ReactNode {
     const kind = item.asset?.kind || item.external?.item.kind || item.mediaKind;
     if (kind === "entity") return <UserRound />;
+    if (kind === "model") return <Box />;
     if (kind === "video") return <Video />;
     if (kind === "audio") return <Music2 />;
     if (kind === "text") return <FileText />;

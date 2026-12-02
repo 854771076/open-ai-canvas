@@ -5,11 +5,80 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+V3 `external.skeletalAnimation={tracks}` 保存正式模型的原始骨骼轨道；1至128个绑定，每条包含唯一 `id/name`、可选 `delta/override` 四元数及 `keys`，单轨最多4096帧、总共32768帧。帧为唯一 `id/time/rotation/easing`，时间严格递增，旋转为局部绝对单位四元数；`delta` 相对文件静置旋转，播放文件动作时暂停，覆盖与关键帧优先于文件动作。绑定加载后按实际源节点名称校验；未知字段或缺失绑定不静默丢弃。
+
+`directorTimeline.entities[].skeletalAnimation` 返回白名单及 `keyCount/truncated`，全体最多返回4096帧。`director_bone_keyframe_upsert/remove` 用对象 `id`、轨道 `bone` 和稳定 `keyframeId` 编辑已有绑定；写入必须给播放秒数 `time` 和局部绝对 XYZ 弧度 `rotation`，不猜源骨骼名称。`easing` 支持 `step/linear/smooth/ease_in/ease_out`，省略保留已有曲线。`director_bone_override` 在无关键帧通道设置静态覆盖，有帧返回 `native_field_animated`；`director_bone_override_remove` 仅清除覆盖。操作保留其他骨骼、文件动作及其他戏段，锁定和过期快照仍拒绝，整批失败不落盘。标准人偶不使用此文件骨骼接口。
+
+V3 `directorTimeline.entities[].clips[].native` 返回文件动画白名单：按 `name`（文件原始名，允许空名）或 `index` 唯一定位，`loop` 必填，`delay/loopDuration` 为可选源动画秒，`completion=reset` 表示非循环结束复位，`includeEnd=true` 保留终点采样，`motion` 保留已有原地播放绑定。`director_clip_update/split` 保留来源与循环设置；分割偏移以源秒计算，变速保留片段剩余等待 `max(0,(delay-offset)/speed)`。未知字段不返回，工具不能任意替换源文件动画；活动戏段、锁定、归属和过期快照约束不变。
+
+V3 独立道具／布景／正式模型支持 `scaleAnimation={keys}`，每帧为稳定 `id/time/scale/easing`，1至4096帧、时间严格递增、三轴比例有限且大于零，按起点缓动随机采样。`directorTimeline.entities[].scaleAnimation` 返回白名单。`object_keyframe_upsert/remove` 新增 `keyframeChannel=scale`；单独提供 `scale` 自动选择该通道，`transform` 写入只有显式给 `scale` 才改缩放，删除则覆盖同名三通道。删除末比例帧冻结该值，静态 `object_update scale` 对动画返回 `native_field_animated`。组合变换先算比例，再补偿旋转轴心位移；通道时间冲突、无效比例或后续操作失败时整批不保存。摄影机、人物、灯光和绑定对象不接受此缩放轨道。
+
+## MemHub 公司个人凭据
+
+开启公司接入后，认证响应中的 `user.memhubReauthorizationRequired=true` 表示历史 OIDC 账号尚未重新授权；模型接口返回 `403 memhub_reauthorization_required`，本站会话和已有项目保持可访问。后端独立查询身份，客户端不能修改该标记解除限制。
+
+- `GET /auth/memhub/start?acceptedTerms=true&next=...`：公司授权入口，支持跨站顶层导航，设置一次性状态 Cookie；沿用 OIDC callback、PKCE、nonce 和安全回跳校验。前端入口为 `/company/memhub`。
+- `POST /auth/oidc/backchannel-logout`：公司统一退出通知，公开接收 `application/x-www-form-urlencoded` 的唯一 `logout_token`，不要求登录 Cookie。校验 Discovery/JWKS 签名、issuer、audience、exp、iat、jti、登出事件及不含 nonce；有 sid 时只撤销对应会话，没有 sid 时按 sub 撤销同主体签发时间不晚于通知水位的全部会话，包括带 sid 的登录。重复或已无匹配会话仍返回 `{code:0,data:{ok:true},msg:"ok"}`；非法表单返回 400，无效令牌返回 401，上游 Discovery 故障返回 502。请求体限制 64 KiB，Token 限制 32 KiB。配置示例见[公司个人凭据](/docs/backend/memhub-credentials)。
+- `GET /me/service-credentials/starrouter`：代领本人凭据，返回 `{credentials:[{id,name,type,expires_at,supported}],selectedId}`；不返回 data、Key、OAuth Token 或应用 Secret。
+- `PUT /me/service-credentials/starrouter/selection`：接收 `{id}`，重新校验后保存，返回 `{selectedId}`；不接受 user_id 或目标地址。
+
+凭据接口及错误响应使用 `Cache-Control: no-store`。公司错误 reason 以 `memhub_*` 区分，信封可带布尔 retryable 及白名单诊断 details.upstreamStatus/upstreamRequestId；前端不得覆盖显式 false。用户 credentialPolicy 和认证设置 memhubEnabled 仅供展示，后端按数据库身份授权。公司 session 与 `/features` 关闭本站积分、自定义渠道和前端自管模型展示，普通账号保持现状。详见[公司个人凭据](/docs/backend/memhub-credentials)。
+
+## 音频用途与恢复
+
+音频仍通过通用任务 API 提交。公共生成合同新增 `audioPurpose`、`audioOperation`、`musicTitle`、`musicTags`、`musicLyrics`、布尔 `musicInstrumental`，随节点保存并冻结进任务；供应商调用继续由后端协议插件负责。Suno 只允许 `music/music`，不得带图片、视频、音频参考，纯音乐与歌词互斥；1891 只允许 `speech/voice_clone`、`audioMode=unified_edit`、非空台词和恰好一段有效音频。本系统音频资源在预授权前校验归属、就绪状态与媒体类型。新协议的价格档仅支持 `fixed_request`。
+
+`POST /admin/api-logs/:id/query-provider` 复用原管理入口查询失败音频。服务端检查管理员权限、日志与任务归属、原渠道绑定；音频 `providerRequestId` 必须与当前执行轮次最后一次提交的回执一致，不能用旧日志覆盖当前回执。只有未重试且没有提交记录的历史任务才沿用本地账单或日志补齐回执；重试后缺少当前提交证据时拒绝恢复。任意可访问 ID 不能作为补录证据。无公开回执且无法确认提交关联时保持待核对，不自动重发、退款或切换供应线路。已有公开 ID 的查询及结果保存继续使用原任务和账单。
+
+1891 的网关结果已按真实任务确认：仅在 `completed` 时提取 `outputs.11.audio` 的公开 URL，保留实际 usage 并下载为本系统音频资源。插件 1.3.1 移除原合同门槛，仍需管理员配置渠道和按次价格。不能把 Comfly 内部任务 JWT 或数字 ID 当作 StarRouter 凭据或公开任务 ID。多协议包仍支持通过 `unavailableReason` 禁用未验收的单个条目。
+
 ## 世界引擎造型数据合同
 
 世界引擎场景对象新增 `kind: "sculpt"` 与 `sculpt: { version: 1, parts: [...] }`。Agent 通过原 `previs_apply_patch` 的 `object_add`／`object_update` 创建或整体替换配方；完整形状合同由 `previs_scene_read(manual="sculpt")` 按需返回，`includeTransforms=true` 返回规范化配方。服务端严格校验专用字段、父子、镜像、轮廓、孔洞、退化与复杂度上限；浏览器负责几何和严格布尔生成。现有权限、审批、CAS 和场景大小限制不变。
 
+场景含 V3 `directorDocument` 时，`previs_scene_read` 返回 `editor: "director-desk-v3"` 与 `directorCapabilities.patchFields`。现阶段适配活动戏段的 `scene_update`、`world_update`、`object_update`／`camera_update`／`light_update`、`object_add`／`camera_add`／`light_add` 及目录列出的字段；人物新增仅支持 adult/man/woman 默认站姿。补丁同时修改权威原生文档与派生读取视图，其他戏段和原生轨道保留。实体 ID 跨对象／摄影机／灯光统一检查重复；未适配操作／字段、锁定对象、静态参数覆盖动画轨道均返回结构化参数错误，整个批次不写入。原生 `previs_preview` 返回浏览器执行请求，产物完成以正式保存为准；不得将读取摘要当作完整原生工程覆盖。
+
+V3 每个戏段使用独立机位列表，语义校验仅针对活动戏段；其他戏段的独立机位不会被误判为当前镜头的悬空引用。读取指定非活动 `shotId` 返回 `native_scene_scope`，需先在导演台切换并保存，不能返回当前对象冒充另一个镜头。
+
+V3 演员的 `object_add/update` 支持角色卡身份引用：`characterAssetId/characterVersionId/referenceNodeId` 三项必须完整并与当前画布角色卡匹配，`characterName` 可选。服务端同时保存原生 `previs.extra.characterBinding/sourceNodeId` 和派生读取视图，其他戏段不变。非演员绑定、错误或缺失引用整批失败；此身份绑定不替换模型外观或骨骼。
+
+V3 空间参考保存在戏段 `state.blocking={markers,paths}`，`directorTimeline.blocking` 与 `scene.markers/paths` 从原生数据读取，不从旧根上下文恢复。`director_marker_add/update/remove` 使用 `id/name/position`；`director_sketch_add/update/remove` 使用 `id/name/pathPoints`。标记最多64个、标签8字，参考线最多32条、2至64点、标签16字；坐标绝对值不超过100000米，ID 与实体／其他参考不重复，同类标签唯一。`object_motion_path_set` 的 `pathId` 可引用参考线 ID 或标签，按点重新安排节奏并保留高度；与既有实体路径复制区分。删除参考不删实体或其运动。所有写入继续使用原审批、快照和当前戏段校验。
+
+V3 全景保存在戏段 `state.lighting.panorama`，只包含正式 `canvasResourceId`、可选来源节点、名称、Y 轴旋转、背景亮度与贴图照明设置；引用参与非活动戏段的资源保护。`directorTimeline.panorama` 返回白名单摘要。`director_panorama_update` 的 `id` 为场景 ID，支持 `rotation=[0,yaw,0]`（±2π）、`intensity=0.0625..16`、`environmentIntensity=0..20`、`useAsLighting`；`director_panorama_remove` 只移除当前戏段背景。图片新增／更换由宿主素材选择器校验并重读正式身份，不通过工具接收任意 URL。浏览器先鉴权解码再提交，失败保留原设置；纹理在当前文档、非活动戏段及撤销历史不再引用后释放。
+
+`includeTransforms=true` 时，已有静态几何元数据的模型在 `scene.spatialLayout.objects[].modelSummary` 返回 `localBounds/localSize`、`worldBounds/worldSize`（米），不含文件地址与存储键。`basis=static-rest-pose` 表示默认静态姿态；局部范围包含单位、朝向、人物高度和节点精修，世界范围再应用对象摆位、XYZ 旋转及正负缩放。`worldBoundsBasis=transformed-local-aabb` 表示局部包围盒变换后的保守范围。动画中途形变不计入该摘要；缺少元数据时不伪造默认尺寸，需在导演台载入并保存。模型局部范围同时保存在原生实体的 `previs.extra.modelBounds` 及读取投影的 `modelBounds`，可由实际顶点重建。
+
+V3 支持 `object_remove`／`camera_remove`／`light_remove`。删除被任意切镜（包含后续切镜）引用的机位时，必须提供当前戏段的替代 `cameraId`，否则返回 `native_camera_replacement_required`；指定机位无效返回 `native_camera_replacement_invalid`。仍有跟随、朝向或手持绑定、或被锁定机位隐藏列表引用时返回 `native_entity_referenced`，需先在导演台冻结并解除引用。未锁定的机位隐藏列表清理已删对象 ID，其他戏段和共享资源保持不变。
+
+V3 动作片段通过 `director_clip_add/update/split/remove` 编辑，字段白名单见 `directorCapabilities`，片段 ID、范围和锁定状态见 `directorTimeline`（可按 `objectIds` 过滤）；返回不包含模型文件包或外部地址。新增程序动作仅适用于 `actionAssets`，其他资产已有动画来源保留；`actor_motion_add` 仅按 `motionAliases` 映射，旧强度参数只能省略或为 1。更新的 `time` 整体移动片段，未指定 `duration` 时保留时长；`speed` 为 0.1–5，`blendIn` 为 0–2 秒。分割按 fps 对齐，两侧至少一帧，并保留源采样与进度偏移；删除只移除目标片段。片段重叠、越界或重复 ID 返回结构化错误，整个批次不写入。原生戏段不套用旧 60 秒／60fps 上限，旧编辑器仍保持原限制。详情通过 `previs_scene_read(manual="director")` 按需返回。
+
+V3 `object_motion_path_set` 使用显式 `pathPoints` 整条替换人物、道具或自由机位的位置路径，保留动作片段。支持 `pathSpeed`、`duration`、`startDelay`、`easing`、`height` 和人物 `orientToPath`；路径点 Y 保留米制高度。也可用 `pathId` 复制当前戏段实体的原生曲线、片段及节奏，`duration/startDelay` 等比重定时，包括原有等待；复制时不接受 `pathSpeed/easing`。`object_motion_path_clear` 必须传 `time`，按正式曲线求值冻结位置并清除路径，保留表演。读取见 `directorTimeline.entities[].path`；群演、灯光、手持绑定及跟随机位仍需在导演台编辑。具体范围见 `directorCapabilities.pathEditing` 和 `manual=director`。
+
+V3 世界运镜通过 `camera_move/camera_move_remove` 写入 `camera.worldMoves`，共用手法与配方白名单，叠加在原生机位、路径及焦距之后。支持 `technique` 或 `recipe`、`subjectId`、`params`、`keyframeId`、`time/duration/easing`；每机位最多 24 段、单段 0.1–60 秒，组合至少 1 秒。读取摘要见 `directorTimeline.entities[].worldMoves`。服务端拒绝锁定机位及群演／手持绑定主体，并保护被运镜引用的对象。删除单段指定 `keyframeId`，省略则清空世界段，保留原生路径。旧 `camera.moves` 语义段及机位位置／取景旋转关键帧可首次迁入。
+
+V3 `camera.upRotation={keys}` 是独立取景上方向轨道，最多4096帧；每帧只含 `id/time/rotation/easing`，角度为弧度，时间严格递增，`easing=linear|smooth|step` 属于起点。没有关键帧时使用实体静态旋转，轨道只在自由机位看向目标时生效。原生节目、输出及世界运镜共用四元数短弧插值与取景退化规则，`directorTimeline.entities[].upRotation` 返回有界白名单。生效中的取景帧拒绝静态 `camera_update rotation`，返回 `native_field_animated`。原生预设或冻结整个摄影机会清除已替换的取景轨道；只冻结取景旋转则保留位置路径与世界运镜。输出提示词从已保存权威轨道采样角度，不从消息正文猜测。
+
+原生 `camera_keyframe_upsert/remove` 支持 `keyframeChannel=position|rotation|transform`，操作稳定 `keyframeId`，保留未指定通道。写入的 `time` 为播放秒数，分割路径映射到源曲线，交界归右段；片段外报 `native_path_clip_scope`。位置点新增可选唯一 `id` 与 `outgoingEasing`，后者优先于下一点的入段 `easing`，位置和 heading 同步求值；连贯曲线拒绝非线性缓动。取景旋转只可写自由机位看向目标模式。新增未给数值时采样原轨道；删除末帧冻结值，时间冲突、锁定、无效模式或任一操作失败不部分落盘。每通道最多新增至4096帧；已有更大位置路径可读取及修改已有帧。读取生成的旧位置身份不修改快照，在首次位置写入时保存。
+
+`directorTimeline.entities[].cameraControls` 返回 `mode/aim/upRotationActive`。没有生效取景帧的自由机位使用目标取景时，静态 `camera_update rotation` 会启用 `upRotation.keys=[]`，保证角度参与渲染；手动朝向可修改静态旋转并保留停用轨道。跟随模式或生效中的取景帧拒绝静态覆盖。
+
+道具 `rotationAnimation` 新增可选 `interpolation=quaternion`，省略保持原生逐轴多圈旋转；短弧轨道1–4096帧，每帧包含唯一 `id/time/degrees/easing`，角度为度，位置使用独立 `path`。旧对象旋转迁入时清零重复基座，首帧前后夹持与旧求值一致。`directorTimeline.entities[].rotationAnimation` 返回白名单及 `keyCount/truncated`，较大的逐轴轨道最多返回4096帧；不透传模型正文与未知字段。短弧动画拒绝静态 `object_update rotation`，返回 `native_field_animated`，保留其他编辑及位置路径操作。人工可编辑／录入／删除／冻结。
+
+独立道具、布景和正式模型支持 `object_keyframe_upsert/remove`，以 `keyframeChannel=position|rotation|transform` 选择原生位置或短弧旋转通道，`keyframeId` 为稳定帧身份，`time` 为播放秒数。工具 `position` 为最终世界米制坐标、`rotation` 为完整 XYZ 弧度，服务端保留基础旋转及局部轴心；摘要 `degrees` 仍是相对角度。未指定通道保持，分割路径映射源时间，冲突及任一操作失败时整批不保存。删除末旋转帧冻结完整朝向与轴心位移并平移原位置路径；删除末位置帧冻结该坐标。锁定、人物、灯光及手持绑定拒绝对象帧工具，逐轴多圈旋转返回 `native_rotation_turns`，不会静默改成短弧。
+
+V3 浏览器宿主消息的 `export_video_start` 支持 `renderMode=beauty|clay|depth|normal|pose`、`depthNear`、`depthFar`；范围默认 0–30 米，校验 `0 ≤ near < far ≤ 12000`。这是既有同源宿主通信的扩展，HTTP 资源上传仍使用原接口。白模替换场景材质；深度及法线不经过曝光／后期／色彩转换；姿态为实际骨架关节连线，缺少骨架时明确报错。深度、法线和姿态 PNG／视频交给独立控制素材写路径，不更新成片引用或自动连接普通参考节点；控制产物上传或素材登记仍待同步时拒绝确认，账号与项目切换后不插入节点。
+
+V3 的 `previs_preview` 继续接收 `sceneId/shotId/duration/fps/output=clay_video`，服务端在当前用户归属下读取工程，返回 `editor=director-desk-v3`、`execution=browser_director_desk`、`status=requested` 和 `directorSourceHash`；仅接受已激活戏段，duration 从0秒起且不超出戏段或60秒，fps 支持24/25/30/50/59/60。请求本身不写画布，也不表示视频已经完成。当前画布的实时 Agent 事件可自动打开对应导演台，历史消息恢复不触发录制。宿主先让 iframe 送出最新修订并等待保存，再比较工程内容指纹与修订；内容过期、编辑未结束或其他输出占用时明确失败。指纹使用 Go JSON 编码的 SHA-256，忽略产物关联和更新时间，与浏览器跨端校验；不替代写路径的 snapshotHash 和账号校验。原生节目时间线由浏览器编码为长边640像素的白模 WebM，正式上传、素材登记、视频与封面回写及画布保存后才显示完成；编码阶段可取消，正式保存阶段等待回执。此工具不输出深度／法线／骨架，辅助通道仍通过人工输出或宿主命令使用。
+
+导演台本地模型使用现有 `POST /api/resources`，`kind=file`，由登录宿主上传为 `.director-model` 文件；用户切换、取消或上传失败不降级为本地成功。文件以 `PIXELSHORT_DIRECTOR_MODEL_V1` 标记，保存已校验的原生模型包及关联文件，编码后上限 256 MiB；编解码和关联路径校验在独立 Worker 中进行。工程只保存 `resources[].canvasResourceId`，不嵌入大文件包或签名地址。重开由宿主按当前用户解析，沿用资源归属与引用删除规则。
+
+`previs_scene_read` 的 `scene.objects[].params` 及空间精读返回通过目录白名单校验的已存尺寸／材质，`paramsBasis=stored` 不补造缺失默认值；已存参数无效时标记 `paramsStatus=invalid_saved_params`，不透传自由元数据。灯光明细在 `scene.lights` 与 `scene.spatialLayout.lights`，支持同一 `objectIds` 定向读取；V3 颜色、类型、强度、阴影、变换、可见与锁定状态从原生实体读取，`lightCount` 也以原生实体为准。`basis=authored-or-first-key` 是编排值或强度首关键帧，动画与闪烁标记不代表逐时刻实际画面。
+
+原生预演指纹的根 `directorDocument.previs` 只保留归属 ID；实际世界、光影、实体与时间线由 `scenes[].state` 参与指纹。宿主补齐旧上下文副本不再造成伪冲突，原生主数据或归属变化仍拒绝旧请求。预演开始会展示节目机位并回到起点，保持文档不变；输出或编辑已占用时不切换视图或播放头。
+
 Agent 自建三角网格使用 `kind: "mesh"` 与 `mesh: { version: 1, vertices: [[x,y,z],...], triangles: [[a,b,c],...], colors: ["#rrggbb",...] }`。通过原 `object_add`／`object_update` 创建或整体替换拓扑；`previs_scene_read(manual="mesh")` 返回建模说明。普通读取返回顶点／面数和范围摘要，`includeTransforms=true` 返回完整拓扑，可配合 `objectIds` 定向读取。校验 3–20000 顶点、1–40000 三角面、零起始整数索引、非退化面积、有限坐标与每面颜色。所有场景合计仍受 1 MiB 上限约束。拓扑更新保留对象 ID、变换、动画和父子关系，包围盒从新顶点重新计算。
+
+V3 人工新建和精修直接修改 `directorDocument` 的 `worldAsset.recipe`／`worldAsset.mesh`，派生读取视图继续使用 `kind=sculpt/mesh`。不为这条路径额外导出 GLB 或丢弃拓扑；人工确认与 Agent 结构化补丁可交替接手，修改前仍须重新读取最新 snapshotHash。人工可将导入道具复制为静态网格，源模型及资源身份保留；副本不含贴图、动画和走位，蒙皮与变形模型拒绝转换。这个浏览器转换入口不等同于新增服务端模型烘焙工具。现有顶点／面数及 Agent 文档容量上限保持；大规模内联拓扑的容量边界需单独验收。下述独立 GLB 保存规则属于原工作台。
 
 手动新建或转换的网格仍为 `kind: "model"`，引用独立 GLB 素材，使用 `meshEditable: true` 和 `modelBounds: { min: [x,y,z], max: [x,y,z] }` 保存可编辑标记与局部包围盒；这类模型场景不携带顶点数组。Agent 自建的 `kind=mesh` 可用相同编辑器继续操作，手动保存导出独立 GLB 素材，同时保留场景拓扑供 Agent 再次修改。模型元数据校验有限坐标、范围和包围盒顺序，取景和贴地应用旋转与负缩放。
 
@@ -511,11 +580,19 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 ## 画布资源完整性与 operations 写入
 
-`PATCH /canvas-projects/:id/operations` 每次接受 1–500 条操作。前端超限变更按原顺序分批提交，每批发送前保存准确的请求 ID、请求正文和未提交操作；只有全部确认并读回后，界面才标记整份画布已保存。响应丢失时重放同一批 ID 和正文，依靠服务端事务回执去重；冲突停止在当前批，不放宽字段基线。大变更由多笔事务组成，中途失败可能已有部分批次落库，本地仍保留完整待提交快照与后续操作，不能将部分成功显示成全部完成。
+画布 `productionDefaults` 是可选公开参数对象，支持 `image`、`video`、`audio`，各模式由 `modelSelection` 和 `options` 组成，字段类型复用画布生成合同。可通过现有 operations 的 `set_field` 更新，携带 `field: productionDefaults`、`beforeValue` 和 `value`，并沿用请求幂等与冲突处理；置为 `null` 清除画布覆盖。创建及完整文档写入也校验该对象，不接受 API Key、预算、权限或模式不适用的选项。参数能否被具体模型执行仍由任务准入校验。
+
+Agent 通过 `canvas_defaults_read` 读取当前值、`defaultsHash` 与本轮冻结的 `runDefaults`；`canvas_defaults_update` 使用最新 `defaultsHash`、`mode` 及该模式完整 `defaults` 更新，或以 `inherit: true` 清除该模式覆盖。服务端校验归属和写权限，配置变化发出 `canvas_updated` 事件以刷新画布。默认值不构成媒体收费授权。
+
+前端对画布operations写入保留60秒网络等待上限，界面15秒后可提示仍待确认；这两个期限分别约束网络事务与交互等待，不同时中断原请求。导演台保留原事务的完成信号，迟到完成后重新执行完整保存确认，不重放场景修改，也不将本地缓存写完视作服务端成功。网络最终失败、权限或并发冲突仍保留草稿并提供显式恢复入口；未知结果的重放继续使用同一mutationId和正文。
+
+`PATCH /canvas-projects/:id/operations` 每次接受 1–500 条操作。单份画布 JSON 的大小按账号结构化数据总配额管理，媒体文件仍须单独上传。操作请求体按该配额的两倍加 1 MiB 接收，以容纳修改前后的字段值。前端超限变更按原顺序分批提交，每批发送前保存准确的请求 ID、请求正文和未提交操作；只有全部确认并读回后，界面才标记整份画布已保存。响应丢失时重放同一批 ID 和正文，依靠服务端事务回执去重；冲突停止在当前批，不放宽字段基线。大变更由多笔事务组成，中途失败可能已有部分批次落库，本地仍保留完整待提交快照与后续操作，不能将部分成功显示成全部完成。
 
 画布 operations 应用前校验当前文档中的资源引用；引用须属于当前用户且处于 `ready`。引用收集器递归遍历受支持的资源字段，因此 `nodes[节点 ID].metadata.videoPreview.storageKey` 等嵌套派生封面也会参与检查。对于已有画布，仅当旧文档与待保存文档在相同 JSON 路径保留同一资源 ID，且数据库中该资源记录已被彻底删除时，operations 会解除这条失效引用；主媒体失效时保留节点、提示词和布局并清理任务恢复绑定，共享的就绪资源则可重绑到同用户仍持有它的素材。新加或移动的失效引用、仍存在但不属于当前用户或未就绪的资源继续严格拒绝。
 
 HTTP 409 不能一概解释为并发冲突：对象或字段基线冲突使用 `reason: conflict`；资源完整性失败使用 `reason: canvas_history_resources_missing`，并在 `details` 中返回 `resourceIds` 和 `missingResources`（含资源 ID、JSON 路径、节点 ID、引用类型及 `source`）。客户端应按 `reason` 分流，不解析 `msg` 猜测原因。普通 operations 不会绕过资源校验或 revision 语义，维护修复也不能把缺失主媒体写回为有效画布。
+
+V3 导演工程的 `directorDocument.resources[].canvasResourceId` 同样参与资源归属、就绪状态和引用保护，包含未激活镜头使用的共享模型。该字段是正式模型身份，失效时返回上述资源完整性错误并保留原工程，不按派生预览的规则自动清空，否则原生工程将失去可修复的资源引用。
 
 运维扫描/修复仅处理当前画布中可安全清除的失效 `videoPreview`；不删除主媒体、不扫描并改写所有维护记录，也不替代备份。使用目标数据库对应的新版本二进制，先在维护窗口备份并执行只读扫描：
 

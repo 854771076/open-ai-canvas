@@ -18,6 +18,7 @@ import {
 } from "@/types/previs";
 import { type PrevisModeCapabilities } from "@/lib/canvas/previs/previs-modes";
 import { PREVIS_ACTOR_ARCHETYPES, PREVIS_ACTOR_COLORS, previsActorArchetypeLabel, previsActorProfileForArchetype, previsBoneLabel, previsPoseLabel } from "@/lib/canvas/previs/previs-scene";
+import { PREVIS_MANNEQUIN_POSE_LABELS } from "@/lib/canvas/previs/previs-mannequin-profile";
 import { PREVIS_ASPECT_RATIOS, previsAspectOption, previsHorizontalFov } from "@/lib/canvas/previs/previs-optics";
 import { Button, ColorPicker, Dropdown, Input, InputNumber, type MenuProps, Slider } from "antd";
 import { Select } from "@/components/ui/base/select";
@@ -129,28 +130,9 @@ function HexColorInput({ value, onChange, label = "十六进制颜色" }: { valu
     return <Input size="small" aria-label={label} value={draft} maxLength={9} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onPressEnter={commit} placeholder="#RRGGBB" />;
 }
 
-export const poseOptions: Array<{ label: string; value: PrevisPose }> = [
-    { label: "站立", value: "stand" },
-    { label: "T 型", value: "t_pose" },
-    { label: "行走", value: "walk" },
-    { label: "跑步", value: "run" },
-    { label: "坐姿", value: "sit" },
-    { label: "蹲下", value: "squat" },
-    { label: "单膝跪", value: "kneel_single" },
-    { label: "双膝跪", value: "kneel_double" },
-    { label: "叉腰", value: "hands_hips" },
-    { label: "倚靠", value: "lean" },
-    { label: "鞠躬", value: "bow" },
-    { label: "思考", value: "think" },
-    { label: "格斗", value: "fight" },
-    { label: "踢球", value: "kick" },
-    { label: "投掷", value: "throw" },
-    { label: "推进", value: "push" },
-    { label: "招手", value: "wave" },
-    { label: "伸手", value: "reach" },
-    { label: "抱臂", value: "arms_crossed" },
-    { label: "看手机", value: "phone" },
-];
+export const poseOptions: Array<{ label: string; value: PrevisPose }> = Object.entries(PREVIS_MANNEQUIN_POSE_LABELS)
+    .filter(([value]) => value !== "neutral")
+    .map(([value, label]) => ({ value: value as PrevisPose, label }));
 
 export const poseEditBones: PrevisHumanoidBone[] = ["head", "spine", "leftUpperArm", "leftLowerArm", "rightUpperArm", "rightLowerArm", "leftUpperLeg", "rightUpperLeg"];
 
@@ -264,8 +246,8 @@ export function ObjectInspector({
         ...(isActor && capabilities.bones ? [{ id: "pose" as const, label: "姿态" }] : []),
     ];
     const [tab, setTab] = useState<ObjectInspectorTab>(tabs[0].id);
-    // 换对象或换模式时回到该模式的首个标签：进入动画默认看动画步骤。
-    useEffect(() => setTab(capabilities.timeline ? "animate" : "props"), [capabilities.timeline, object.id]);
+    // 同类对象保留正在编辑的属性类别；模式切换时再切到该模式的主要任务。
+    useEffect(() => setTab(capabilities.timeline ? "animate" : "props"), [capabilities.timeline]);
     const activeTab = tabs.some((item) => item.id === tab) ? tab : tabs[0].id;
 
     return (

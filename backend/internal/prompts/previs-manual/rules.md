@@ -1,6 +1,9 @@
 # 行为规范（每次操作世界引擎前先读）
 
 ## 1. 先读后写
+- 场景读取返回 `editor=director-desk-v3` 时，先读 `manual=director`、`directorCapabilities` 和 `directorTimeline`。当前适配场景／天气、实体编辑、原生动作片段及位置路径；`object_motion_path_set` 可用 `pathPoints` 或 `pathId`，清除路径必须用 `object_motion_path_clear` 加 `time` 指定冻结时刻。世界运镜用 `camera_move/remove`，手法和组合配方见 catalog，只接受目录列出的字段。新增人物仅支持 adult/man/woman；其他体型请从导演台资产库添加。删除绑定对象前按 `manual=edit` 处理引用；特殊位移及其余旧运动迁移尚未适配。原生预演按 `manual=output` 请求当前画布浏览器执行，回执不代表产物完成，不可照搬旧指令。
+- V3 的对象修改只影响当前活动戏段，保留其他戏段、原生动画和正式模型资源。锁定对象先由用户解锁；跟随、路径或焦距动画机位不能用静态 target／focalLength 覆盖。读取摘要不包含完整原生工程，不得作为整份文档回写。
+- V3 不同戏段可以各有独立机位。工具只读写当前活动戏段；若需要另一个 `shotId`，先在导演台切换并保存，再重新读取，不能用当前戏段对象冒充目标镜头。
 - 写入前必须 `previs_scene_read(sceneId)` 拿到最新 `snapshotHash`。每次写入成功后，下一次写入用返回的新 `snapshotHash`，不要复用旧值。
 - 需要坐标时加 `includeTransforms=true`。不要凭记忆或画面描述猜坐标、ID、标签。
 - 返回里的 `markers`（标记点 A、B…）、`paths`（参考轨迹「路径1」…）、`objects[].motionPath`、`cameras[].motionPath`、`cameras[].moves` 是用户已经画好的东西，优先复用，不要另起一套。

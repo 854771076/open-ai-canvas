@@ -10,6 +10,7 @@
     --pf-toolbar: 64px;
     --pf-inspector: 336px;
     --pf-radius: 16px;
+    --pf-dock-clearance: 84px;
     --pf-glass: rgba(255, 255, 255, 0.82);
     --pf-blur: saturate(1.6) blur(18px);
     background: #e9ecef !important;
@@ -222,7 +223,7 @@
 .previs-desk.is-floating .pv-float-group--right .previs-desk-header-action:has(.lucide-layers) {
     display: none;
 }
-@media (max-width: 1360px) {
+@container previs-workbench (max-width: 1360px) {
     .previs-desk.is-floating .pv-float-group--right .previs-desk-header-action:not(.is-primary) {
         width: 32px;
         padding: 0;
@@ -312,7 +313,7 @@
 }
 
 /* ── 视口铺满；面板与时间轴悬浮 ──────────────────────────────────────── */
-@media (min-width: 861px) {
+@container previs-workbench (min-width: 861px) {
     .previs-desk.is-floating .pv-layout,
     .previs-desk.is-floating .pv-layout.is-scene-collapsed,
     .previs-desk.is-floating .pv-layout.is-inspector-collapsed,
@@ -345,6 +346,7 @@
         left: calc(var(--pf-gap) * 2 + var(--pf-toolbar));
         width: 272px;
         border-right: 1px solid var(--pd-b0);
+        bottom: calc(var(--pf-gap) + var(--pf-dock-clearance));
     }
     .previs-desk.is-floating .pv-panel--right {
         right: var(--pf-gap);
@@ -420,6 +422,20 @@
     }
     .previs-desk.is-floating .pv-canvas-dock {
         bottom: 16px;
+        left: calc(var(--pf-gap) * 2 + var(--pf-toolbar));
+        right: calc(var(--pf-gap) * 2 + var(--pf-inspector));
+        max-width: none;
+        transform: none;
+        z-index: 25;
+    }
+    .previs-desk.is-floating .pv-layout.is-inspector-collapsed .pv-canvas-dock {
+        right: var(--pf-gap);
+    }
+    .previs-desk.is-floating:has(.pv-inline-timeline:not(.is-collapsed)) .pv-panel--left {
+        bottom: calc(min(34vh, 320px) + var(--pf-dock-clearance) + var(--pf-gap) * 2);
+    }
+    .previs-desk.is-floating:has(.pv-inline-timeline.is-collapsed) .pv-panel--left {
+        bottom: calc(40px + var(--pf-dock-clearance) + var(--pf-gap) * 2);
     }
     .previs-desk.is-floating:has(.pv-inline-timeline:not(.is-collapsed)) .pv-canvas-dock {
         bottom: calc(min(34vh, 320px) + 24px);
@@ -437,7 +453,7 @@
     }
 }
 
-@media (max-width: 860px) {
+@container previs-workbench (max-width: 860px) {
     .previs-desk.is-floating .pv-world-toolbar {
         top: auto;
         bottom: 72px;
@@ -459,6 +475,16 @@
     }
     .previs-desk.is-floating .pv-float-group--center {
         display: none;
+    }
+    .previs-desk.is-floating .previs-desk-header-select,
+    .previs-desk.is-floating .previs-desk-save {
+        display: none;
+    }
+    .previs-desk.is-floating .previs-desk-scene-title {
+        width: clamp(60px, 18cqw, 120px);
+    }
+    .previs-desk.is-floating .previs-desk-header button {
+        flex-shrink: 0;
     }
 }
 
@@ -555,7 +581,7 @@
 .previs-desk.is-floating .pv-panel--right {
     overflow-x: hidden;
 }
-@media (min-width: 861px) {
+@container previs-workbench (min-width: 861px) {
     /* 场景设置（世界 / 镜头）由分段标签表达，不再重复一行「世界」标题。 */
     .previs-desk.is-floating .pv-panel--right.is-scene-settings > .pv-panel-header {
         display: none;
@@ -709,6 +735,9 @@
 }
 .previs-desk.is-floating .pv-inline-timeline .previs-sequencer-body {
     background: transparent;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
 }
 
 /* ── 右侧面板底部：镜头列表与提示词预览。原样式为深色主题写死，这里按浅色重排。 ── */

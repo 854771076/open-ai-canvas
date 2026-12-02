@@ -1,5 +1,7 @@
 # 修改与删除
 
+V3 原生工程以 `directorCapabilities.patchFields` 为准，原生动作片段读 `manual=director`；`director_clip_remove` 只删所选片段，保留人物。实体删除用 `object_remove`／`camera_remove`／`light_remove`；被切镜引用的机位需用 `cameraId` 明确指定当前戏段的替代机位，所有相关切镜一起迁移，其他戏段不变。锁定对象及仍有跟随、朝向或手持绑定的对象不可直接删除，先在导演台冻结并解除绑定；未锁定机位的隐藏列表会清理已删对象引用。不能把旧工具失败解释为已执行。
+
 | 要删 / 改的 | 操作 |
 | --- | --- |
 | 对象（人物、道具、布景） | `object_remove id` |

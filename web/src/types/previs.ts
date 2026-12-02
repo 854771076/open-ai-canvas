@@ -63,7 +63,8 @@ export type PrevisLayout = {
     removed?: number[];
 };
 export type PrevisPose = "neutral" | "stand" | "t_pose" | "walk" | "run" | "sit" | "squat" | "kneel_single" | "kneel_double" | "hands_hips" | "lean" | "bow" | "think" | "fight" | "kick" | "throw" | "push" | "wave" | "reach" | "arms_crossed" | "phone";
-export type PrevisCameraMove = "static" | "push_in" | "pull_out" | "pan_left" | "pan_right" | "tilt_up" | "tilt_down" | "orbit_left" | "orbit_right" | "handheld";
+export const PREVIS_CAMERA_MOVE_IDS = ["static", "push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "orbit_left", "orbit_right", "handheld"] as const;
+export type PrevisCameraMove = (typeof PREVIS_CAMERA_MOVE_IDS)[number];
 export type PrevisShotSize = "extreme_wide" | "wide" | "full" | "medium" | "close_up" | "extreme_close_up";
 /** auto = 自适应：取景与输出跟随当前视口宽高比。 */
 export type PrevisAspectRatio = "auto" | "2.39:1" | "21:9" | "16:9" | "4:3" | "1:1" | "3:4" | "9:16";
@@ -404,6 +405,8 @@ export type PrevisEnvironment = {
 };
 
 export type PrevisScene = {
+    /** V3 原生文档为编辑权威；下方字段是现有画布与 Agent 的派生读取视图。 */
+    directorDocument?: unknown;
     id: string;
     version: 1;
     title: string;
@@ -425,17 +428,41 @@ export type PrevisScene = {
     updatedAt: string;
 };
 
+/** 输出来源使用浏览器实例内修订号，不替代服务端 snapshotHash 或写入 CAS。 */
+export type PrevisDirectorOutput = {
+    version: 1;
+    sceneId: string;
+    shotId: string;
+    instanceId: string;
+    revision: number;
+    view: "camera" | "director";
+    capture: "render" | "viewport";
+    renderMode: PrevisRenderMode;
+    depthNear?: number;
+    depthFar?: number;
+    range: { start: number; end: number };
+    duration: number;
+    fps: number;
+    width: number;
+    height: number;
+    cameraId: string;
+    segments: Array<{ start: number; end: number; cameraId: string; name: string }>;
+};
 export type PrevisCanvasExport = {
     sceneId: string;
     shotId: string;
     title: string;
     prompt: string;
-} & ({ kind: "prompt" } | { kind: "screenshot"; image: Blob; renderMode: PrevisRenderMode; timecode: string; duration: number });
+    directorOutput?: PrevisDirectorOutput;
+    expectedDirectorScene?: PrevisScene;
+} & ({ kind: "prompt" } | { kind: "screenshot"; image: Blob; renderMode: PrevisRenderMode; timecode: string; duration: number } | { kind: "video"; video: Blob; renderMode: PrevisRenderMode; timecode: string; duration: number });
 
 export type PrevisSceneOutput = {
     scene: PrevisScene;
     shot: PrevisShot;
     prompt: string;
+    directorOutput?: PrevisDirectorOutput;
+    expectedDirectorScene?: PrevisScene;
     beauty: Blob;
     depth?: Blob;
     normal?: Blob;

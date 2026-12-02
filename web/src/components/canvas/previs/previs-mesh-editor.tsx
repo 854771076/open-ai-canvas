@@ -22,6 +22,12 @@ import { createPrevisMeshSeed } from "@/lib/canvas/previs/previs-mesh-conversion
 import "./previs-modeling.css";
 
 type EditorProps = {
+    open?: boolean;
+    afterClose?: () => void;
+    className?: string;
+    footerNote?: string;
+    description?: string;
+    previewBackground?: string;
     initial: PrevisEditableMesh;
     name: string;
     replacing: boolean;
@@ -29,7 +35,7 @@ type EditorProps = {
     onSave: (mesh: PrevisEditableMesh, name: string, signal: AbortSignal) => Promise<void>;
 };
 
-export function PrevisMeshEditor({ initial, name: initialName, replacing, onClose, onSave }: EditorProps) {
+export function PrevisMeshEditor({ initial, name: initialName, replacing, className, footerNote, description, previewBackground = "#e9edf0", open = true, afterClose, onClose, onSave }: EditorProps) {
     const [mesh, setMesh] = useState(initial),
         [name, setName] = useState(initialName);
     const [frameMesh, setFrameMesh] = useState(initial);
@@ -128,7 +134,20 @@ export function PrevisMeshEditor({ initial, name: initialName, replacing, onClos
         setSelection({ ...selection, indices });
     };
     return (
-        <AppModal open flush width="min(1180px, 96vw)" title={null} footer={null} onCancel={onClose} mask={{ closable: false }} closable={!saving} keyboard={!saving}>
+        <AppModal
+            open={open}
+            afterClose={afterClose}
+            flush
+            className={className}
+            width="min(1180px, 96vw)"
+            title="三角网格建模"
+            styles={{ header: { display: "none" } }}
+            footer={null}
+            onCancel={onClose}
+            mask={{ closable: false }}
+            closable={!saving}
+            keyboard={!saving}
+        >
             <div className="previs-modeling" aria-busy={saving} data-canvas-no-zoom data-canvas-wheel-scroll>
                 <header className="previs-modeling__header">
                     <h2>三角网格建模</h2>
@@ -173,7 +192,7 @@ export function PrevisMeshEditor({ initial, name: initialName, replacing, onClos
                     <div className="previs-modeling__preview" ref={preview}>
                         {/* 弹窗入场会缩放外壳，使用布局尺寸，避免将动画起始的 20% 当成固定绘制尺寸。 */}
                         <Canvas resize={{ offsetSize: true }} camera={{ position: [3, 2, 4], fov: 45 }} gl={{ antialias: true }}>
-                            <color attach="background" args={["#e9edf0"]} />
+                            <color attach="background" args={[previewBackground]} />
                             <ambientLight intensity={1.7} />
                             <directionalLight position={[4, 6, 4]} intensity={2.5} />
                             <MeshCanvas
@@ -231,6 +250,7 @@ export function PrevisMeshEditor({ initial, name: initialName, replacing, onClos
                         </p>
                         <Button
                             block
+                            aria-label="全选"
                             onClick={() => setSelection({ ...selection, indices: Array.from({ length: selection.mode === "vertex" ? mesh.vertices.length : selection.mode === "edge" ? previsMeshEdges(mesh).length : mesh.triangles.length }, (_, i) => i) })}
                         >
                             全选
@@ -278,15 +298,15 @@ export function PrevisMeshEditor({ initial, name: initialName, replacing, onClos
                                 onChange={(value) => operate(() => createPrevisMeshSeed(value as "box" | "sphere" | "cylinder"))}
                             />
                         </label>
-                        <p className="previs-modeling__note">编辑副本保留几何与面颜色。纹理、骨架和动画不进入本编辑器；源对象保留。</p>
+                        <p className="previs-modeling__note">{description ?? "编辑副本保留几何与面颜色。纹理、骨架和动画不进入本编辑器；源对象保留。"}</p>
                     </aside>
                 </div>
                 <footer className="previs-modeling__footer">
-                    <span>保存为独立模型素材，支持再次编辑</span>
+                    <span>{footerNote ?? "保存为独立模型素材，支持再次编辑"}</span>
                     <Button disabled={saving} onClick={onClose}>
                         取消
                     </Button>
-                    <Button type="primary" loading={saving} disabled={!name.trim()} onClick={() => void save()}>
+                    <Button type="primary" aria-label={replacing ? "保存网格修改" : "加入场景"} loading={saving} disabled={!name.trim()} onClick={() => void save()}>
                         {replacing ? "保存网格修改" : "加入场景"}
                     </Button>
                 </footer>

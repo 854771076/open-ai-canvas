@@ -76,7 +76,33 @@ metadata:
 
 ### 可选白膜预演
 
-仅在用户要求空间走位、运镜或白膜视频时使用世界引擎工具。先读取目标场景，写入前使用最新快照；运镜（推拉摇移、环绕、跟拍、大师手法）用 camera_move，手法与配方见场景读取返回的 catalog；按当前工具 schema 编辑并预览，之后用真实任务状态核验。没有该项需求时跳过。
+仅在用户要求空间走位、运镜或白膜视频时使用世界引擎工具。先读取目标场景，写入前使用最新快照。返回 `editor=director-desk-v3` 时先读 manual=director、directorCapabilities 和 directorTimeline：可编辑活动戏段的场景／天气和实体，原生动作片段用 director_clip_add/update/split/remove；actor_motion_add 只按返回的 motionAliases 映射。位置路径用 object_motion_path_set 加 pathPoints 或 pathId，清除用 object_motion_path_clear 加 time 指定冻结时刻，适用边界见 pathEditing；走路表演需另加动作片段。世界运镜用 camera_move 和 camera_move_remove，手法与配方见 catalog，写入原生 camera.worldMoves；群演和手持主体尚未适配。空间摆位时通过 includeTransforms=true 读取已保存模型的 modelSummary 静态尺寸，不凭缩放值猜尺寸；动画中途范围仍需实际预览。删除实体先读 manual=edit；被切镜引用的机位须指定替代机位，绑定和运镜引用需先处理。特殊位移和旧运动迁移尚未适配，须在导演台操作，不得宣称旧工具已全部兼容。旧工程继续按原工具编辑并预览，之后用真实任务状态核验。没有该项需求时跳过。
+
+V3 演员可用 object_add/update 绑定角色卡：characterAssetId、characterVersionId、referenceNodeId 三项须与当前画布角色卡一致，characterName 可选。身份引用会随人工保存保留，属性面板可查看；它不改变模型外观或骨骼。普通参考图片不要冒充角色卡，详细合同见 manual=director。
+
+V3 全景先在环境面板选正式图片，设置见 directorTimeline.panorama；director_panorama_update 用当前场景 id 修改朝向、背景亮度和贴图照明，director_panorama_remove 移除当前戏段全景。背景与天气地表、人工灯光共存；绑定图像不等于已开启环境照明，参数与迁移边界见 manual=director，不写任意图片 URL。
+
+V3 调度参考从 directorTimeline.blocking 或 scene.markers/paths 读取，优先复用用户的标记与路线。director_marker_add/update/remove 编辑标记，director_sketch_add/update/remove 编辑参考线；name 是标签，position 或 pathPoints 是米制坐标。object_motion_path_set 的 pathId 可引用参考线 ID／标签并另行安排节奏；绘制参考线本身不移动对象，删除参考线不删已编排的运动。范围、容量和实体路径复制区别见 manual=director。
+
+V3 旧机位的位置和取景旋转可分别迁入原生路径与 upRotation 轨道；俯仰、荷兰角和世界运镜共用原有取景规则。读取 directorTimeline 后按稳定帧 id 使用 camera_keyframe_upsert/remove，keyframeChannel 明确选择 position、rotation 或 transform；time 是播放秒数，角度为 XYZ 弧度。保留用户未指定通道，生效取景帧不能用静态 rotation 覆盖；自由机位取景条件、分割路径、起点缓动及删除冻结规则详见 manual=director。
+
+V3 的自由造型和原生三角网格可由人工在检查器继续精修；确认保留配方／拓扑及对象身份，取消不写入。人工修改后先重新读最新快照，再按 manual=sculpt／mesh 接手，不用静态 GLB 替代可编辑数据。世界静态资产和导入道具支持复制为网格；导入道具副本只含静态几何与面颜色，不含贴图、动画与走位，蒙皮与变形模型会拒绝转换。
+
+旧道具、布景及正式模型的位置路径可迁为原生 path，旋转迁入独立四元数短弧轨道，缩放迁入 scaleAnimation；directorTimeline 读取权威轨道，不恢复旧 keyframes/motionPath。位置整轨用 object_motion_path_set/clear；独立对象用 object_keyframe_upsert/remove 按稳定帧身份编辑位置／短弧旋转／缩放，keyframeChannel 选择 position/rotation/scale，time 为播放秒数。工具 position 为最终世界米制坐标、rotation 为完整 XYZ 弧度、scale 为三个有限正比例；读取摘要 degrees 为相对基座的度、pivot 为局部米，不可混用。transform 写入同时给 scale 才改缩放，删除则覆盖同名三通道，独立删帧必须指定通道。未指定通道保留，删除末旋转帧冻结朝向及轴心位移，末缩放帧冻结比例。逐轴多圈旋转、人物及绑定请人工在对应轨道编辑；静态 object_update rotation/scale 不能覆盖动画。骨骼表演等迁移边界见 manual=director，不能忽略未支持项强行打开。
+
+V3 人工「输出」支持白模、深度、法线及真实骨架 PNG，视频窗口可选择相同通道；深度采用固定米制范围，详见 manual=output。控制图和控制视频保存为独立素材，不自动加入普通生成参考链。`previs_preview` 可请求浏览器按当前戏段的原生节目时间线编码白模 WebM；保持当前画布在线，页面可自动打开对应导演台。`status=requested` 只代表请求，需等正式上传与画布保存后核对视频节点及实际画面；来源过期时重新读取并请求，编码阶段可取消。duration 从0秒起且不超过戏段或60秒，fps 支持24/25/30/50/59/60；其他戏段先切换并保存。不能把结构校验、请求回执或软件渲染性能记录当成完整画面与真实显卡验收。
+
+导演参数写入后，定向重读 `scene.objects[].params` 的已存尺寸与材质，以及 `scene.lights` 的灯光明细；原生灯光的动画标记与首关键帧不能当作整段采样结果。预演正式交付后，需要判断构图或遮挡时用 `canvas_inspect_video` 查看实际视频，不能仅凭参数、数量和 `requested` 回执宣称画面合格。
+
+V3 正式模型的活动文件动画可迁入 `action=native` 片段；先读取 `directorTimeline.entities[].clips[].native` 的真实名称或索引及循环时钟，再用 `director_clip_update/split/remove` 接手编排。分割保留源相位，变速保留剩余等待秒数；不得凭目录顺序猜动画索引或任意换来源。人工可在模型「动作」页调整等待、循环及结束姿态，接手前重新读取最新快照。源时间、等待与旧演员骨骼边界见 `manual=director`。
+
+## 文件骨骼协作
+
+正式文件模型的旧骨骼可迁为 `external.skeletalAnimation`；世界人偶保留原始蒙皮、体型、姿势和19根规范骨架。先读 `directorTimeline.entities[].skeletalAnimation`，使用轨道 `id` 作为 `bone`，不要猜源节点名；`director_bone_keyframe_upsert/remove` 按稳定帧身份写入局部 XYZ 弧度和播放秒，读取的 `rotation` 则为四元数。`director_bone_override` 仅改无帧通道的静态覆盖，`director_bone_override_remove` 保留帧。世界人偶的 `world_actor_update` 可改 archetype、pose 和 params 中的体型比例／配件，省略字段保留，换 archetype 会重置比例；普通height不能替代体型修改。原始21种动作读取worldActor.motions，用actor_motion_add/remove按稳定keyframeId接手，保留幅度、列表顺序和重叠层；不套director_clip互斥片段。普通位置走位可用object_motion_path_set/clear，按路程自动迈步，已有独立旋转时明确orientToPath=false；保留原动作、骨骼和比例。摘要可能截断，不能回填整条骨骼轨道；人工在基本页、走位页、动作页、姿态页和时间线接续，完整合同见 `manual=director`。特殊位移继续迁移，不能以普通路径冒充完整飞行表演。
+
+离地关键帧保存在 `worldActor.lift`，是独立的场景时间通道，控制悬空姿态并抑制地面步态。先读其 `value/keys/keyCount/truncated`；`actor_lift_keyframe_upsert` 使用人偶id、time、lift（0..1000米）及可选keyframeId/easing写帧，`actor_lift_keyframe_remove` 按keyframeId删除，末帧删除冻结高度。不能改位置Y或体型height来代替离地，也不能回填截断摘要；人工在关键帧页与时间线接续。
+
+世界人偶的特殊位移姿态读取 `worldActor.travels`。`director_travel_add/update/remove` 按稳定 `keyframeId` 编辑；新增必给 `travelStyle/time/duration`，更新省略保持，`travelHeight=0..1000` 为局部离地米数。时间是路径源秒，不能把片段变速后的播放秒直接写入；先读 `path.points/sections`。工具保留位置、朝向、比例与其他表演，拒绝新重叠和越源范围；人工可在动作页和时间线接续。时间线按播放时间显示，拖动及两端裁剪换算回共享源段，重复出现会同步变化，停留段保持当前姿态。Delete只删选中姿态，Esc取消手势，撤销可恢复。闪现姿态不能代替位置曲线的保持缓动。世界人偶可用`actor_travel`同时编排A→B：time/duration仍为路径源秒，端点用fromMarker/toMarker或pathPoints，height=0..50米；替换区间内源点与重叠姿态，分割与变速保持，重复出现同步变化。已有独立朝向或注视目标时必须orientToPath=false；简化白模与文件演员不适用。人工走位页可修改新增直线段缓动，详见 `manual=director`。
 
 ## 剧情保真底线
 

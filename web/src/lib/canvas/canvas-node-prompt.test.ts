@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import "./node-registry/definitions/index.ts";
-// @ts-expect-error -- Node 原生 TypeScript 测试运行器需要保留扩展名。
 import { canvasNodeHasCommittedContent, writeCanvasNodePrompt } from "./canvas-node-prompt.ts";
-import { canonicalGenerationMetadata } from "./generation-contract";
-// @ts-expect-error -- Node 原生 TypeScript 测试运行器需要保留扩展名。
+import { canonicalGenerationMetadata, readNodeGenerationSpec } from "./generation-contract";
+// Node原生TypeScript测试需要显式扩展名，项目已启用对应导入选项。
 import { CanvasNodeType, type CanvasNodeData } from "../../types/canvas.ts";
 
 function node(type: CanvasNodeData["type"], metadata: CanvasNodeData["metadata"] = {}): CanvasNodeData {

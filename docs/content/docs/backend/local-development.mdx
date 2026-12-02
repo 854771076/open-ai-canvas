@@ -5,6 +5,14 @@ description: 在宿主机启动影策前后端开发服务
 
 # 本地开发
 
+## 导演台浏览器验收会话
+
+需要真实画布和服务端保存的 `test:director:*` 浏览器脚本依赖本地测试会话。先按本文准备隔离数据目录、启动前后端，再从 `web/` 执行 `bun run test:director:product`。该脚本仅允许 localhost / 127.0.0.1：空数据库会创建测试账号；已有账号可通过 `DIRECTOR_TEST_USERNAME` 和 `DIRECTOR_TEST_PASSWORD` 登录，不要把凭据写进脚本或报告。
+
+所有脚本使用相同的 `DIRECTOR_PRODUCT_ORIGIN`（默认 `http://127.0.0.1:3108`）。`DIRECTOR_STORAGE_STATE` 可指定会话文件；默认位于仓库忽略的 `.local/project-workbench-debug/director-product-browser.json`。初始化脚本会以私有权限保存状态，后续脚本在启动 Chrome 前校验文件存在且结构有效，缺失时给出初始化指令。状态文件含 Cookie，不能提交到 Git 或作为验收附件；换端口、切账号或会话过期后重新初始化。
+
+不依赖登录状态的 `bun run test:previs:e2e` 会自行启动真实开发路由；不要把该专项通过视为真实账号、服务端保存或模型生成已经验收。
+
 ## Agent 视频观察依赖
 
 视频观察需要宿主机可执行的 `ffmpeg` 和 `ffprobe`；官方后端镜像已安装 FFmpeg 套件。可用 `ffmpeg -version`、`ffprobe -version` 检查。视频观察复用短剧渲染的 `CANVAS_FFMPEG_PATH` 配置；指定自定义 FFmpeg 时，FFprobe 需位于同一目录。

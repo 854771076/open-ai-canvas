@@ -599,6 +599,8 @@ export type CanvasNodeMetadata = {
     previsDepthVideoNodeId?: string;
     previsNormalNodeId?: string;
     previsClayVideoNodeId?: string;
+    /** 实际导出机位、区间与格式；同一来源信息随原镜头及产物一起保存。 */
+    previsDirectorOutput?: import("./previs").PrevisDirectorOutput;
     subtitleEntries?: SrtEntry[];
     subtitleHighlights?: SubtitleHighlight[];
     subtitleStyle?: SubtitleStyle;

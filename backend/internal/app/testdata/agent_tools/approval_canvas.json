@@ -344,7 +344,7 @@
   },
   {
     "function": {
-      "description": "请求当前世界引擎生成白模视频；先用 previs_scene_read 确认 sceneId、shotId。",
+      "description": "请求浏览器生成白模视频；先用 previs_scene_read 确认 sceneId、shotId。V3 使用真实原生节目时间线，需当前画布在线；requested 回执不代表视频已生成，等待浏览器正式保存。",
       "name": "previs_preview",
       "parameters": {
         "additionalProperties": false,
@@ -385,13 +385,13 @@
   },
   {
     "function": {
-      "description": "创建世界引擎场景并绑定一个可打开世界引擎的 video 工作站节点；先读 canvasSnapshotHash。",
+      "description": "创建世界引擎场景及 video 工作站，先读 canvasSnapshotHash。",
       "name": "previs_scene_create",
       "parameters": {
         "additionalProperties": false,
         "properties": {
           "canvasSnapshotHash": {
-            "description": "previs_scene_read 的画布快照；创建前不得变化",
+            "description": "最新画布快照",
             "type": "string"
           },
           "nodeId": {
@@ -439,16 +439,45 @@
   },
   {
     "function": {
-      "description": "审批后应用语义补丁，最多32项；先读 snapshotHash。角色绑定须匹配画布角色卡，动画不超镜头时长。object_motion_path_set/clear 替换/清空对象全部 transform 关键帧。目录实物用 kind=prop+propId，params 仅按 catalog.params；没有合适模型时自己造：kind=sculpt+sculpt 或 kind=mesh+mesh，先读 manual=sculpt/mesh。N 个同类用 object_array_add；演员 A→B 用 actor_travel；运镜用 camera_move+technique/recipe；街区城镇 kind=layout，时间天气 world_update。禁止任意场景 JSON、URL、storage key。",
+      "description": "审批后≤32项补丁，须先读 snapshotHash。V3 先读 manual=director、directorCapabilities、directorTimeline。角色绑定匹配画布角色卡；动画不超镜头。实物按 catalog，缺模型先读 manual=sculpt/mesh。旧路径写入/清除会替换/清空全部 transform 帧。禁止任意场景 JSON、URL、storage key。",
       "name": "previs_apply_patch",
       "parameters": {
         "additionalProperties": false,
         "properties": {
           "operations": {
-            "description": "受限语义操作；不能替换整个场景或写任意 JSON",
+            "description": "语义操作，禁止整场景替换",
             "items": {
               "additionalProperties": false,
               "properties": {
+                "action": {
+                  "description": "仅director_clip_add",
+                  "enum": [
+                    "idle",
+                    "walk",
+                    "run",
+                    "sit",
+                    "standup",
+                    "crouch",
+                    "crawl",
+                    "jump",
+                    "lie",
+                    "fall",
+                    "wave",
+                    "point",
+                    "turn",
+                    "guard",
+                    "punch",
+                    "kick",
+                    "roundhouse",
+                    "flying-kick",
+                    "dodge",
+                    "throw",
+                    "push",
+                    "stumble",
+                    "roll"
+                  ],
+                  "type": "string"
+                },
                 "activeShotId": {
                   "maxLength": 80,
                   "type": "string"
@@ -486,7 +515,17 @@
                   "maxLength": 32,
                   "type": "string"
                 },
+                "blendIn": {
+                  "maximum": 2,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "bone": {
+                  "maxLength": 200,
+                  "type": "string"
+                },
                 "cameraId": {
+                  "description": "机位ID；删除时替代并保留切镜",
                   "maxLength": 80,
                   "type": "string"
                 },
@@ -544,8 +583,7 @@
                   "type": "number"
                 },
                 "duration": {
-                  "maximum": 60,
-                  "minimum": 0.1,
+                  "exclusiveMinimum": 0,
                   "type": "number"
                 },
                 "easing": {
@@ -629,8 +667,17 @@
                   "minimum": 0,
                   "type": "number"
                 },
+                "keyframeChannel": {
+                  "enum": [
+                    "position",
+                    "rotation",
+                    "scale",
+                    "transform"
+                  ],
+                  "type": "string"
+                },
                 "keyframeId": {
-                  "maxLength": 120,
+                  "maxLength": 200,
                   "type": "string"
                 },
                 "kind": {
@@ -655,6 +702,11 @@
                     "forest"
                   ],
                   "type": "string"
+                },
+                "lift": {
+                  "maximum": 1000,
+                  "minimum": 0,
+                  "type": "number"
                 },
                 "lightType": {
                   "enum": [
@@ -724,7 +776,7 @@
                   "type": "object"
                 },
                 "motion": {
-                  "description": "actor_motion_add 动作；time=开始秒，duration=时长，intensity=幅度0.2-2；remove 用 keyframeId 传动作 id",
+                  "description": "动作；删除用keyframeId",
                   "enum": [
                     "idle",
                     "walk",
@@ -752,6 +804,11 @@
                 },
                 "name": {
                   "maxLength": 160,
+                  "type": "string"
+                },
+                "newKeyframeId": {
+                  "description": "右片段ID，默认自动",
+                  "maxLength": 120,
                   "type": "string"
                 },
                 "orientToPath": {
@@ -930,6 +987,12 @@
                   "minimum": 0.2,
                   "type": "number"
                 },
+                "speed": {
+                  "description": "片段倍率",
+                  "maximum": 5,
+                  "minimum": 0.1,
+                  "type": "number"
+                },
                 "startDelay": {
                   "maximum": 60,
                   "minimum": 0,
@@ -952,7 +1015,6 @@
                   "type": "string"
                 },
                 "time": {
-                  "maximum": 60,
                   "minimum": 0,
                   "type": "number"
                 },
@@ -968,6 +1030,12 @@
                 "toMarker": {
                   "maxLength": 8,
                   "type": "string"
+                },
+                "travelHeight": {
+                  "description": "原生位移姿态离地米数，不改路径",
+                  "maximum": 1000,
+                  "minimum": 0,
+                  "type": "number"
                 },
                 "travelStyle": {
                   "enum": [
@@ -1009,9 +1077,35 @@
                     "camera_keyframe_remove",
                     "light_add",
                     "light_update",
-                    "light_remove"
+                    "light_remove",
+                    "director_clip_add",
+                    "director_clip_update",
+                    "director_clip_remove",
+                    "director_clip_split",
+                    "director_panorama_update",
+                    "director_panorama_remove",
+                    "world_actor_update",
+                    "actor_lift_keyframe_upsert",
+                    "actor_lift_keyframe_remove",
+                    "director_travel_add",
+                    "director_travel_update",
+                    "director_travel_remove",
+                    "director_bone_keyframe_upsert",
+                    "director_bone_keyframe_remove",
+                    "director_bone_override",
+                    "director_bone_override_remove",
+                    "director_marker_add",
+                    "director_marker_update",
+                    "director_marker_remove",
+                    "director_sketch_add",
+                    "director_sketch_update",
+                    "director_sketch_remove"
                   ],
                   "type": "string"
+                },
+                "useAsLighting": {
+                  "description": "全景照明",
+                  "type": "boolean"
                 },
                 "variant": {
                   "maximum": 7,
@@ -1053,12 +1147,12 @@
             "type": "array"
           },
           "sceneId": {
-            "description": "要修改的场景 ID",
+            "description": "场景ID",
             "maxLength": 80,
             "type": "string"
           },
           "snapshotHash": {
-            "description": "previs_scene_read 聚焦读取返回的场景 snapshotHash；只代表该场景",
+            "description": "快照",
             "type": "string"
           }
         },

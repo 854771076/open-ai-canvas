@@ -371,6 +371,14 @@ export type PrevisEvaluatedPose = {
     locomotion: "still" | "walk" | "run";
 };
 
+/** 原生导演轨道可以提供同一套位移测量，避免重建一份旧变换关键帧。 */
+export type PrevisActorLocomotion = {
+    speed: number;
+    distance: number;
+    pathLift: number;
+    travel: ReturnType<typeof evaluatePrevisTravel>;
+};
+
 const tmpEuler = new Euler();
 function eulerToQuat(value: PrevisEuler, scale = 1): Quaternion {
     return new Quaternion().setFromEuler(tmpEuler.set(value[0] * scale, value[1] * scale, value[2] * scale));
@@ -382,16 +390,24 @@ function eulerToQuat(value: PrevisEuler, scale = 1): Quaternion {
  * 3. 动作片段（upper 只覆盖上半身，可叠在走路上）；4. 骨骼静态覆盖；5. 骨骼关键帧。
  * 截图、录制、第二屏与视口共用这一个函数，保证所见即所得。
  */
-export function evaluatePrevisActorPose(object: Pick<PrevisObject, "pose" | "keyframes" | "motions" | "boneOverrides" | "boneTracks"> & Partial<Pick<PrevisObject, "travels" | "transform">>, time: number): PrevisEvaluatedPose {
+export function evaluatePrevisActorPose(
+    object: Pick<PrevisObject, "pose" | "keyframes" | "motions" | "boneOverrides" | "boneTracks"> & Partial<Pick<PrevisObject, "travels" | "transform">>,
+    time: number,
+    movement?: PrevisActorLocomotion,
+): PrevisEvaluatedPose {
     const base = PREVIS_MANNEQUIN_POSES[object.pose || "stand"] ?? PREVIS_MANNEQUIN_POSES.stand;
     const current = new Map<PrevisMannequinBone, Quaternion>();
     for (const bone of PREVIS_MANNEQUIN_BONES) current.set(bone, base[bone] ? eulerToQuat(base[bone]!) : new Quaternion());
 
     // 位移段（飞行、御剑、悬浮、跳跃、闪现）：飞行类不迈步，走/跑/冲刺强制对应步态。
-    const travel = object.travels?.length ? evaluatePrevisTravel({ travels: object.travels, keyframes: object.keyframes || [], transform: object.transform ?? { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } }, time) : null;
-    const speed = previsHorizontalSpeed(object.keyframes || [], time);
+    const travel = movement
+        ? movement.travel
+        : object.travels?.length
+          ? evaluatePrevisTravel({ travels: object.travels, keyframes: object.keyframes || [], transform: object.transform ?? { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } }, time)
+          : null;
+    const speed = movement?.speed ?? previsHorizontalSpeed(object.keyframes || [], time);
     // 路径高度（关键帧 lift）：离地超过 0.2 米就不再迈步，改为悬空姿态。
-    const pathLift = interpolatePrevisKeyframeLift(object.keyframes || [], time);
+    const pathLift = movement?.pathLift ?? interpolatePrevisKeyframeLift(object.keyframes || [], time);
     const airborne = smoothstep(0.2, 0.6, pathLift);
     const moveWeight = previsTravelSuppressesGait(travel) ? 0 : smoothstep(0.08, 0.45, speed) * (1 - airborne);
     let locomotion: PrevisEvaluatedPose["locomotion"] = "still";
@@ -400,7 +416,7 @@ export function evaluatePrevisActorPose(object: Pick<PrevisObject, "pose" | "key
         locomotion = run > 0.5 ? "run" : "walk";
         // 步幅：走约 1.35m/周期，跑约 2.3m/周期。
         const stride = 1.35 + 0.95 * run;
-        const gait = previsGaitPose(previsTravelledDistance(object.keyframes, time) / stride, run);
+        const gait = previsGaitPose((movement?.distance ?? previsTravelledDistance(object.keyframes, time)) / stride, run);
         for (const bone of PREVIS_MANNEQUIN_BONES) {
             const target = gait[bone];
             if (target) current.get(bone)!.slerp(eulerToQuat(target), moveWeight);

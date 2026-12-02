@@ -701,7 +701,7 @@ func (r *dramaRun) plan() error {
 		if r.pendingShotDeletes[episode.ID] {
 			continue
 		}
-		if loadedStage == model.DramaEpisodeRender || (loadedStage == model.DramaEpisodeDone && !episode.FinalStale) {
+		if r.settings.AutomaticFinal && (loadedStage == model.DramaEpisodeRender || (loadedStage == model.DramaEpisodeDone && !episode.FinalStale)) {
 			if loadedStage == model.DramaEpisodeRender && r.settings.AutomaticFinal {
 				if err := r.enqueueProductionRender(episode); err != nil {
 					return err
@@ -1796,6 +1796,11 @@ func (r *dramaRun) submit(job *model.DramaJob) (*model.Task, bool, error) {
 		return r.submitCastExtract(job, reading)
 	case model.DramaJobSegmentVideo:
 		return r.submitSegmentVideo(job)
+	case model.DramaJobRender, model.DramaJobCompose:
+		if r.settings.AutomaticFinal {
+			return r.submitProductionRender(job)
+		}
+		return r.submitRender(job)
 	case model.DramaJobSegmentPrompt:
 		return r.submitSegmentPrompt(job, reading)
 	}

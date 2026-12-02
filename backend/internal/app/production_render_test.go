@@ -14,12 +14,32 @@ import (
 	"yingce/backend/internal/repository"
 )
 
+// 本站旧流程也会自动合成；隔离新合成器测试时，在段视频就绪后停止推进旧流程。
+func runProductionFixtureUntilRender(t *testing.T, svc *Service, projectID string) {
+	t.Helper()
+	for i := 0; i < 24; i++ {
+		episodes, err := svc.repo.DramaEpisodes(projectID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready := len(episodes) > 0
+		for _, episode := range episodes {
+			ready = ready && episode.Stage == model.DramaEpisodeRender
+		}
+		if ready {
+			return
+		}
+		runDramaTicks(t, svc, projectID, 1)
+	}
+	t.Fatal("夹具未能到达视频就绪、尚未合成的阶段")
+}
+
 func TestProductionRenderDeliversReadyEpisodeAndKeepsRevision(t *testing.T) {
 	requireFFmpegTools(t)
 	svc, fake := newDramaTestService(t)
 	svc.dataDir = t.TempDir()
 	projectID := createTestDrama(t, svc, DramaReviewAuto).Project.ID
-	runDramaTicks(t, svc, projectID, 24)
+	runProductionFixtureUntilRender(t, svc, projectID)
 	summary, err := svc.DramaSummary("usr-drama", projectID)
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +154,7 @@ func TestProductionRenderRejectsUnusableSegmentsAndDoesNotLoop(t *testing.T) {
 	svc, fake := newDramaTestService(t)
 	svc.dataDir = t.TempDir()
 	projectID := createTestDrama(t, svc, DramaReviewAuto).Project.ID
-	runDramaTicks(t, svc, projectID, 24)
+	runProductionFixtureUntilRender(t, svc, projectID)
 	summary, _ := svc.DramaSummary("usr-drama", projectID)
 	episode, err := svc.repo.DramaEpisode(projectID, summary.Episodes[0].ID)
 	if err != nil {
@@ -186,7 +206,7 @@ func TestProductionRenderUsesActualDurationForUntrimmedSegments(t *testing.T) {
 	svc, fake := newDramaTestService(t)
 	svc.dataDir = t.TempDir()
 	projectID := createTestDrama(t, svc, DramaReviewAuto).Project.ID
-	runDramaTicks(t, svc, projectID, 24)
+	runProductionFixtureUntilRender(t, svc, projectID)
 	summary, err := svc.DramaSummary("usr-drama", projectID)
 	if err != nil {
 		t.Fatal(err)

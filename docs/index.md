@@ -13,6 +13,8 @@
 
 ## 设计沉淀
 
+- [短剧自动化生产与外部 MCP 规格](design/drama-automation-mcp-spec.md)：有限生产授权、后台合成、外部 Agent 接入及后端托管 Skill。
+
 - [Agent 视频观察与图片读取回归规格](design/agent-video-observation-spec.md)：服务端带时间戳抽帧、局部精读、现有视觉链路复用、权限与预算、图片回归及真实视频验收（首期已实现，待真实画布与供应商验收）。
 - [画布与 Agent 共用业务工具规格](design/shared-canvas-agent-tools-spec.md)：一次注册投影画布入口与 Agent 合同，统一视频处理的准入、参数、审批、计费及重试（首批视频处理已本地实现，待真实验收）。
 
@@ -94,6 +96,7 @@ ADR-0001～0007 的站内手工剪辑方案已随产品减负退场，保留为�
 - [功能](content/docs/overview/features.mdx)
 - [本地开发](content/docs/backend/local-development.mdx)
 - [HTTP API 合同](content/docs/backend/http-api.mdx)
+- [短剧自动生产与外部 Agent 接入](content/docs/backend/production-automation.mdx)
 - [相对深度视频](content/docs/backend/video-depth.mdx)
 - [后端数据库](content/docs/backend/backend-database.mdx)
 - [代码地图](content/docs/backend/code-map.mdx)

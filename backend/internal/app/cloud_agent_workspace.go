@@ -91,7 +91,7 @@ func authorizeAgentWorkspaceSource(repo *repository.Repository, userID string, r
 	if req.CanvasID == "" {
 		return nil
 	}
-	_, err := repo.CanvasProjectMetadataForUser(userID, req.CanvasID)
+	_, err := cloudAgentCanvasMetadata(repo, userID, req.CanvasID)
 	return err
 }
 

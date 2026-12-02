@@ -79,7 +79,7 @@ func (s *Service) prepareCloudAgentVideoInspection(parent context.Context, userI
 	if remaining < 2 {
 		return nil, cloudAgentVideoError("video_frame_budget_exceeded", "视频观察至少需要2个可用图片名额；当前模型、历史图片或本轮观察预算不足，请缩小其他引用或在新一轮继续")
 	}
-	canvas, err := s.repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(s.repo, userID, canvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (s *Service) prepareCloudAgentVideoInspection(parent context.Context, userI
 		return nil, cloudAgentVideoError("video_resource_unavailable", "视频资源未就绪、不可访问或未保存到账号资源库")
 	}
 	sourceID := strings.TrimPrefix(stringValue(ref["storageKey"]), "resource:")
-	source, err := s.repo.ResourceForUser(userID, sourceID)
+	source, err := cloudAgentResource(s.repo, userID, sourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func (s *Service) prepareCloudAgentVideoInspection(parent context.Context, userI
 		}
 		cached = result.Cache
 	}
-	fresh, err := s.repo.ResourceForUser(userID, sourceID)
+	fresh, err := cloudAgentResource(s.repo, userID, sourceID)
 	if err != nil || fresh.Status != model.ResourceStatusReady || cloudAgentVideoVersion(fresh) != version {
 		return nil, cloudAgentVideoError("video_source_changed", "视频在观察期间已变化，请重新读取后再观察")
 	}
@@ -230,7 +230,7 @@ func (s *Service) cloudAgentValidateVideoFrames(userID string, req CloudAgentReq
 			if checked[key] {
 				continue
 			}
-			canvas, err := s.repo.CanvasProjectForUser(userID, req.CanvasID)
+			canvas, err := cloudAgentCanvas(s.repo, userID, req.CanvasID)
 			if err != nil {
 				return cloudAgentVideoError("video_resource_unavailable", "原视频画布已不可访问")
 			}
@@ -250,7 +250,7 @@ func (s *Service) cloudAgentValidateVideoFrames(userID string, req CloudAgentReq
 			if err != nil || stringValue(ref["storageKey"]) != "resource:"+receipt.SourceID {
 				return cloudAgentVideoError("video_source_changed", "原视频引用已变化，请重新观察")
 			}
-			source, err := s.repo.ResourceForUser(userID, receipt.SourceID)
+			source, err := cloudAgentResource(s.repo, userID, receipt.SourceID)
 			if err != nil || source.Status != model.ResourceStatusReady || cloudAgentVideoVersion(source) != receipt.Version {
 				return cloudAgentVideoError("video_source_changed", "原视频资源已变化，请重新观察")
 			}
@@ -316,7 +316,7 @@ func (s *Service) cloudAgentVideoFrames(ctx context.Context, userID string, sour
 		return cache, err
 	}
 	defer os.RemoveAll(tmp)
-	_, reader, err := s.OpenResource(userID, source.ID)
+	_, reader, err := s.OpenResource(source.UserID, source.ID)
 	if err != nil {
 		return cache, cloudAgentVideoError("video_resource_unavailable", "读取视频资源失败")
 	}

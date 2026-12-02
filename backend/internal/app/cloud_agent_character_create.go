@@ -150,7 +150,7 @@ func prepareCloudAgentCharacterCreate(repo *repository.Repository, userID, canva
 	if err != nil {
 		return nil, &cloudAgentArgumentError{err}
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +232,7 @@ func applyCloudAgentCharacterCreate(repo *repository.Repository, userID, canvasI
 	if err != nil {
 		return nil, err
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return nil, err
 	}

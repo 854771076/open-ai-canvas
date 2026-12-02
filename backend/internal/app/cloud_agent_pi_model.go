@@ -214,6 +214,12 @@ func (s *Service) runCloudAgentModelStep(ctx context.Context, userID, runID stri
 		if err := s.RequireSkillAccess(userID); err != nil {
 			return nil, false, err
 		}
+		// 即使本步只是压缩或未请求画布上下文，离队后也不能继续调度收费步骤。
+		if state.Request.TeamCanvas {
+			if _, err := cloudAgentCanvasMetadata(s.repo, userID, state.Request.CanvasID); err != nil {
+				return nil, false, err
+			}
+		}
 		if cloudAgentRunTerminal(run.Status) {
 			return nil, false, fmt.Errorf("run already terminated")
 		}
@@ -564,14 +570,14 @@ func (s *Service) refreshCloudAgentPiCanvasCatalog(userID string, canonical *can
 		return nil
 	}
 	canvasID := state.Request.CanvasID
-	metadata, err := s.repo.CanvasProjectMetadataForUser(userID, canvasID)
+	metadata, err := cloudAgentCanvasMetadata(s.repo, userID, canvasID)
 	if err != nil {
 		return err
 	}
 	cached := cloudAgentContextSourceContent(state.Canonical.Messages, "canvas_catalog")
 	content := cached
 	if metadata.Revision != state.CatalogRevision || cached == "" {
-		live, err := s.repo.CanvasProjectForUser(userID, canvasID)
+		live, err := cloudAgentCanvas(s.repo, userID, canvasID)
 		if err != nil {
 			return err
 		}

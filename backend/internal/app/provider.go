@@ -138,6 +138,15 @@ type imageResponse struct {
 }
 
 func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string, taskProjectID string, taskType string, fallbackPrompt string, rawInput string) (map[string]interface{}, error) {
+	task, _ := ctx.Value(mediaExecutionTaskKey{}).(model.Task)
+	contentOwner := userID
+	if task.UserID != "" {
+		var err error
+		contentOwner, err = taskContentOwner(&task)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var input canvasGenerationInput
 	if err := json.Unmarshal([]byte(rawInput), &input); err != nil {
 		return nil, fmt.Errorf("任务输入解析失败：%w", err)
@@ -170,7 +179,6 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 		return nil, err
 	}
 	input.Prompt = resolved
-	task, _ := ctx.Value(mediaExecutionTaskKey{}).(model.Task)
 	config, err := s.resolveProviderConfig(input.Config, &task)
 	if err != nil {
 		return nil, err
@@ -194,10 +202,14 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 		input.StreamText = requestedStream && supportsStream
 	}
 	if input.Mode == "text" && strings.HasPrefix(taskType, "canvas_text") && input.StreamText {
-		textPublisher = newTaskTextStreamPublisher(s, userID, taskExecutionID(ctx))
+		streamOwner := userID
+		if task.UserID != "" {
+			streamOwner = task.UserID
+		}
+		textPublisher = newTaskTextStreamPublisher(s, streamOwner, taskExecutionID(ctx))
 		if input.AgentRequests != nil {
-			textPublisher = newCloudAgentStreamPublisher(s, userID, taskExecutionID(ctx), "assistant_delta")
-			reasoningPublisher := newCloudAgentStreamPublisher(s, userID, taskExecutionID(ctx), "reasoning_delta")
+			textPublisher = newCloudAgentStreamPublisher(s, streamOwner, taskExecutionID(ctx), "assistant_delta")
+			reasoningPublisher := newCloudAgentStreamPublisher(s, streamOwner, taskExecutionID(ctx), "reasoning_delta")
 			input.OnReasoningDelta = reasoningPublisher.Publish
 			defer reasoningPublisher.Close()
 		}
@@ -216,14 +228,14 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 		}
 		// 工作流参数由工作流字段定义校验，普通模型能力配置不能覆盖它们。
 		if resumedProviderRequestID(ctx) == "" {
-			if err := s.hydrateGenerationMedia(userID, &input, providerMediaHydrationPolicy{}); err != nil {
+			if err := s.hydrateGenerationMedia(contentOwner, &input, providerMediaHydrationPolicy{}, userID); err != nil {
 				return nil, err
 			}
 		}
 		return s.runWorkflowProviderTask(ctx, input)
 	}
 	if input.Mode == "image" && input.Metadata != nil {
-		if err := s.applyGenerationStyleProfile(userID, taskProjectID, &input); err != nil {
+		if err := s.applyGenerationStyleProfile(contentOwner, taskProjectID, &input); err != nil {
 			return nil, err
 		}
 	}
@@ -258,7 +270,7 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 			return nil, err
 		}
 	}
-	if err := s.validateArkPortraitReferences(userID, &input); err != nil {
+	if err := s.validateArkPortraitReferences(contentOwner, &input); err != nil {
 		return nil, err
 	}
 	if resumedProviderRequestID(ctx) == "" {
@@ -266,10 +278,10 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 			return nil, err
 		}
 		mediaPolicy := providerMediaHydrationPolicyFor(ctx, input)
-		if err := s.hydrateGenerationMedia(userID, &input, mediaPolicy); err != nil {
+		if err := s.hydrateGenerationMedia(contentOwner, &input, mediaPolicy, userID); err != nil {
 			return nil, err
 		}
-		if err := s.prepareArkPrivateAssetReferences(ctx, userID, &input); err != nil {
+		if err := s.prepareArkPrivateAssetReferences(ctx, contentOwner, &input); err != nil {
 			return nil, err
 		}
 	}

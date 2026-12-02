@@ -71,7 +71,22 @@ func (s *Service) settleReviewedAudio(actor *model.User, order *model.BillingOrd
 	if err != nil {
 		return err
 	}
-	if task.BillingOrderID != order.ID || order.UserID == "" || task.UserID != order.UserID || order.TeamID != "" || order.MembershipID != "" || order.BillingAccountID != model.PersonalCreditAccountID(task.UserID) {
+	matched := order.TeamID == "" && order.MembershipID == "" && task.UserID == order.UserID && order.BillingAccountID == model.PersonalCreditAccountID(task.UserID)
+	var workspace *teamTaskContext
+	if strings.TrimSpace(task.InputJSON) != "" {
+		var contextErr error
+		workspace, contextErr = decodeTeamTaskContext(task)
+		if contextErr != nil {
+			return audioReviewError("audio_order_mismatch", "音频任务的团队归属无效")
+		}
+	}
+	if workspace != nil {
+		// 人工核费按创建时固定的成员账户结算；离队不能把历史费用转给个人或新成员。
+		matched = workspace.BillingSource == teamBillingSource && order.UserID == workspace.ActorID && order.TeamID == workspace.TeamID && order.MembershipID == workspace.MembershipID && order.BillingAccountID == model.TeamMemberCreditAccountID(workspace.MembershipID)
+	} else if teamID, team := model.TeamIDFromContentKey(task.UserID); team {
+		matched = order.TeamID == teamID && order.MembershipID != "" && order.BillingAccountID == model.TeamMemberCreditAccountID(order.MembershipID)
+	}
+	if task.BillingOrderID != order.ID || order.TaskID != task.ID || order.UserID == "" || !matched {
 		return audioReviewError("audio_order_mismatch", "音频任务与原订单或付款账户不匹配")
 	}
 	if task.Status != model.TaskStatusSucceeded || capabilityFromTaskType(task.Type) != "audio" {
@@ -197,11 +212,15 @@ func measureAudioReader(body io.Reader, size int64) (int64, error) {
 }
 
 func (s *Service) measuredAudioOutput(task model.Task) (*model.Resource, int64, error) {
+	owner, err := taskContentOwner(&task)
+	if err != nil {
+		return nil, 0, err
+	}
 	id := audioOutputResourceID(task.ResultJSON)
 	if id == "" {
 		return nil, 0, audioReviewError("audio_duration_unverified", "音频结果缺少已保存的资源")
 	}
-	res, err := s.repo.ResourceForUser(task.UserID, id)
+	res, err := s.repo.ResourceForUser(owner, id)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -239,7 +258,7 @@ func (s *Service) measuredAudioOutput(task model.Task) (*model.Resource, int64, 
 	if strings.Trim(res.ETag, "\"") == "" || strings.HasPrefix(res.ETag, "W/") {
 		return nil, 0, audioReviewError("audio_duration_unverified", "原音频对象缺少可核对的版本")
 	}
-	stream, err := s.openResourceRange(task.UserID, res, "")
+	stream, err := s.openResourceRange(owner, res, "")
 	if err != nil {
 		return nil, 0, WrapAppError(503, "暂时无法读取原音频对象，请确认存储可用后重试", err)
 	}

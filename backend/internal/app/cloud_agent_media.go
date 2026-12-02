@@ -124,7 +124,7 @@ func (s *Service) cloudAgentModelIntent(userID, canvasID, arguments string) (*Mo
 	if !cloudAgentGenerationModeSupported(a.Mode) || len(a.ReferenceNodeIDs) > 16 {
 		return nil, BadAuthRequest("请指定支持的生成模式，参考节点最多16个")
 	}
-	canvas, err := s.repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(s.repo, userID, canvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -417,7 +417,7 @@ func cloudAgentReference(repo *repository.Repository, userID string, node map[st
 	if !strings.HasPrefix(key, "resource:") {
 		return nil, "", BadAuthRequest("参考资产尚未保存到账号资源库，请先上传；不能用外部地址代替")
 	}
-	resource, err := repo.ResourceForUser(userID, strings.TrimPrefix(key, "resource:"))
+	resource, err := cloudAgentResource(repo, userID, strings.TrimPrefix(key, "resource:"))
 	if err != nil {
 		return nil, "", BadAuthRequest("参考资产不存在或不属于当前用户")
 	}
@@ -511,7 +511,7 @@ func cloudAgentWrapMediaAdmissionError(err error) error {
 }
 
 func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID string, args *cloudAgentMediaArgs, transient ...map[string]cloudAgentTransientReference) (*model.CanvasProject, map[string]any, map[string]any, error) {
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -854,7 +854,7 @@ func (s *Service) fillCloudAgentMediaSnapshotHash(userID, canvasID string, a *cl
 	if a == nil || strings.TrimSpace(a.SnapshotHash) != "" {
 		return nil
 	}
-	canvas, err := s.repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(s.repo, userID, canvasID)
 	if err != nil {
 		return err
 	}
@@ -1063,7 +1063,15 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 	for id, ref := range state.TransientReferences {
 		transientSnapshot[id] = ref
 	}
-	return CreateTaskRequest{ProjectID: state.Request.CanvasID, Type: "canvas_" + a.Mode, Operation: operation, Prompt: a.Prompt, LogicalModelID: a.LogicalModelID, Model: a.ChannelModelKey, Input: input}, &cloudAgentMediaPlan{Args: a, CallID: call.ID, TransientReferences: transientSnapshot, Prepared: a.Prepared}, nil
+	request := CreateTaskRequest{ProjectID: state.Request.CanvasID, Type: "canvas_" + a.Mode, Operation: operation, Prompt: a.Prompt, LogicalModelID: a.LogicalModelID, Model: a.ChannelModelKey, Input: input}
+	if teamID, team := model.TeamIDFromContentKey(canvas.UserID); team {
+		// 审批前的无扣费准入也必须按团队内容和付款身份核验，不能等正式提交时才切换。
+		request.workspace, err = s.teamTaskContext(run.UserID, teamID)
+		if err != nil {
+			return CreateTaskRequest{}, nil, err
+		}
+	}
+	return request, &cloudAgentMediaPlan{Args: a, CallID: call.ID, TransientReferences: transientSnapshot, Prepared: a.Prepared}, nil
 }
 
 // applyCloudAgentResolvedMediaDefaults makes the result of the dry admission
@@ -1173,7 +1181,7 @@ func saveCloudAgentDocument(repo *repository.Repository, project *model.CanvasPr
 	if err != nil {
 		return err
 	}
-	latest, err := repo.CanvasProjectForUser(project.UserID, project.ID)
+	latest, err := cloudAgentCanvas(repo, project.UserID, project.ID)
 	if err != nil {
 		return err
 	}
@@ -1372,15 +1380,22 @@ type cloudAgentMediaWritebackError struct {
 func (e *cloudAgentMediaWritebackError) Unwrap() error { return e.error }
 
 func completeCloudAgentMediaNode(repo *repository.Repository, userID, canvasID, targetNodeID string, task *model.Task, policy RuntimePolicySetting) (string, error) {
+	contentOwner, err := taskContentOwner(task)
+	if err != nil {
+		return "", err
+	}
 	if validateCloudAgentID(targetNodeID, "生成节点ID", 80) != nil {
 		return "", &cloudAgentMediaWritebackError{error: creationConflict("任务缺少有效的目标节点记录，未回写画布"), reason: "target_node_unknown"}
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return "", &cloudAgentMediaWritebackError{error: creationConflict("目标画布不存在或已不可访问，未回写任务状态"), reason: "canvas_unavailable"}
 		}
 		return "", err
+	}
+	if canvas.UserID != contentOwner {
+		return "", creationConflict("任务产物与目标画布的内容归属不一致")
 	}
 	doc, err := creationDocument(canvas.PayloadJSON)
 	if err != nil {
@@ -1400,7 +1415,7 @@ func completeCloudAgentMediaNode(repo *repository.Repository, userID, canvasID, 
 		meta["errorDetails"] = cloudAgentSafeMediaTaskError(task)
 		if task.Status == model.TaskStatusSucceeded {
 			id, _ := taskOutputResource(task.ResultJSON, task.Type)
-			resource, e := repo.ResourceForUser(userID, id)
+			resource, e := repo.ResourceForUser(contentOwner, id)
 			if e != nil || resource.Status != "ready" || !strings.HasPrefix(resource.MimeType, stringValue(node["type"])+"/") {
 				meta["status"] = "error"
 				meta["errorDetails"] = "生成结果没有可用的账号资源，未写入媒体地址"
@@ -1413,7 +1428,7 @@ func completeCloudAgentMediaNode(repo *repository.Repository, userID, canvasID, 
 			// 完成交易已登记的首个产物，与 Agent 回写的首个资源共用身份。
 			assetID := generationMediaAssetID(task.ID, 0)
 			delete(meta, "assetId")
-			if _, err := repo.AssetForUser(userID, assetID); err == nil {
+			if _, err := repo.AssetForUser(contentOwner, assetID); err == nil {
 				meta["assetId"] = assetID
 			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return "", err

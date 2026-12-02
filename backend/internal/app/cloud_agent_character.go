@@ -216,7 +216,7 @@ func (character *cloudAgentCharacter) prompt() string {
 
 func cloudAgentCharacterImageReference(repo *repository.Repository, userID, nodeID string, character *cloudAgentCharacter) (map[string]any, error) {
 	if outfitResourceID, _ := character.selectedOutfit(); outfitResourceID != "" {
-		if resource, err := repo.ResourceForUser(userID, outfitResourceID); err == nil && resource.Status == model.ResourceStatusReady && strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") {
+		if resource, err := cloudAgentResource(repo, userID, outfitResourceID); err == nil && resource.Status == model.ResourceStatusReady && strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") {
 			return map[string]any{
 				"id": nodeID, "name": character.Name, "storageKey": "resource:" + resource.ID,
 				"canvasReferenceKind": "character",
@@ -230,7 +230,7 @@ func cloudAgentCharacterImageReference(repo *repository.Repository, userID, node
 			if representation.Role != role || !strings.HasPrefix(representation.MediaType, "image") || representation.ResourceID == "" {
 				continue
 			}
-			resource, err := repo.ResourceForUser(userID, representation.ResourceID)
+			resource, err := cloudAgentResource(repo, userID, representation.ResourceID)
 			if err != nil || resource.Status != model.ResourceStatusReady || !strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") {
 				return nil, BadAuthRequest("角色卡三视图资源不存在、未就绪或不可访问")
 			}

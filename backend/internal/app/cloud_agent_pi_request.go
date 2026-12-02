@@ -127,7 +127,7 @@ func (s *Service) buildFeaturesConfig(state *cloudAgentRuntime) map[string]any {
 func (s *Service) buildPermissionsConfig(userID string, req CloudAgentRequest) map[string]any {
 	allowed := false
 	if req.CanvasID != "" && len(req.ContextScope) > 0 {
-		_, err := s.repo.CanvasProjectForUser(userID, req.CanvasID)
+		_, err := cloudAgentCanvas(s.repo, userID, req.CanvasID)
 		allowed = err == nil
 	}
 	writable := allowed && req.PermissionMode != "read_only"

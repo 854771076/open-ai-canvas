@@ -15,11 +15,15 @@ import (
 
 // A deleted canvas/project must not be resurrected by an old download worker.
 func (s *Service) mediaTaskProject(task *model.Task) (string, error) {
+	owner, err := taskContentOwner(task)
+	if err != nil {
+		return "", err
+	}
 	id := task.ProjectID
 	if id == "" {
 		return "", nil
 	}
-	canvas, err := s.repo.CanvasProjectForUser(task.UserID, id)
+	canvas, err := s.repo.CanvasProjectForUser(owner, id)
 	if err == nil {
 		id = canvas.ProjectID
 		if id == "" {
@@ -28,10 +32,10 @@ func (s *Service) mediaTaskProject(task *model.Task) (string, error) {
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", err
 	}
-	project, err := s.repo.ProjectForUser(task.UserID, id)
+	project, err := s.repo.ProjectForUser(owner, id)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// 电商任务的 projectId 是电商项目 ID：作品只进素材库，不挂业务项目素材库。
-		if _, ecommerceErr := s.repo.EcommerceProject(task.UserID, id); ecommerceErr == nil {
+		if _, ecommerceErr := s.repo.EcommerceProject(owner, id); ecommerceErr == nil {
 			return "", nil
 		} else if !errors.Is(ecommerceErr, gorm.ErrRecordNotFound) {
 			return "", ecommerceErr
@@ -86,6 +90,10 @@ func generationMediaAssetTitle(task model.Task, kind string, index, count int) s
 // Uses the same effect key and ID as browser materialization, so reconnecting
 // the canvas cannot create a second asset for a server-delivered output.
 func (s *Service) registerRecoveredMediaAssets(task model.Task) error {
+	owner, err := taskContentOwner(&task)
+	if err != nil {
+		return err
+	}
 	projectID, err := s.mediaTaskProject(&task)
 	if err != nil {
 		return err
@@ -113,7 +121,7 @@ func (s *Service) registerRecoveredMediaAssets(task model.Task) error {
 		if registered {
 			continue
 		}
-		resource, err := s.repo.ResourceForUser(task.UserID, item.ResourceID)
+		resource, err := s.repo.ResourceForUser(owner, item.ResourceID)
 		if err != nil {
 			return err
 		}
@@ -123,7 +131,7 @@ func (s *Service) registerRecoveredMediaAssets(task model.Task) error {
 		effectKey := fmt.Sprintf("materialize:%s:%d", task.ID, index)
 		assetID := generationMediaAssetID(task.ID, index)
 		// Preserve existing user edits on replay; the deterministic key is unique.
-		if _, err := s.repo.AssetForUser(task.UserID, assetID); err == nil {
+		if _, err := s.repo.AssetForUser(owner, assetID); err == nil {
 			continue
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
@@ -145,14 +153,14 @@ func (s *Service) registerRecoveredMediaAssets(task model.Task) error {
 		if err != nil {
 			return err
 		}
-		usage, err := s.repo.UserStorageUsage(task.UserID)
+		usage, err := s.repo.UserStorageUsage(owner)
 		if err != nil {
 			return err
 		}
 		if err := validateStructuredStorageQuotaWithPolicy(usage, "asset", true, int64(len(payload)), policy.Resource); err != nil {
 			return err
 		}
-		asset := &model.Asset{ID: assetID, UserID: task.UserID, Kind: checkpoint.Mode, Category: model.AssetCategoryMaterial, Status: model.AssetVersionStatusConfirmed, Title: title, PayloadJSON: string(payload), CreatedAt: now, UpdatedAt: now}
+		asset := &model.Asset{ID: assetID, UserID: owner, Kind: checkpoint.Mode, Category: model.AssetCategoryMaterial, Status: model.AssetVersionStatusConfirmed, Title: title, PayloadJSON: string(payload), CreatedAt: now, UpdatedAt: now}
 		if err := s.repo.UpsertAsset(asset); err != nil {
 			return err
 		}

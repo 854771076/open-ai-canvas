@@ -1,5 +1,6 @@
 import { hasSkillLibraryAccess, useSkillLibraryAccess } from "@/lib/skill-access";
 import { createClientUUID } from "@/lib/client-id";
+import { workspaceTeamId } from "@/lib/workspace-routes";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
 import { App, Button } from "antd";
 import { createPortal } from "react-dom";
@@ -2865,6 +2866,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                 </button>
                             </>
                         )}
+                        {workspaceTeamId ? <p className="m-0 shrink-0 px-4 py-2 text-xs text-muted-foreground">个人对话 · 使用本人团队额度 · 画布修改团队可见</p> : null}
                         <AnimatePresence mode="wait" initial={false}>
                             {view === "settings" ? (
                                 <motion.div key="settings" className="flex min-h-0 flex-1" initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 18 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>

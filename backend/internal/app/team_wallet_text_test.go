@@ -85,7 +85,7 @@ func TestTeamWorkspaceTaskQuoteExecutionAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cap := quote.(map[string]int64)["maxChargeMicrocredits"]
+	cap := quote.(map[string]any)["maxChargeMicrocredits"].(int64)
 	if cap != 50 {
 		t.Fatalf("actor price = %d", cap)
 	}

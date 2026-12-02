@@ -608,9 +608,33 @@ paths:
     parameters: [{ $ref: '#/components/parameters/TeamID' }]
     post:
       tags: [teams, tasks]
-      summary: 使用创建任务的参数估算系统文本模型的积分上限，不创建任务或冻结积分
+      summary: 估算团队系统模型生成费用并返回计费来源，不创建任务或冻结积分
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateTaskRequest' } } } }
-      responses: { '200': { description: 'data.maxChargeMicrocredits 为按成员模型权限计算的微积分上限' } }
+      responses: { '200': { description: '系统文本、图片、视频、音频报价；data.billingSource 为 team，maxChargeMicrocredits 为本人团队额度扣费上限。' } }
+  /teams/{teamId}/workspace/tasks/{id}/retry:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员重试团队任务，保留原付款身份且不超过原确认上限
+      responses: { '200': { description: 重新排队的任务 }, '403': { description: 非原发起人或成员资格已失效 }, '409': { description: 当前报价超过原确认上限，需要重新报价生成 } }
+  /teams/{teamId}/workspace/tasks/{id}/cancel:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员取消尚未提交上游的团队任务
+      responses: { '200': { description: 已取消的任务 }, '403': { description: 非原发起人或成员资格已失效 } }
+  /teams/{teamId}/workspace/tasks/{id}/recover-media:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员恢复团队媒体保存，沿用原订单且不重新生成
+      responses: { '200': { description: 重新排队保存的任务 }, '403': { description: 非原发起人或成员资格已失效 } }
+  /teams/{teamId}/workspace/tasks/{id}/query-provider:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员查询失败团队视频的上游状态并恢复产物
+      responses: { '200': { description: 上游状态和恢复结果 }, '403': { description: 非原发起人或成员资格已失效 } }
   /teams/{teamId}/wallet/ledger:
     parameters: [{ $ref: '#/components/parameters/TeamID' }]
     get: { tags: [teams], summary: 分页查询团队明细，普通成员仅见本人团队账, responses: { '200': { description: entries、total、page、limit } } }
@@ -7016,7 +7040,7 @@ components:
       required: [type]
       properties:
         idempotencyKey: { type: string, description: 团队提交必须提供的单次操作标识 }
-        maxChargeMicrocredits: { type: integer, format: int64, minimum: 0, description: 团队提交时确认的报价上限 }
+        maxChargeMicrocredits: { type: integer, format: int64, minimum: 0, description: 必须确认的团队额度报价上限 }
         projectId: { type: string }
         type: { type: string }
         operation: { type: string }

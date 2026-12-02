@@ -397,7 +397,7 @@ func prepareCloudAgentArrangeNodes(repo *repository.Repository, userID, canvasID
 	if args.Gap < 0 || args.Gap > cloudAgentArrangeMaxGap {
 		return nil, cloudAgentFieldError("gap", "invalid_value", fmt.Sprintf("组间距必须在 0 到 %d 之间", cloudAgentArrangeMaxGap))
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return nil, err
 	}

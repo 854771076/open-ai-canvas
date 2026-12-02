@@ -166,7 +166,7 @@ func (s *Service) prepareCloudAgentImageInspection(userID, canvasID string, stat
 	if state.cloudAgentImageInspectionCalls()+len(nodeIDs) > cloudAgentMaxImageInspectionCallsPerRun {
 		return nil, errCloudAgentImageInspectionBudget
 	}
-	canvas, err := s.repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(s.repo, userID, canvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -354,7 +354,7 @@ func (s *Service) cloudAgentImageReferences(userID string, req CloudAgentRequest
 				return nil, BadAuthRequest("看图记录不是账号资源引用，请重新发起本轮对话")
 			}
 			if !seen[key] {
-				resource, readErr := s.repo.ResourceForUser(userID, strings.TrimPrefix(key, "resource:"))
+				resource, readErr := cloudAgentResource(s.repo, userID, strings.TrimPrefix(key, "resource:"))
 				if readErr != nil || resource.Status != "ready" || !strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") {
 					return nil, BadAuthRequest("看图资源不可用、尚未就绪或不属于当前用户")
 				}

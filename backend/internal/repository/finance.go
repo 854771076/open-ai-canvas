@@ -180,7 +180,13 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 	var task model.Task
 	taskID := prepared.ID
 	err := r.db.Transaction(func(tx *gorm.DB) error {
-		// 与自动退款保持任务先于账户的锁顺序；重试资格也必须在预扣前确认。
+		// 团队先锁空间，再锁任务和订单，和结算、成员退出保持一致，避免逆序死锁。
+		if teamID, team := model.TeamIDFromContentKey(prepared.UserID); team {
+			if _, err := New(tx).LockTeam(teamID); err != nil {
+				return err
+			}
+		}
+		// 重试资格必须在预扣前确认，任务锁始终先于订单和付款账户。
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&task, "id = ? AND user_id = ?", taskID, userID).Error; err != nil {
 			return err
 		}
@@ -189,8 +195,12 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 		}
 		if task.BillingOrderID != "" {
 			var previous model.BillingOrder
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&previous, "id = ? AND user_id = ? AND task_id = ?", task.BillingOrderID, userID, task.ID).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&previous, "id = ? AND task_id = ?", task.BillingOrderID, task.ID).Error; err != nil {
 				return err
+			}
+			// 团队任务归内容空间，订单归真实付款成员；不能用内容键过滤掉原订单。
+			if previous.UserID != task.UserID && (previous.TeamID == "" || task.UserID != model.TeamContentKey(previous.TeamID) || previous.BillingAccountID != model.TeamMemberCreditAccountID(previous.MembershipID)) {
+				return ErrTeamWalletForbidden
 			}
 			switch previous.Status {
 			case model.BillingStatusSettled, model.BillingStatusRefunded:

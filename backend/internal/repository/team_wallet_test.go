@@ -271,3 +271,168 @@ func TestTeamWalletLateSettlementReturnsUnusedHoldToPool(t *testing.T) {
 	requireTeamBalance(t, repo, model.TeamPoolCreditAccountID("team"), 950, 0)
 	requireTeamBalance(t, repo, model.PersonalCreditAccountID("member"), 500, 0)
 }
+
+func TestTeamWalletMediaAndAgentBilling(t *testing.T) {
+	for _, tc := range []struct {
+		capability, mode, scene string
+		actual                  int64
+	}{
+		{"image", "fixed_request", "canvas_image", 200},
+		{"image", "token", "canvas_image", 50},
+		{"image", "image_usage", "canvas_image", 50},
+		{"video", "fixed_request", "canvas_video", 200},
+		{"video", "per_second", "canvas_video", 200},
+		{"video", "token", "canvas_video", 50},
+		{"audio", "fixed_request", "canvas_audio", 200},
+		{"audio", "per_second", "canvas_audio", 50},
+		{"text", "token", "cloud_agent", 50},
+		{"text", "token", "cloud_agent_step", 50},
+		{"text", "token", "cloud_agent_context_compaction", 50},
+	} {
+		t.Run(tc.capability+"/"+tc.mode+"/"+tc.scene, func(t *testing.T) {
+			repo, db := newTeamWalletTestRepo(t)
+			seed := seedTeamBillingOrder(t, repo, 200)
+			if err := repo.RefundBillingOrder(seed.ID, "释放测试预留"); err != nil {
+				t.Fatal(err)
+			}
+			order := *seed
+			order.ID, order.IdempotencyKey = "expanded", "expanded"
+			order.Capability, order.BillingMode, order.Scene = tc.capability, tc.mode, tc.scene
+			order.UnitPriceMicrocredits, order.Quantity = 50, 4
+			if tc.mode == "image_usage" {
+				order.ImageMaxOutputImages = 4
+				order.ImagePricing = &model.ImagePricing{OutputTiers: []model.ImagePriceTier{{MaxPixels: 1_000_000, UnitPriceMicrocredits: 50}}}
+			}
+			if err := repo.ReserveBillingOrder(&order); err != nil {
+				t.Fatal(err)
+			}
+			requireTeamBalance(t, repo, order.BillingAccountID, 600, 200)
+			if tc.capability == "audio" && tc.mode == "per_second" {
+				if err := repo.SettleBillingOrderWithAudioDuration(order.ID, "provider", 5000); !errors.Is(err, ErrBillingChargeLimit) {
+					t.Fatalf("audio exceeded original allowance: %v", err)
+				}
+				requireTeamBalance(t, repo, order.BillingAccountID, 600, 200)
+			}
+			if tc.mode == "token" {
+				if err := db.Create(&model.ApiCallLog{ID: "expanded-usage", BillingOrderID: order.ID, Status: model.ApiCallStatusSucceeded, UsageAvailable: true, OutputTokens: 50}).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.mode == "image_usage" {
+				if err := repo.RecordImageBillingUsage(order.ID, &model.ImageBillingUsage{Source: "provider", Outputs: []model.ImageOutputUsage{{Width: 512, Height: 512}}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var err error
+			if tc.capability == "audio" && tc.mode == "per_second" {
+				err = repo.SettleBillingOrderWithAudioDuration(order.ID, "provider", 1000)
+			} else {
+				err = repo.SettleBillingOrder(order.ID, "provider")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireTeamBalance(t, repo, order.BillingAccountID, 800-tc.actual, 0)
+			requireTeamBalance(t, repo, model.PersonalCreditAccountID("member"), 500, 0)
+			settled, err := repo.BillingOrder(order.ID)
+			if err != nil || settled.UserID != "member" || settled.TeamID != "team" || settled.MembershipID != "member-1" || settled.ActualAmountMicrocredits != tc.actual {
+				t.Fatalf("order=%+v err=%v", settled, err)
+			}
+			var entries []model.CreditLedgerEntry
+			if err := db.Where("billing_order_id = ?", order.ID).Find(&entries).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range entries {
+				if entry.UserID != "member" || entry.AccountID != order.BillingAccountID || entry.TeamID != "team" || entry.MembershipID != "member-1" {
+					t.Fatalf("lost ledger identity: %+v", entry)
+				}
+			}
+			order.ID, order.IdempotencyKey = "refund-expanded", "refund-expanded"
+			if err := repo.ReserveBillingOrder(&order); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.RefundBillingOrder(order.ID, "上游失败"); err != nil {
+				t.Fatal(err)
+			}
+			requireTeamBalance(t, repo, order.BillingAccountID, 800-tc.actual, 0)
+		})
+	}
+}
+
+func TestTeamWalletMediaInsufficientNeverFallsBackToPersonal(t *testing.T) {
+	for _, capability := range []string{"image", "video", "audio", "text"} {
+		t.Run(capability, func(t *testing.T) {
+			repo, _ := newTeamWalletTestRepo(t)
+			order := &model.BillingOrder{ID: "insufficient", UserID: "member", TeamID: "team", MembershipID: "member-1", BillingAccountID: model.TeamMemberCreditAccountID("member-1"), Capability: capability, Scene: "cloud_agent_step", BillingMode: "fixed_request", AmountMicrocredits: 100, ChargeLimitSet: true, ChargeLimitMicrocredits: 100}
+			if err := repo.ReserveBillingOrder(order); !errors.Is(err, ErrInsufficientCredits) {
+				t.Fatalf("reserve: %v", err)
+			}
+			requireTeamBalance(t, repo, model.PersonalCreditAccountID("member"), 500, 0)
+			requireTeamBalance(t, repo, order.BillingAccountID, 0, 0)
+			order.BillingAccountID = model.PersonalCreditAccountID("member")
+			if err := repo.ReserveBillingOrder(order); !errors.Is(err, ErrTeamWalletForbidden) {
+				t.Fatalf("forged personal account: %v", err)
+			}
+		})
+	}
+}
+
+func TestTeamWalletReviewedAudioPreservesMemberPayerAndContentOwner(t *testing.T) {
+	for _, contentOwner := range []string{"member", "t:team"} {
+		t.Run(contentOwner, func(t *testing.T) {
+			repo, db := newTeamWalletTestRepo(t)
+			if err := db.AutoMigrate(&model.Resource{}, &model.AdminAuditEvent{}); err != nil {
+				t.Fatal(err)
+			}
+			seed := seedTeamBillingOrder(t, repo, 200)
+			if err := repo.RefundBillingOrder(seed.ID, "释放测试预留"); err != nil {
+				t.Fatal(err)
+			}
+			order := *seed
+			order.ID, order.IdempotencyKey, order.TaskID = "review", "review", "audio-task"
+			order.Capability, order.Scene, order.BillingMode = "audio", "canvas_audio", "per_second"
+			order.UnitPriceMicrocredits = 50
+			if err := repo.ReserveBillingOrder(&order); err != nil {
+				t.Fatal(err)
+			}
+			task := model.Task{ID: order.TaskID, UserID: contentOwner, BillingOrderID: order.ID, Type: "audio", Status: model.TaskStatusSucceeded}
+			resource := model.Resource{ID: "audio-resource", UserID: contentOwner, Kind: "audio", Status: model.ResourceStatusReady}
+			if err := db.Create(&task).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Create(&resource).Error; err != nil {
+				t.Fatal(err)
+			}
+			saved, err := repo.BillingOrder(order.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			forged := *saved
+			forged.MembershipID = "owner-member"
+			if err := repo.SettleReviewedAudio(&forged, &task, &resource, 1000, &model.AdminAuditEvent{ID: "forged"}, "伪造额度"); !errors.Is(err, ErrBillingStateConflict) {
+				t.Fatalf("changed payer: %v", err)
+			}
+			if err := repo.SettleReviewedAudio(saved, &task, &resource, 1000, &model.AdminAuditEvent{ID: "review-audit", ActorUserID: "owner"}, "实测核验"); err != nil {
+				t.Fatal(err)
+			}
+			requireTeamBalance(t, repo, saved.BillingAccountID, 750, 0)
+			requireTeamBalance(t, repo, model.PersonalCreditAccountID("member"), 500, 0)
+		})
+	}
+}
+
+func TestTeamWalletBillingMissingOriginalAccountDoesNotUsePersonal(t *testing.T) {
+	repo, db := newTeamWalletTestRepo(t)
+	order := seedTeamBillingOrder(t, repo, 200)
+	if err := db.Delete(&model.CreditAccount{}, "id = ?", order.BillingAccountID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RefundBillingOrder(order.ID, "原额度丢失"); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("missing original account: %v", err)
+	}
+	requireTeamBalance(t, repo, model.PersonalCreditAccountID("member"), 500, 0)
+	current, err := repo.BillingOrder(order.ID)
+	if err != nil || current.Status != model.BillingStatusReserved {
+		t.Fatalf("failed refund changed order: %+v, %v", current, err)
+	}
+}

@@ -11,6 +11,7 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"yingce/backend/internal/imagebilling"
 	"yingce/backend/internal/model"
 )
 
@@ -273,6 +274,10 @@ func (r *Repository) reclaimTeamMemberAvailable(teamID, membershipID, actorID, o
 
 func billingAccountQuery(tx *gorm.DB, order model.BillingOrder) *gorm.DB {
 	query := tx.Model(&model.CreditAccount{})
+	if order.TeamID != "" || order.MembershipID != "" {
+		// 已创建订单始终锁定原成员额度，离队或重新入队也不能改扣个人钱包。
+		return query.Where("id = ? AND kind = ? AND team_id = ? AND membership_id = ?", order.BillingAccountID, model.CreditAccountTeamMember, order.TeamID, order.MembershipID)
+	}
 	if order.BillingAccountID != "" {
 		return query.Where("id = ?", order.BillingAccountID)
 	}
@@ -280,7 +285,18 @@ func billingAccountQuery(tx *gorm.DB, order model.BillingOrder) *gorm.DB {
 }
 
 func validateTeamBillingReservation(tx *gorm.DB, order *model.BillingOrder) error {
-	if order.Capability != "text" || (order.BillingMode != "fixed_request" && order.BillingMode != "token") || order.Scene != "team_text" || !order.ChargeLimitSet || order.ChargeLimitMicrocredits != order.AmountMicrocredits || order.BillingAccountID != model.TeamMemberCreditAccountID(order.MembershipID) {
+	validMode := order.BillingMode == "fixed_request" || order.BillingMode == "token"
+	switch order.Capability {
+	case "text":
+		validMode = validMode && (order.Scene == "team_text" || isAgentBillingScene(order.Scene))
+	case "image":
+		validMode = validMode || order.BillingMode == imagebilling.Mode
+	case "video", "audio":
+		validMode = validMode || order.BillingMode == "per_second"
+	default:
+		validMode = false
+	}
+	if !validMode || order.MembershipID == "" || !order.ChargeLimitSet || order.ChargeLimitMicrocredits != order.AmountMicrocredits || order.BillingAccountID != model.TeamMemberCreditAccountID(order.MembershipID) {
 		return ErrTeamWalletForbidden
 	}
 	repo := New(tx)

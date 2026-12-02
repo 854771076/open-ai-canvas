@@ -140,7 +140,7 @@ func cloudAgentPreparedReferences(repo *repository.Repository, userID string, pr
 		items := []any{}
 		for _, ref := range creationMaps(prepared.Input[field]) {
 			id := strings.TrimPrefix(stringValue(ref["storageKey"]), "resource:")
-			resource, err := repo.ResourceForUser(userID, id)
+			resource, err := cloudAgentResource(repo, userID, id)
 			if err != nil || resource.Status != model.ResourceStatusReady || prepared.ResourceSignatures[id] != cloudAgentResourceSignature(resource) {
 				return nil, creationConflict("已批准的参考资源已失效或不再属于当前用户，请重新准备生成；未提交任务")
 			}
@@ -219,7 +219,7 @@ func prepareCloudAgentMediaApproval(repo *repository.Repository, userID string, 
 				return nil, BadAuthRequest("生成引用必须先保存到资源库")
 			}
 			id := strings.TrimPrefix(key, "resource:")
-			resource, err := repo.ResourceForUser(userID, id)
+			resource, err := cloudAgentResource(repo, userID, id)
 			if err != nil || resource.Status != model.ResourceStatusReady {
 				return nil, BadAuthRequest("参考资源已失效")
 			}
@@ -276,7 +276,7 @@ func validateCloudAgentPreparedAdmission(repo *repository.Repository, userID str
 		return cloudAgentStaleApprovalError("画布生成依赖已变化，请重新读取画布后再申请审批；未提交任务", "reread_canvas")
 	}
 	if len(prepared.CharacterVersions) > 0 {
-		canvas, err := repo.CanvasProjectForUser(userID, task.ProjectID)
+		canvas, err := cloudAgentCanvas(repo, userID, task.ProjectID)
 		if err != nil {
 			return err
 		}

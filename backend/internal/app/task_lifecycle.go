@@ -76,7 +76,23 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 	if err := json.Unmarshal([]byte(decryptedInput), &billingInput); err != nil {
 		return nil, err
 	}
-	if err := s.requireTaskGenerationFeatures(userID, task.ProjectID, task.Type, task.Operation, task.WorkbenchKind, billingInput); err != nil {
+	actorID, err := s.taskModelActor(task)
+	if err != nil {
+		return nil, err
+	}
+	workspace, err := decodeTeamTaskContext(task)
+	if err != nil {
+		return nil, err
+	}
+	if _, team := model.TeamIDFromContentKey(task.UserID); team && workspace == nil {
+		return nil, BadAuthRequest("历史团队任务缺少付款身份快照，请重新报价生成")
+	}
+	if workspace != nil {
+		if err := s.authorizeQueuedTeamTask(task, workspace.TeamID); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.requireTaskGenerationFeatures(actorID, task.ProjectID, task.Type, task.Operation, task.WorkbenchKind, billingInput); err != nil {
 		return nil, err
 	}
 	if err := s.prepareLogicalTaskRetry(task, billingInput); err != nil {
@@ -85,9 +101,16 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 	if err := s.requireCustomChannelsForTaskInput(billingInput); err != nil {
 		return nil, err
 	}
-	billingOrder, err := s.taskBillingOrder(userID, task, billingInput)
+	billingOrder, err := s.taskBillingOrder(actorID, task, billingInput)
 	if err != nil {
 		return nil, err
+	}
+	if err := bindTeamTaskBilling(workspace, billingOrder); err != nil {
+		return nil, err
+	}
+	// 重试只复用原先确认的封顶额度，价格上涨须重新走报价提交，不能静默扩大授权。
+	if workspace != nil && billingOrder != nil && billingOrder.AmountMicrocredits > task.AuthorizedChargeMicrocredits {
+		return nil, teamError(409, "team_text_quote_changed", "当前报价超过原确认上限，请重新报价生成")
 	}
 	policy, err := s.RuntimePolicy()
 	if err != nil {
@@ -105,6 +128,9 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 		return nil, BadAuthRequest(poolErr.Error())
 	}
 	if errors.Is(err, repository.ErrInsufficientCredits) {
+		if workspace != nil {
+			return nil, teamWalletError(err)
+		}
 		return nil, BadAuthRequest("积分不足，请先使用兑换码充值")
 	}
 	if errors.Is(err, repository.ErrActiveTaskLimit) {

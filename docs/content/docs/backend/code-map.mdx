@@ -95,7 +95,12 @@ description: 从产品功能快速定位主要代码入口
 
 ## 浏览器 Agent 执行与失败上报
 
+- 团队任务后续操作：`app/team_task_actions.go` 按原发起成员授权；`task_lifecycle.go` 保留成员付款及原费用上限；`team_task_content.go` 核验恢复订单与共享节点来源，不扩展个人任务或会话 API。
+
 - 后台开关：`internal/platform/runtime_policy.go`、`pages/admin/settings/runtime-policy-settings-page.tsx`；能力与创建：`internal/handler/agent.go`、`internal/app/cloud_agent.go`、`services/api/agent.ts`。
+- 团队画布个人 Agent：`app/cloud_agent_access.go` 校验团队功能开关，`repository/agent_canvas_access.go` 复用有效团队成员查询；`repository/cloud_agent_canvas.go` 按共享画布串行准入。会话与账单保留真实成员 ID，前端个人 Agent/技能路径在 `lib/workspace-routes.ts` 放行。
+- 团队任务分流：`app/team_task.go` 和 `task_creation.go` 固定发起成员、内容空间与计费来源，普通成员扣团队额度，公司账号沿用个人凭据；`team_task_content.go`、媒体存储及素材登记路径分离真实模型身份和团队产物归属，任务完成压缩保留 `workspace`。
+- 团队资源删除：`repository/resource_reference.go` 同时读取团队内容任务与成员 Agent 的可信 `workspace` 引用及有效资源租约，对私有 Agent 任务仅返回通用来源标题。
 - 执行协议与恢复：`internal/app/browser_agent.go`、`internal/handler/browser_agent.go`、`internal/app/cloud_agent_pi_coordinator.go`；现有模型、工具和压缩执行器保留。
 - 浏览器：`services/agent/browser-agent.worker.ts`、`browser-agent-loop.ts`、`browser-agent-host.ts`，由 `components/layout/client-root-init.tsx` 管理登录生命周期。
 - 日志：`services/diagnostics/browser-agent-failures.ts` 与 `browser-agent-failure-queue.ts`；后端 `internal/app/client_failure.go`、`internal/repository/client_failure.go`、`internal/model/client_failure.go`，Yingce migration 5 建表。

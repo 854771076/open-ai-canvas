@@ -110,6 +110,8 @@ Schema 123 为 `assistant_credentials`、`assistant_oauth_codes`、`assistant_gr
 
 ## 团队空间与积分账户
 
+团队画布的 Agent 与媒体生成不新增表或迁移。画布、产物资源和素材使用 `t:` 加空间 ID 的内容归属键；Agent 的任务、执行、会话和偏好使用真实成员 ID。服务端写入任务输入 `workspace`，冻结 `actorId`、`teamId`、`membershipId`、`billingSource`，完成后的压缩保留这份归属。成员账单的 `user_id` 为发起人，`billing_account_id` 固定为其原团队成员账户，结算和退款不得回退个人账户。`teamCanvas` 由画布归属推导，成员访问权限每次执行重新校验；共享画布运行互斥不按发起成员分割。
+
 版本 106 `team_workspaces` 在 SQLite 和 PostgreSQL 使用同一组业务表。个人项目、画布、素材和历史任务不搬入团队，各团队从空库和零余额开始。
 
 版本 107 `company_workgroups` 为 `teams` 增加带索引的 `parent_id`。空串表示公司或独立团队，已有团队自动保留为独立空间，已有资金和作品继续属于原空间。小组指向一个根空间，成员须同时拥有有效的公司成员关系。公司与小组之间的划转在同一事务内更新双方公共账户，每侧流水记录各自的 `team_id`。`system_settings.feature_availability` 中的 `teamsEnabled` 缺失时按关闭处理。产生小组数据后，回退旧程序会失去父级权限与划转语义，回滚应恢复匹配版本的备份。

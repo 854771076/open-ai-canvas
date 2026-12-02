@@ -79,7 +79,7 @@ func (s *Service) updateCloudAgentMediaApproval(repo *repository.Repository, run
 	if err != nil {
 		return err
 	}
-	canvas, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+	canvas, err := cloudAgentCanvas(repo, run.UserID, state.Request.CanvasID)
 	if err != nil {
 		return err
 	}

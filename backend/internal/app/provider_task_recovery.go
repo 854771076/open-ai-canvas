@@ -163,7 +163,11 @@ func (s *Service) AdminRecoverVideoByURL(ctx context.Context, actor *model.User,
 		return nil, BadAuthRequest("上游地址返回的不是视频文件")
 	}
 	resultPayload := map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(payload.mimeType, payload.data), "mimeType": payload.mimeType}}
-	resultPayload, err = s.persistGeneratedMediaResult(task.UserID, resultPayload)
+	contentOwner, err := taskContentOwner(task)
+	if err != nil {
+		return nil, err
+	}
+	resultPayload, err = s.persistGeneratedMediaResult(contentOwner, resultPayload)
 	if err != nil {
 		return nil, err
 	}
@@ -344,8 +348,8 @@ func (s *Service) queryFailedVideoTask(ctx context.Context, task *model.Task, cl
 		if err != nil {
 			return nil, err
 		}
-		if order.UserID != task.UserID || order.TaskID != task.ID {
-			return nil, BadAuthRequest("任务与计费订单归属不一致")
+		if err := validateTaskBillingIdentity(task, order); err != nil {
+			return nil, err
 		}
 	}
 
@@ -402,7 +406,11 @@ func (s *Service) queryFailedVideoTask(ctx context.Context, task *model.Task, cl
 		return &ProviderTaskQueryResult{Task: taskForOutput(*task), ProviderStatus: providerStatus, Recovered: false}, nil
 	}
 
-	result, err = s.persistGeneratedMediaResult(task.UserID, result)
+	contentOwner, err := taskContentOwner(task)
+	if err != nil {
+		return nil, err
+	}
+	result, err = s.persistGeneratedMediaResult(contentOwner, result)
 	if err != nil {
 		_ = s.log(task.UserID, task.ID, "error", "人工查询已取得视频，但结果保存失败", err.Error())
 		return nil, err

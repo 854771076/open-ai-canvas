@@ -504,12 +504,8 @@ function CanvasViewportPage() {
     });
 
     const openAgent = useCallback(() => {
-        if (workspaceTeamId) {
-            void message.info("当前空间尚未开放 Agent");
-            return;
-        }
         openAssistant();
-    }, [message, openAssistant]);
+    }, [openAssistant]);
 
     const sendSelectionToAgent = useCallback(
         (nodeId?: string) => {
@@ -3998,8 +3994,7 @@ function CanvasViewportPage() {
                                             agent={{
                                                 open: assistantOpen,
                                                 dockWidth: agentDock.active ? agentDock.width : 0,
-                                                unavailableReason: workspaceTeamId ? "当前团队空间尚未开放 Agent" : undefined,
-                                                onToggle: workspaceTeamId ? undefined : () => (assistantOpen ? closeAgent() : openAgent()),
+                                                onToggle: () => (assistantOpen ? closeAgent() : openAgent()),
                                             }}
                                         />
                                     ) : (
@@ -4023,16 +4018,13 @@ function CanvasViewportPage() {
                                             agent={{
                                                 open: assistantOpen,
                                                 dockWidth: agentDock.active ? agentDock.width : 0,
-                                                unavailableReason: workspaceTeamId ? "当前团队空间尚未开放 Agent" : undefined,
-                                                onToggle: workspaceTeamId
-                                                    ? undefined
-                                                    : () => {
-                                                          if (assistantOpen) closeAgent();
-                                                          else {
-                                                              setSelectedNodeIds(new Set([previsNodeId]));
-                                                              openAgent();
-                                                          }
-                                                      },
+                                                onToggle: () => {
+                                                    if (assistantOpen) closeAgent();
+                                                    else {
+                                                        setSelectedNodeIds(new Set([previsNodeId]));
+                                                        openAgent();
+                                                    }
+                                                },
                                             }}
                                         />
                                     )}

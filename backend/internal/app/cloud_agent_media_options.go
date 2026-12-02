@@ -27,7 +27,7 @@ func (s *Service) restoreCloudAgentProcessingDraft(userID, canvasID string, a *c
 		}
 		return nil
 	}
-	project, err := s.repo.CanvasProjectForUser(userID, canvasID)
+	project, err := cloudAgentCanvas(s.repo, userID, canvasID)
 	if err != nil {
 		return err
 	}

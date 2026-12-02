@@ -198,7 +198,7 @@ func prepareCloudAgentStoryboardCreate(repo *repository.Repository, userID, canv
 	if utf8.RuneCountInString(args.Title) > 240 {
 		return nil, BadAuthRequest("分镜标题超出限制")
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +268,7 @@ func prepareCloudAgentStoryboardEdit(repo *repository.Repository, userID, canvas
 	if args.Action == "remove" && len(args.Patch) != 0 {
 		return nil, BadAuthRequest("删除镜头不接受 patch")
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return nil, err
 	}

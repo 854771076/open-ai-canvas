@@ -63,6 +63,8 @@ type CloudAgentRequest struct {
 	// 客户端传入值被覆盖；与 VisionEnabled 一样必须持久化，工具授权每步都从落库状态重建。
 	DramaLinked    bool `json:"dramaLinked,omitempty"`
 	WorkspaceAdmin bool `json:"workspaceAdmin,omitempty"`
+	// TeamCanvas 由服务端画布归属推导；不改变个人会话、记忆或付款身份。
+	TeamCanvas bool `json:"teamCanvas,omitempty"`
 	// SkillsEnabled / MemoryMode 同样由服务端建 run 时推导并持久化：前者表示本轮有可读的已安装技能，
 	// 后者是冻结的长期记忆模式（auto/review/off），决定是否暴露技能读取与记忆写入工具。
 	SkillsEnabled  bool                     `json:"skillsEnabled,omitempty"`
@@ -305,6 +307,8 @@ func cloudAgentID(userID, key string) string {
 func cloudAgentFingerprint(req CloudAgentRequest, parent string) string {
 	// Scheduling is fixed by first admission; toggling policy must not break a lost-ACK replay.
 	req.ExecutionMode = ""
+	// 团队身份来自画布归属，不能把客户端无权声明的推导字段计入幂等请求。
+	req.TeamCanvas = false
 	data, _ := json.Marshal(struct {
 		Request CloudAgentRequest
 		Parent  string
@@ -438,23 +442,25 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	// profile edits or canvas deletion. Compare the entire frozen request before
 	// bypassing mutable admission checks; a changed model/body still conflicts.
 	req.VisionEnabled, req.DramaLinked, req.SkillsEnabled, req.WorkspaceAdmin, req.MemoryMode = false, false, false, false, ""
+	req.TeamCanvas = false
 	explicitProfile := req.ProfileRevision != ""
 	if explicitProfile {
 		if replay, found, err := s.replayCloudAgentRequest(userID, req, parentID); found || err != nil {
 			return replay, err
 		}
 	}
-	// 画布是可选绑定：有画布时必须属于当前用户且已保存；无画布时是平台级对话。
+	// 画布是可选绑定：个人归属或有效团队成员均可绑定；运行和账单仍归发起人。
 	var canvas *model.CanvasProject
 	if req.CanvasID != "" {
 		var err error
-		canvas, err = s.repo.CanvasProjectForUser(userID, req.CanvasID)
+		canvas, err = cloudAgentCanvas(s.repo, userID, req.CanvasID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, kernel.NotFound("画布不存在或尚未保存到服务端，请先完成画布同步")
 			}
 			return nil, err
 		}
+		_, req.TeamCanvas = model.TeamIDFromContentKey(canvas.UserID)
 	}
 	if req.PageContext != nil {
 		if err := s.authorizeAgentPage(userID, req.PageContext); err != nil {
@@ -626,6 +632,9 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	}
 	state := cloudAgentState{Version: 1, Request: req, ParentID: parentID, Fingerprint: fingerprint, CreativeAnchor: creativeAnchor, Plan: inheritedPlan, ConfirmationRounds: inheritedConfirmationRounds, ConfirmationFingerprints: inheritedConfirmationFingerprints, Skills: skillPool.Pinned, SkillVersions: skillPool.Versions, SkillHints: skillPool.Hints, Memory: memory, Profile: profile, Policy: policy, CatalogRevision: catalogRevision}
 	canonical := cloudAgentCanonicalFor(system, history, req.Prompt, req, len(profile.Layers) > 0)
+	if req.TeamCanvas {
+		canonical.SystemPrompt += "\n当前绑定团队共享画布。对话、记忆、审批属于发起成员本人，画布修改及生成产物对团队可见。模型调用使用当前团队分配给本人的额度。媒体生成仍须按本轮预算独立审批。"
+	}
 	if req.PageContext != nil {
 		catalog := map[string]any{"role": "user", "content": cloudAgentPageScopeNotice(nil, req.PageContext), cloudAgentContextSourceKey: "page_context"}
 		last := canonical.Messages[len(canonical.Messages)-1]
@@ -706,6 +715,11 @@ func (s *Service) replayCloudAgentRequest(userID string, req CloudAgentRequest, 
 	}
 	if err := s.RequireSkillAccess(userID); err != nil {
 		return nil, true, err
+	}
+	if state.Request.TeamCanvas {
+		if _, err := cloudAgentCanvasMetadata(s.repo, userID, state.Request.CanvasID); err != nil {
+			return nil, true, err
+		}
 	}
 	if state.Fingerprint == "" || state.Fingerprint != cloudAgentFingerprint(req, parentID) {
 		return nil, true, kernel.NewAppError(409, "幂等键已用于不同请求，请使用新的幂等键")

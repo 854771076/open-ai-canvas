@@ -1649,6 +1649,17 @@ func (r *Repository) RequestDramaSegmentWork(projectID, episodeID string, indexe
 	return requested, err
 }
 
+// RequeueDramaJobForNewTask 仅解绑本次确认失败的任务，保留原任务与计费记录供审计和对账。
+func (r *Repository) RequeueDramaJobForNewTask(projectID, jobID, taskID string) (bool, error) {
+	result := r.db.Model(&model.DramaJob{}).
+		Where("project_id = ? AND id = ? AND status = ? AND task_id = ?", projectID, jobID, model.DramaJobFailed, taskID).
+		Updates(map[string]any{
+			"status": model.DramaJobQueued, "task_id": "", "error": "", "started_at": nil,
+			"finished_at": nil, "next_retry_at": nil, "cost_microcredits": 0, "updated_at": time.Now(),
+		})
+	return result.RowsAffected == 1, result.Error
+}
+
 func (r *Repository) RetryDramaResultJobs(projectID, jobKind string, skipScriptEpisodes []string) error {
 	paidTasks := r.db.Model(&model.Task{}).Select("id").Where("status = ?", model.TaskStatusSucceeded)
 	jobs := r.db.Model(&model.DramaJob{}).Where("project_id = ? AND status = ? AND task_id IN (?)", projectID, model.DramaJobFailed, paidTasks)

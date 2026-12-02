@@ -297,7 +297,8 @@ async function connectCdp(cdpPort) {
         // 目标必须"站稳"再点：AntD 弹窗/抽屉有约 200ms 入场动画，只要求相邻两次读数相同
         // 会在动画刚开始、坐标还没动的那一拍就下判定，真正派发鼠标事件时控件已经移位 ——
         // 点击落到遮罩上（mask.closable=false）就完全无效（"留在世界引擎" 曾这样偶发失败）。
-        const deadline = Date.now() + 8000;
+        // 并行回归的软件渲染首帧可能延后；持续检查真实命中与坐标稳定，不用合成点击绕过交互条件。
+        const deadline = Date.now() + 20000;
         let previous = null;
         let hovered = null;
         let stableSince = 0;
@@ -857,8 +858,12 @@ async function shotOutputs(cdp, baseUrl) {
     assert(await cdp.poll(`document.activeElement === document.querySelector('.previs-viewport-shell canvas')`, "navigation canvas focused"), "G1a 漫游接线启用并聚焦真实视口");
     const beforeMove = await cdp.evaluate(`window.__previsCaptureTest.handle.readCameraTransform().position`);
     await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
-    await sleep(350);
-    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
+    try {
+        // 按实际相机位移等待，避免高负载时 350ms 内尚未完成一帧就释放按键而误判漫游失效。
+        await cdp.poll(`Math.hypot(...window.__previsCaptureTest.handle.readCameraTransform().position.map((value, index) => value - ${JSON.stringify(beforeMove)}[index])) > 0.1`, "navigation camera moved", 5000, 100);
+    } finally {
+        await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
+    }
     const afterMove = await cdp.evaluate(`window.__previsCaptureTest.handle.readCameraTransform().position`);
     assert(Math.hypot(...afterMove.map((value, index) => value - beforeMove[index])) > 0.1, "G1b WASD 经真实组件链路移动观察相机");
     if (!(await cdp.click(roam))) throw new Error("G: 退出漫游 button not clickable");

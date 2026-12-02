@@ -2,6 +2,7 @@ import { CaretRightOutlined, LockOutlined, UnlockOutlined, PauseOutlined, Scisso
 import { Button, Popover, Select, Slider, Switch, Tooltip } from "antd";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { pathSections } from "@director/core/clip-editing.ts";
+import { hasEntityAnimation } from "@director/core/animation/entity-animation.ts";
 import { clipLabel, FRAME_RATES, type Clip, type Entity } from "@director/core/model.ts";
 import { timecode } from "@director/shared/lib/format.ts";
 import { useTranslation } from "@director/shared/i18n/use-translation.ts";
@@ -55,22 +56,7 @@ export function TimelinePanel({ onHeightChange, onHeightReset, onNaturalHeight }
     const selectedEntity = useSelectedEntity();
     const [trackFilter, setTrackFilter] = useState("all");
     const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
-    const tracks = project.entities.filter(
-        (e) =>
-            trackFilter === "all" ||
-            (trackFilter === "selected"
-                ? e.id === selected || e.camera?.targetId === selected
-                : Boolean(
-                      e.path ||
-                      e.rotationAnimation ||
-                      e.scaleAnimation ||
-                      e.worldActor?.lift?.keys.length ||
-                      e.clips.length ||
-                      e.worldActor?.motions?.length ||
-                      e.worldActor?.travels?.length ||
-                      actorSkeletalAnimation(e)?.tracks.some((track) => track.keys.length),
-                  )),
-    );
+    const tracks = project.entities.filter((e) => trackFilter === "all" || (trackFilter === "selected" ? e.id === selected || e.camera?.targetId === selected : hasEntityAnimation(e)));
     const trackGroups = [
         { id: "actor", name: "角色" },
         { id: "camera", name: "机位" },

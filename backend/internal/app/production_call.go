@@ -166,17 +166,26 @@ func (s *Service) ProductionArtifacts(p *ProductionPrincipal, id string) (map[st
 		return nil, err
 	}
 	items := []map[string]any{}
-	for _, e := range view.Episodes {
-		episode, err := s.repo.DramaEpisode(view.ProjectID, e.ID)
-		if err != nil {
-			return nil, err
-		}
-		if episode.FinalResourceID == "" {
-			continue
-		}
-		resource, err := s.repo.ResourceForUser(p.UserID, episode.FinalResourceID)
-		if err != nil {
-			return nil, err
+	episodes, err := s.repo.DramaEpisodeDeliveries(view.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	resourceIDs := make([]string, 0, len(episodes))
+	for _, episode := range episodes {
+		resourceIDs = append(resourceIDs, episode.FinalResourceID)
+	}
+	resources, err := s.repo.ResourcesForUserIDs(p.UserID, resourceIDs)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]model.Resource, len(resources))
+	for _, resource := range resources {
+		byID[resource.ID] = resource
+	}
+	for _, episode := range episodes {
+		resource, ok := byID[episode.FinalResourceID]
+		if !ok {
+			return nil, gorm.ErrRecordNotFound
 		}
 		if resource.Status != model.ResourceStatusReady {
 			continue
@@ -191,15 +200,9 @@ func (s *Service) ProductionDownload(p *ProductionPrincipal, runID, resourceID, 
 	if err != nil {
 		return nil, err
 	}
-	allowed := false
-	for _, e := range v.Episodes {
-		episode, eErr := s.repo.DramaEpisode(v.ProjectID, e.ID)
-		if eErr != nil {
-			return nil, eErr
-		}
-		if episode.FinalResourceID == resourceID {
-			allowed = true
-		}
+	allowed, err := s.repo.HasDramaEpisodeFinalResource(v.ProjectID, resourceID)
+	if err != nil {
+		return nil, err
 	}
 	if !allowed {
 		return nil, NotFound("资源不属于当前运行交付物")

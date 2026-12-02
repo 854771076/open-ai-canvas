@@ -233,7 +233,8 @@ export function compileCampath(source: string, options: { resolveTarget?: (id: s
                 } else throw Error(`第 ${line} 行：orbit 不认识的参数「${tokens[index]}」`);
             }
             if (!look || look.mode === "ahead") throw Error(`第 ${line} 行：orbit 需要一个中心点，请写 look target 或 look at`);
-            const centre: Vec3 = focusOf(look, position);
+            const centre = look.mode === "at" ? look.point : options.resolveTarget?.(look.entityId);
+            if (!centre) throw Error(`第 ${line} 行：无法确定主体位置，请在场景中应用或改用 look at`);
             const here: Vec3 = position;
             const away: [number, number, number] = [here[0] - centre[0], 0, here[2] - centre[2]];
             const distance: number = radius ?? Math.max(0.5, Math.hypot(away[0], away[2]));
@@ -274,11 +275,4 @@ export function compileCampath(source: string, options: { resolveTarget?: (id: s
     if (duration < SEGMENT_SECONDS_MIN || duration > SEGMENT_SECONDS_MAX) throw Error(`campath 总时长 ${duration.toFixed(2)}s 超出 ${SEGMENT_SECONDS_MIN}—${SEGMENT_SECONDS_MAX} 秒`);
     void cursor;
     return { name, points, look, focalKeys: anyFocal ? focalKeys : null, duration, loop, warnings };
-}
-
-/** Orbit/dolly centre: a fixed point, or — for `look target` — the camera's own aim is unknown here. */
-function focusOf(look: CampathLook, position: Vec3): Vec3 {
-    if (look.mode === "at") return look.point;
-    // `look target` needs the scene; aim a metre ahead of the camera as a stable stand-in and say so.
-    return [position[0], position[1] - 0.4, position[2] - 1];
 }

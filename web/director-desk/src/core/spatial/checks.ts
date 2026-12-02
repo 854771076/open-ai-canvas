@@ -331,8 +331,8 @@ export function checkSample(context: SampleContext, time: number): SpatialIssue[
                 });
             }
         }
-        issues.push(...checkOcclusion(context.cameraPosition, context.boxes, context.requiredIds, time));
     }
+    issues.push(...checkOcclusion(context.cameraPosition, context.boxes, context.requiredIds, time));
     return issues;
 }
 

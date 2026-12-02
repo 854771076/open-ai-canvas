@@ -22,6 +22,24 @@ test("跟随目标推进使用真实主体位置，无主体位置时明确拒�
     ]);
 });
 
+test("目标环绕以远处主体为圆心，缺失主体时拒绝编译", () => {
+    const source = 'campath "环绕"\nfrom 10 2 25\nlook target "actor"\norbit left 90 2s';
+    expect(() => compileCampath(source)).toThrow("主体位置");
+    const result = compileCampath(source, {
+        resolveTarget: (id) => {
+            expect(id).toBe("actor");
+            return [10, 1, 20];
+        },
+    });
+    for (const point of result.points) {
+        expect(Math.hypot(point.position[0] - 10, point.position[2] - 20)).toBeCloseTo(5, 8);
+        expect(point.position[1]).toBe(2);
+    }
+    expect(result.points.at(-1)!.position[0]).toBeCloseTo(5, 8);
+    expect(result.points.at(-1)!.position[2]).toBeCloseTo(20, 8);
+    expect(compileCampath(source.replace('target "actor"', "at 10 1 20")).points).toEqual(result.points);
+});
+
 test("机位首次焦距记录可继续编辑、插值并逐个删除", () => {
     const project = demoProject();
     const selected = project.entities.find((entity) => entity.camera)!;

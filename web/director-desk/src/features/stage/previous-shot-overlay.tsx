@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useEditorStore } from "@director/state/editor-store.ts";
 import { session } from "@director/state/editor-session.ts";
 import { useProject } from "@director/state/use-editor.ts";
+import { outputSize } from "@director/core/model.ts";
 
 /**
  * The last frame of the shot before the one under the playhead, used as a composition
@@ -44,14 +45,14 @@ export function PreviousShotOverlay({ cameraId }: { cameraId: string }) {
             const engine = session.engineOrNull;
             const lease = session.renderLease;
             if (!engine || !lease) return;
-            const ratio = 640;
+            const [width, height] = outputSize(project.aspect, 640);
             void (async () => {
                 try {
                     // One frame, borrowed: the overlay must never leave the engine parked on the
                     // previous shot's time, and must not race the shot list's thumbnail sweep.
                     const data = await lease.borrow(async () => {
                         await engine.prepareOutput(sampleTime);
-                        const canvas = engine.renderOutput(sampleTime, ratio, Math.round(ratio * 0.5625), previousCamera.id);
+                        const canvas = engine.renderOutput(sampleTime, width, height, previousCamera.id);
                         return canvas.toDataURL("image/png");
                     });
                     if (cancelled || token !== request.current) return;
@@ -70,7 +71,7 @@ export function PreviousShotOverlay({ cameraId }: { cameraId: string }) {
             cancelled = true;
             window.clearTimeout(timer);
         };
-    }, [cameraId, previous, previousCamera, playing, sampleTime]);
+    }, [cameraId, previous, previousCamera, playing, sampleTime, project.aspect]);
 
     if (!url) return null;
 

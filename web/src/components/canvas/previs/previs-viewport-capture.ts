@@ -1,4 +1,6 @@
-import { Color, HalfFloatType, MeshBasicMaterial, MeshDepthMaterial, MeshNormalMaterial, NoToneMapping, PerspectiveCamera, SRGBColorSpace, Vector4, WebGLRenderTarget, type Object3D } from "three";
+import { Color, HalfFloatType, MeshBasicMaterial, MeshNormalMaterial, NoToneMapping, PerspectiveCamera, SRGBColorSpace, Vector4, WebGLRenderTarget, type Object3D } from "three";
+import { createPrevisDepthMaterial } from "@/lib/canvas/previs/previs-depth-material";
+export { createPrevisDepthMaterial } from "@/lib/canvas/previs/previs-depth-material";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { applyClaySceneMaterials } from "@/lib/canvas/previs/previs-clay-materials";
 import { PREVIS_AUTO_ASPECT_FALLBACK, previsAspectValue, resolvePrevisOutputSize } from "@/lib/canvas/previs/previs-optics";
@@ -9,37 +11,6 @@ import type { CaptureContext } from "./previs-viewport";
 
 export type PrevisCaptureOptions = { longEdge?: number; depthNear?: number; depthFar?: number; signal?: AbortSignal };
 export type PrevisCaptureSource = () => CaptureContext | null;
-
-/** 近白远黑，固定米制范围。禁止逐帧自动归一化，否则深度视频会闪烁。 */
-export function createPrevisDepthMaterial(near: number, far: number) {
-    if (!Number.isFinite(near) || !Number.isFinite(far) || near < 0 || far <= near) throw new Error("深度范围必须满足 0 ≤ 近端 < 远端");
-    const material = new MeshDepthMaterial();
-    let captureNear = 0.05;
-    let captureFar = 500;
-    material.onBeforeCompile = (shader) => {
-        shader.uniforms.depthNear = { value: near };
-        shader.uniforms.depthFar = { value: far };
-        shader.uniforms.captureNear = { value: captureNear };
-        shader.uniforms.captureFar = { value: captureFar };
-        material.userData.depthUniforms = shader.uniforms;
-        shader.fragmentShader = `uniform float depthNear; uniform float depthFar; uniform float captureNear; uniform float captureFar;\n${shader.fragmentShader}`.replace(
-            "1.0 - fragCoordZ",
-            "1.0 - clamp((-perspectiveDepthToViewZ(fragCoordZ, captureNear, captureFar) - depthNear) / (depthFar - depthNear), 0.0, 1.0)",
-        );
-    };
-    material.onBeforeRender = (_renderer, _scene, camera) => {
-        const uniforms = material.userData.depthUniforms;
-        if (camera instanceof PerspectiveCamera) {
-            captureNear = camera.near;
-            captureFar = camera.far;
-            if (uniforms) {
-                uniforms.captureNear.value = captureNear;
-                uniforms.captureFar.value = captureFar;
-            }
-        }
-    };
-    return material;
-}
 
 /** 截图、录制、第二屏共用一个镜头渲染出口，不改变编辑视口尺寸或活动相机。 */
 export function createPrevisShotSurface(source: PrevisCaptureSource, options: PrevisCaptureOptions = {}) {
@@ -62,7 +33,7 @@ export function createPrevisShotSurface(source: PrevisCaptureSource, options: Pr
     let viewportAspect: number | undefined;
     return {
         canvas,
-        render(mode: PrevisRenderMode, time?: number) {
+        render(mode: PrevisRenderMode, time?: number, cameraId?: string) {
             if (disposed) throw new Error("捕捉会话已关闭");
             options.signal?.throwIfAborted();
             const context = source();
@@ -70,8 +41,9 @@ export function createPrevisShotSurface(source: PrevisCaptureSource, options: Pr
             const { gl, scene, document: data, playhead } = context;
             viewportAspect ??= readPrevisViewportAspect(gl.domElement) ?? PREVIS_AUTO_ASPECT_FALLBACK;
             const shot = resolvePrevisActiveShot(data);
-            const framing = resolvePrevisViewFraming({ scene: data, mode: "camera", playhead: time ?? playhead, viewportAspect });
-            if (!shot || !framing || !data.cameras.some((item) => item.id === shot.cameraId)) throw new Error("镜头未绑定有效摄影机");
+            // 同屏监看允许独立选机位；不传覆盖时，截图与录制仍严格使用镜头绑定。
+            const framing = resolvePrevisViewFraming({ scene: data, mode: "camera", playhead: time ?? playhead, viewportAspect, cameraId });
+            if (!shot || !framing || !data.cameras.some((item) => item.id === (cameraId ?? shot.cameraId))) throw new Error("镜头未绑定有效摄影机");
             const { width, height } = resolvePrevisOutputSize(previsAspectValue(shot.aspectRatio, viewportAspect), options.longEdge ?? 1280);
             if (canvas.width !== width || canvas.height !== height) {
                 canvas.width = width;

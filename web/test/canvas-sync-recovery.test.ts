@@ -21,7 +21,14 @@ test("a stalled writer releases the caller at deadline without starting a second
             });
         });
     const original = run();
-    await expect(waitForCanvasSync(original, 5)).rejects.toBeInstanceOf(CanvasSyncPendingError);
+    let pending: unknown;
+    try {
+        await waitForCanvasSync(original, 5);
+    } catch (error) {
+        pending = error;
+    }
+    expect(pending).toBeInstanceOf(CanvasSyncPendingError);
+    expect((pending as CanvasSyncPendingError).completion).toBe(original);
     expect(run()).toBe(original);
     expect(starts).toBe(1);
     finish();

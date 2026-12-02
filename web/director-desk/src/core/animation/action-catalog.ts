@@ -1,0 +1,27 @@
+export type Action = "idle" | "walk" | "run" | "sit" | "standup" | "crouch" | "crawl" | "jump" | "lie" | "fall" | "wave" | "point" | "turn" | "guard" | "punch" | "kick" | "roundhouse" | "flying-kick" | "dodge" | "throw" | "push" | "stumble" | "roll";
+/** 动作名称独立于资产与工程校验器，宿主编译输出说明时不加载模型目录。 */
+export const ACTIONS: Record<Action, string> = {
+    idle: "站立 / 待机",
+    walk: "走路",
+    run: "跑步",
+    sit: "坐姿",
+    standup: "起身",
+    crouch: "蹲下",
+    crawl: "爬行",
+    jump: "跳跃",
+    lie: "躺下",
+    fall: "倒地",
+    wave: "挥手",
+    point: "指向",
+    turn: "转身",
+    guard: "防御",
+    punch: "出拳",
+    kick: "踢腿",
+    roundhouse: "回旋踢",
+    "flying-kick": "飞身踢",
+    dodge: "闪避",
+    throw: "抛掷",
+    push: "推物",
+    stumble: "踉跄",
+    roll: "翻滚",
+};

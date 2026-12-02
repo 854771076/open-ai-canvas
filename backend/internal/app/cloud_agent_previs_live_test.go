@@ -328,6 +328,184 @@ func TestCloudAgentPrevisLiveModeling(t *testing.T) {
 		}
 	})
 
+	t.Run("native-director-workflow", func(t *testing.T) {
+		id := "live-native-director-canvas"
+		newCanvas(id)
+		scene := directorAgentFixture(t)
+		document := previsMapSafe(scene["directorDocument"])
+		// 从干净的新戏段验收完整搭景，避免调试样本的旧立方体和森林遮住新人物。
+		initialState := previsMapSafe(creationMaps(document["scenes"])[0]["state"])
+		initialEntities := make([]any, 0)
+		for _, entity := range creationMaps(initialState["entities"]) {
+			if entity["camera"] != nil || entity["light"] != nil {
+				initialEntities = append(initialEntities, entity)
+			}
+		}
+		initialState["entities"], scene["objects"] = initialEntities, []any{}
+		otherBefore := creationHash(creationMaps(document["scenes"])[1])
+		source := map[string]any{"id": "native-director-source", "type": "video", "title": "原生导演验收镜头", "position": map[string]any{"x": 0, "y": 0}, "width": 520, "height": 340, "metadata": map[string]any{"workflowKind": "shot", "generationMode": "video", "previsSceneId": scene["id"], "previsShotId": scene["activeShotId"]}}
+		payload, err := json.Marshal(map[string]any{"nodes": []any{source}, "connections": []any{}, "previsScenes": []any{scene}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Model(&model.CanvasProject{}).Where("id = ?", id).Update("payload_json", string(payload)).Error; err != nil {
+			t.Fatal(err)
+		}
+		prompt := fmt.Sprintf("这是 V3 原生导演流程的本地真实验收。只编辑场景 %s 的当前活动戏段 %s，不改其他戏段和现有对象身份。先读取 manual=director、能力目录和当前对象。请完成：1. 新增一个标准成年男性程序人物，名为验收人物，位置[0,0,0]，不需要绑定角色卡。设置原生三点走位[0,0,0]→[1,0,0]→[2,0,1]，从0秒起到2秒结束；0到2秒走路，2到3秒挥手。2. 新增名为验收木墙的参数化 wall，木质材质，宽4米高3米，放在[-4,0,-2]。3. 新增名为验收森林的forest程序布景，种子42、尺寸80米、密度0.2，不要群演，位置[45,0,-45]。4. 世界设为晴天、18点、草地；把现有主光改为暖色#ffaa66、强度4、开启阴影。5. 当前主机位新增0到2秒推近1米的运镜。请按工具真实字段执行，完成后重新读回核对人物、材质、布景和时间线，再调用 previs_preview 请求当前戏段3秒24fps白模预演。预演回执只是请求，测试程序稍后接入真实浏览器，所以不必等待视频产物，也不能宣称已看到视频。不要调用图像或视频模型生成，不向我提问。", scene["id"], scene["activeShotId"])
+		run := runAgent(t, id, prompt, "auto", "", "")
+		after := mustCreationDocument(t, canvasPayload(id))
+		current, ok := findPrevisScene(creationMaps(after["previsScenes"]), stringValue(scene["id"]))
+		if !ok {
+			t.Fatal("真实 Agent 丢失原生场景")
+		}
+		native, state, err := cloudAgentPrevisDirectorContext(current)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if creationHash(creationMaps(native["scenes"])[1]) != otherBefore {
+			t.Fatal("真实 Agent 修改了非活动戏段")
+		}
+		find := func(name string) map[string]any {
+			for _, entity := range creationMaps(state["entities"]) {
+				if entity["name"] == name {
+					return entity
+				}
+			}
+			t.Fatalf("真实 Agent 未创建 %s", name)
+			return nil
+		}
+		actor, wall, layout := find("验收人物"), find("验收木墙"), find("验收森林")
+		if len(creationMaps(previsMapSafe(actor["path"])["points"])) != 3 {
+			t.Fatal("真实 Agent 未写入三点原生走位")
+		}
+		actions := map[string]bool{}
+		for _, clip := range creationMaps(actor["clips"]) {
+			actions[stringValue(clip["action"])] = true
+		}
+		if !actions["walk"] || !actions["wave"] {
+			t.Fatal("真实 Agent 未保存行走与挥手原生动作")
+		}
+		wallAsset := previsMapSafe(wall["worldAsset"])
+		if wallAsset["propId"] != "wall" || previsMapSafe(wallAsset["params"])["material"] != "wood" {
+			t.Fatal("真实 Agent 未设置参数化墙体及木材质")
+		}
+		layoutConfig := previsMapSafe(previsMapSafe(layout["worldAsset"])["layout"])
+		if layoutConfig["template"] != "forest" || numberValue(layoutConfig["seed"], -1) != 42 || numberValue(layoutConfig["size"], -1) != 80 {
+			t.Fatal("真实 Agent 未保存森林布景配方")
+		}
+		world := previsMapSafe(state["world"])
+		if numberValue(world["timeOfDay"], -1) != 18 || world["weather"] != "clear" || world["ground"] != "grass" {
+			t.Fatal("真实 Agent 未保存指定天气、时刻和地表")
+		}
+		light, camera := cloudAgentPrevisFindByID(creationMaps(state["entities"]), "repro-light-1"), cloudAgentPrevisFindByID(creationMaps(state["entities"]), "repro-camera-1")
+		if light["color"] != "#ffaa66" || numberValue(previsMapSafe(light["light"])["intensity"], -1) != 4 || previsMapSafe(light["light"])["shadows"] != true {
+			t.Fatal("真实 Agent 未保存灯光颜色、强度和阴影")
+		}
+		if len(creationMaps(previsMapSafe(camera["camera"])["worldMoves"])) == 0 {
+			t.Fatal("真实 Agent 未写入实际机位运镜")
+		}
+		var preview map[string]any
+		for _, event := range run.Events {
+			if event.Type == "tool_completed" && event.Payload["toolName"] == "previs_preview" {
+				preview = previsMapSafe(event.Payload["result"])
+			}
+		}
+		if preview["execution"] != "browser_director_desk" || preview["directorSourceHash"] != creationHash(cloudAgentDirectorPreviewSource(native)) || numberValue(preview["duration"], 0) != 3 {
+			t.Fatal("真实 Agent 未请求已保存原生工程的指定预演")
+		}
+		writeJSON("native-director-workflow", map[string]any{"runId": run.ID, "scene": current, "request": preview, "actorId": actor["id"], "wallId": wall["id"], "layoutId": layout["id"], "lightId": light["id"], "cameraId": camera["id"]})
+	})
+	t.Run("native-director-manual-roundtrip", func(t *testing.T) {
+		path := os.Getenv("DIRECTOR_AGENT_LIVE_WORKFLOW_INPUT")
+		if path == "" {
+			t.Skip("提供真实导演台保存后的场景样本再验收人工与 Agent 往返")
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var input struct {
+			Scene    map[string]any `json:"scene"`
+			ActorID  string         `json:"actorId"`
+			WallID   string         `json:"wallId"`
+			LayoutID string         `json:"layoutId"`
+			LightID  string         `json:"lightId"`
+			CameraID string         `json:"cameraId"`
+		}
+		if err := json.Unmarshal(raw, &input); err != nil {
+			t.Fatal(err)
+		}
+		// 场景视觉主数据在隔离账号中继续验证；不复制原画布的正式媒体引用和产物关联。
+		scene := input.Scene
+		for _, shot := range creationMaps(scene["shots"]) {
+			for _, key := range []string{"previewNodeId", "depthNodeId", "normalNodeId"} {
+				delete(shot, key)
+			}
+		}
+		for _, entry := range creationMaps(previsMapSafe(scene["directorDocument"])["scenes"]) {
+			for _, key := range []string{"previewNodeId", "depthNodeId", "normalNodeId"} {
+				delete(previsMapSafe(entry["previsShot"]), key)
+			}
+		}
+		native, state, err := cloudAgentPrevisDirectorContext(scene)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wall := cloudAgentPrevisFindByID(creationMaps(state["entities"]), input.WallID)
+		params := previsMapSafe(previsMapSafe(wall["worldAsset"])["params"])
+		if numberValue(params["length"], 0) != 5.5 || numberValue(params["height"], 0) != 3 || params["material"] != "wood" {
+			t.Fatal("样本不是人工修改后的真实木墙")
+		}
+		wallRaw, err := json.Marshal(wall)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantWall := mustCreationDocument(t, string(wallRaw))
+		previsMapSafe(previsMapSafe(wantWall["worldAsset"])["params"])["height"] = 4.5
+		others := map[string]string{}
+		for _, entity := range creationMaps(state["entities"]) {
+			if entity["id"] != input.WallID {
+				others[stringValue(entity["id"])] = creationHash(entity)
+			}
+		}
+		otherSceneBefore := creationHash(creationMaps(native["scenes"])[1])
+		id := "live-native-director-roundtrip"
+		newCanvas(id)
+		payload, err := json.Marshal(map[string]any{"nodes": []any{}, "connections": []any{}, "previsScenes": []any{scene}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Model(&model.CanvasProject{}).Where("id = ?", id).Update("payload_json", string(payload)).Error; err != nil {
+			t.Fatal(err)
+		}
+		prompt := fmt.Sprintf("这是 V3 导演台人工与 Agent 交替编辑的真实验收。用户刚在浏览器属性面板把场景%s当前戏段%s的木墙%s长度改为5.5米并已保存。请先读取 manual=director，再用 includeTransforms=true、objectIds定向精读这面墙。只将它的参数height从3米改为4.5米，length=5.5、material=wood、其他参数、对象ID、位置/旋转/缩放全部保留。人物的原生走位/行走/挥手、森林、天气、灯光、机位运镜和其他戏段都不能改。必须更新原对象，不能替换或重建。完成后再定向读回确认实际参数；不要请求预演、生成媒体或向我提问。", scene["id"], scene["activeShotId"], input.WallID)
+		run := runAgent(t, id, prompt, "auto", "", "")
+		after := mustCreationDocument(t, canvasPayload(id))
+		current, ok := findPrevisScene(creationMaps(after["previsScenes"]), stringValue(scene["id"]))
+		if !ok {
+			t.Fatal("真实 Agent 往返后丢失场景")
+		}
+		nextNative, nextState, err := cloudAgentPrevisDirectorContext(current)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if creationHash(cloudAgentPrevisFindByID(creationMaps(nextState["entities"]), input.WallID)) != creationHash(wantWall) {
+			t.Fatal("真实 Agent 未精确保留人工修改后的墙体，仅更新高度")
+		}
+		for _, entity := range creationMaps(nextState["entities"]) {
+			if entity["id"] != input.WallID && others[stringValue(entity["id"])] != creationHash(entity) {
+				t.Fatalf("真实 Agent 修改了无关实体 %s", entity["id"])
+			}
+		}
+		if len(creationMaps(nextState["entities"])) != len(creationMaps(state["entities"])) || creationHash(creationMaps(nextNative["scenes"])[1]) != otherSceneBefore {
+			t.Fatal("真实 Agent 改变了无关对象或其他戏段")
+		}
+		preview, err := cloudAgentPrevisPreview(s.repo, "user", id, previsMutationCall(t, "manual-roundtrip-preview", "previs_preview", map[string]any{"sceneId": scene["id"], "shotId": scene["activeShotId"], "duration": 0.5, "fps": 24}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeJSON("native-director-manual-roundtrip", map[string]any{"runId": run.ID, "scene": current, "request": preview, "actorId": input.ActorID, "wallId": input.WallID, "layoutId": input.LayoutID, "lightId": input.LightID, "cameraId": input.CameraID, "wallLength": 5.5, "wallHeight": 4.5, "manualRoundtrip": true})
+	})
 	t.Run("approval-and-rejection", func(t *testing.T) {
 		id := "live-approval-canvas"
 		newCanvas(id)

@@ -1,5 +1,7 @@
 # 自由造型配方
 
+V3 导演台支持在「添加 → 自由造型」新建，或在所选对象检查器「精修自由造型」继续编辑。确认保留配方、对象 ID、摆位和已有走位，整次精修可一次撤销；取消不写入。人工精修后 Agent 应重新读取 snapshotHash 和配方再接手，不用静态模型覆盖配方。
+
 用 `object_add` 设置 `kind:"sculpt"`、`sculpt:{version:1,parts:[...]}` 创建。`object_update` 的 `sculpt` 整体替换已有配方；先以 includeTransforms=true 读取规范化配方，再修改。沿用已有审批和 snapshotHash 并发校验。配方是 JSON 数据，不执行代码。浏览器负责真实几何和严格布尔生成，服务端校验通过不代表已经看过生成画面。
 
 根仅允许 version、parts。每部件必填 id、shape、size。id 为 1–40 位小写字母/数字/连字符，首位字母或数字，不重复。size 是三维米制尺寸，每轴 0.005–20。position 默认 [0,0,0]，每轴绝对值不超过 20；rotation 默认 [0,0,0]，单位度，XYZ 顺序。Y 向上。部件几何居中，落地需 position.y 为半高。父坐标通过 parent 引用，尺寸不继承父部件尺寸。

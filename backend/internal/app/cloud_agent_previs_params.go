@@ -342,7 +342,8 @@ func cloudAgentPrevisNormalizeParams(propID string, base map[string]any, patch m
 			}
 			return nil, BadAuthRequest(fmt.Sprintf("道具 %s 没有可调参数%s", propID, hint))
 		}
-		return nil, nil
+		// 无参数模型仍有合法的空配方，保证 Agent 投影与导演台原生文档使用相同 JSON 类型。
+		return map[string]any{}, nil
 	}
 	byKey := make(map[string]cloudAgentPrevisParamSpec, len(specs))
 	for _, spec := range specs {

@@ -29,6 +29,14 @@ export function startupChunks(): Plugin {
                     groups: [
                         ...(splitting.groups || []),
                         {
+                            // 主应用入口有启动副作用，不能与导演台也会使用的恢复／外观工具合并。
+                            name: "app-entry",
+                            test: /[\\/]src[\\/]main\.tsx$/,
+                            priority: 50,
+                            minSize: 0,
+                            includeDependenciesRecursively: false,
+                        },
+                        {
                             name: "app-bootstrap",
                             test: (id) => startupModules.has(id) && !entryModules.has(id),
                             // Dedicated framework groups remain authoritative.

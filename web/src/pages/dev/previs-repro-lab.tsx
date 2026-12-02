@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Button, Table } from "antd";
 import { Switch } from "@/components/ui/base/switch";
 
 import { CanvasPrevisWorkbench } from "@/components/canvas/previs/canvas-previs-workbench";
+import { CanvasDirectorWorkbench } from "@/components/canvas/previs/canvas-director-workbench";
 import { PREVIS_REPRO_MATRIX, createPrevisReproScene, previsReproSceneIsOffline, injectPrevisReproModel, type PrevisReproModelVariant } from "@/lib/canvas/previs/previs-repro-fixture";
 import { readPrevisReproSnapshot, type PrevisReproSnapshot } from "@/lib/canvas/previs/previs-repro-runtime";
 import { resetPrevisDiagnosticDedupe } from "@/lib/canvas/previs/previs-diagnostics-recorder";
@@ -23,10 +24,13 @@ import type { PrevisScene } from "@/types/previs";
  * 仍可能联网，这是刻意保留的真实行为 —— 不要据此宣称整个工作台永不发网。
  */
 export default function PrevisReproLab() {
-    const [scene, setScene] = useState<PrevisScene>(() => createPrevisReproScene());
+    const directorRequested = new URLSearchParams(window.location.search).get("editor") === "v3";
+    const [scene, setScene] = useState<PrevisScene>(createPrevisReproScene);
     // workbench 是 fixed inset-0 全屏浮层，会完全遮住本页。默认关闭，
     // 让环境快照 / 事件列表 / 复现矩阵先可读，再由用户显式打开进入复现。
-    const [workbenchOpen, setWorkbenchOpen] = useState(false);
+    const [workbenchOpen, setWorkbenchOpen] = useState(directorRequested);
+    const sceneRef = useRef(scene);
+    sceneRef.current = scene;
     const [forceSaveFailure, setForceSaveFailure] = useState(false);
     const [appliedCount, setAppliedCount] = useState(0);
     const [flushCount, setFlushCount] = useState(0);
@@ -36,7 +40,10 @@ export default function PrevisReproLab() {
     const refreshEvents = useCallback(() => setEvents(readPrevisEvents()), []);
 
     /** 本地确定性保存：只写本页 state，不触碰项目 store，也不发请求。 */
-    const onChange = useCallback((next: PrevisScene) => setScene(next), []);
+    const onChange = useCallback((next: PrevisScene) => {
+        sceneRef.current = next;
+        setScene(next);
+    }, []);
 
     /** 强制失败开关用于复现「保存失败 / 关闭恢复」，抛错后由 coordinator 走真实 error 语义。 */
     const onFlush = useCallback(() => {
@@ -96,7 +103,9 @@ export default function PrevisReproLab() {
             <DiagnosticEventList events={events} />
             <ReproMatrix />
 
-            {workbenchOpen ? (
+            {workbenchOpen && directorRequested ? (
+                <CanvasDirectorWorkbench scene={scene} readScene={() => sceneRef.current} onChange={onChange} onFlush={onFlush} onApply={onApply} onAddToCanvas={onApply} onClose={() => setWorkbenchOpen(false)} saveLabel="已保存到本地复现台" />
+            ) : workbenchOpen ? (
                 <CanvasPrevisWorkbench
                     canvasId="previs-repro-lab"
                     open

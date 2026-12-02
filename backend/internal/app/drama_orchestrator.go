@@ -2472,7 +2472,8 @@ func (s *Service) persistDramaTask(job *model.DramaJob, task *model.Task, order 
 		if err := repo.ReserveProductionTask(job.ProjectID, task, order, productionTaskSeconds(task), productionEnabled()); err != nil {
 			return err
 		}
-		if !job.RunWhilePaused {
+		// 手工拼接原本允许在暂停期间执行；受控运行仍由上面的有限授权准入复验状态。
+		if !job.RunWhilePaused && job.Kind != model.DramaJobCompose {
 			status, err := repo.DramaProductionStatusForUpdate(job.ProjectID)
 			if err != nil {
 				return err

@@ -78,6 +78,34 @@ func TestProductionTerminalAllowsIndependentCanvasTask(t *testing.T) {
 	}
 }
 
+func TestProductionLegacyPausedComposePersistsWithoutRestarting(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
+	projectID := newID()
+	for _, row := range []any{
+		&model.Project{ID: projectID, UserID: "user", Name: "暂停期间拼接", Type: "short-drama"},
+		&model.DramaProduction{ProjectID: projectID, UserID: "user", Status: model.DramaStatusPaused, SettingsJSON: "{}"},
+	} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	job := &model.DramaJob{ID: newID(), ProjectID: projectID, Kind: model.DramaJobCompose, Status: model.DramaJobQueued}
+	if err := s.repo.CreateDramaJobs([]model.DramaJob{*job}); err != nil {
+		t.Fatal(err)
+	}
+	task := &model.Task{ID: newID(), UserID: "user", ProjectID: projectID, Type: model.TaskTypeTimelineRender, Status: model.TaskStatusQueued, InputJSON: "{}"}
+	if _, err := s.persistDramaTask(job, task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.repo.Task(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	production, err := s.repo.DramaProduction(projectID)
+	if err != nil || production.Status != model.DramaStatusPaused {
+		t.Fatalf("手工拼接不能恢复模型生成：%+v %v", production, err)
+	}
+}
+
 type productionQueryCounter struct {
 	logger.Interface
 	count *int

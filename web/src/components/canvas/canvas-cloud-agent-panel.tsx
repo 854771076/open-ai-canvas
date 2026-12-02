@@ -247,6 +247,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     // 只订阅渲染要用的字段。画布每次选中、拖动或编辑都会重发上下文；订阅整份会让面板和全部消息跟着重渲染。
     // 选中节点只在发送时读取，审批目标节点状态只在有审批时订阅（见 approvalTargetGenerating）。
     const canvasId = useGlobalAgentStore((state) => state.canvas?.canvasId ?? "");
+    const worldWorkbenchOpen = useGlobalAgentStore((state) => state.canvas?.worldWorkbenchOpen ?? false);
     const domainProjectId = useGlobalAgentStore((state) => state.canvas?.domainProjectId);
     const nodeCount = useGlobalAgentStore((state) => state.canvas?.nodeCount ?? 0);
     const references = useGlobalAgentStore((state) => state.canvas?.references ?? EMPTY_REFERENCES);
@@ -2803,7 +2804,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                     launcherHost,
                 )
             ) : (
-                <AgentLauncher theme={theme} statusColor={statusColor} approvalPending={Boolean(approval)} reducedMotion={Boolean(reducedMotion)} status={status} hidden={open} onOpen={onOpen} />
+                <AgentLauncher theme={theme} statusColor={statusColor} approvalPending={Boolean(approval)} reducedMotion={Boolean(reducedMotion)} status={status} hidden={open || worldWorkbenchOpen} onOpen={onOpen} />
             )}
             <AnimatePresence>
                 {open ? (

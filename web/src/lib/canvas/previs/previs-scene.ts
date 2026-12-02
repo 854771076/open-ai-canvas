@@ -390,32 +390,32 @@ export function previsBoneLabel(bone: string) {
     );
 }
 
+// 新旧编辑器共用姿势名称，选择器与输出提示不能出现两个不同的标签目录。
+export const PREVIS_MANNEQUIN_POSE_LABELS: Record<PrevisPose, string> = {
+    neutral: "自然",
+    stand: "站立",
+    t_pose: "T 型",
+    walk: "行走",
+    run: "跑步",
+    sit: "坐姿",
+    squat: "蹲下",
+    kneel_single: "单膝跪",
+    kneel_double: "双膝跪",
+    hands_hips: "叉腰",
+    lean: "倚靠",
+    bow: "鞠躬",
+    think: "思考",
+    fight: "格斗",
+    kick: "踢球",
+    throw: "投掷",
+    push: "推进",
+    wave: "招手",
+    reach: "伸手",
+    arms_crossed: "抱臂",
+    phone: "看手机",
+};
 export function previsPoseLabel(pose: PrevisPose) {
-    return (
-        {
-            neutral: "自然",
-            stand: "站立",
-            t_pose: "T 型",
-            walk: "行走",
-            run: "跑步",
-            sit: "坐姿",
-            squat: "蹲下",
-            kneel_single: "单膝跪",
-            kneel_double: "双膝跪",
-            hands_hips: "叉腰",
-            lean: "倚靠",
-            bow: "鞠躬",
-            think: "思考",
-            fight: "格斗",
-            kick: "踢球",
-            throw: "投掷",
-            push: "推进",
-            wave: "招手",
-            reach: "伸手",
-            arms_crossed: "抱臂",
-            phone: "看手机",
-        } as Record<PrevisPose, string>
-    )[pose];
+    return PREVIS_MANNEQUIN_POSE_LABELS[pose];
 }
 
 export function previsPoseBoneDeltas(pose: PrevisPose): Partial<Record<PrevisHumanoidBone, PrevisQuat>> {

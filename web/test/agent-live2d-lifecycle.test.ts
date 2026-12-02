@@ -6,9 +6,9 @@ const panelSource = readFileSync(new URL("../src/components/canvas/canvas-cloud-
 const partsSource = readFileSync(new URL("../src/components/canvas/canvas-cloud-agent-panel-parts.tsx", import.meta.url), "utf8");
 const avatarSource = readFileSync(new URL("../src/components/canvas/live2d-avatar.tsx", import.meta.url), "utf8");
 
-test("Live2D launcher remains mounted while the Agent panel is open", () => {
+test("Agent面板或世界工作台打开时暂停形象并保留入口挂载", () => {
     expect(panelSource).toContain("<AgentLauncher");
-    expect(panelSource).toContain("hidden={open}");
+    expect(panelSource).toContain("hidden={open || worldWorkbenchOpen}");
     expect(panelSource).not.toContain("{!open ? <AgentLauncher");
     expect(partsSource).toContain("hidden = false");
     expect(partsSource).toContain('display: "none"');

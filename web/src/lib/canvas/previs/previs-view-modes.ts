@@ -89,6 +89,13 @@ export type PrevisViewFraming = {
 // 叉积长度低于此值即视为共线：lookAt 会解出非法基向量（NaN 矩阵），视口直接黑屏。
 const PREVIS_VIEW_COLLINEAR_EPSILON = 1e-6;
 
+/** 新旧导演台共享焦点重合时的朝向，避免两个渲染出口选择不同的取景退化方向。 */
+export function resolvePrevisViewDirection(rotation: PrevisVec3, position: PrevisVec3, target: PrevisVec3): PrevisVec3 {
+    const view = new Vector3(...target).sub(new Vector3(...position));
+    if (view.lengthSq() <= PREVIS_VIEW_COLLINEAR_EPSILON) view.set(0, 0, -1).applyEuler(new Euler(...rotation));
+    return view.toArray() as PrevisVec3;
+}
+
 // 退化时的备选 up：世界 up 优先，其次两个水平轴 —— 正俯视/正仰视镜头落在这里。
 const PREVIS_VIEW_UP_FALLBACKS: PrevisVec3[] = [
     [0, 1, 0],
@@ -165,10 +172,9 @@ export function resolvePrevisViewFraming(input: { scene: PrevisScene; mode: Prev
     if (![...state.position, ...state.rotation, ...state.target, state.roll].every(Number.isFinite)) return null;
     if (!previsUsablePerspectiveProjection({ fov: camera.fov, near: camera.near, far: camera.far })) return null;
     const position = state.position;
-    const raw = new Vector3(state.target[0] - position[0], state.target[1] - position[1], state.target[2] - position[2]);
-    const degenerate = raw.lengthSq() <= PREVIS_VIEW_COLLINEAR_EPSILON;
     // 位置与焦点重合时视线为零向量，lookAt 无解：沿摄影机自身 -Z 造一个 1m 外的焦点。
-    const view = degenerate ? new Vector3(0, 0, -1).applyEuler(new Euler(...state.rotation)) : raw;
+    const view = new Vector3(...resolvePrevisViewDirection(state.rotation, position, state.target));
+    const degenerate = new Vector3(...state.target).sub(new Vector3(...position)).lengthSq() <= PREVIS_VIEW_COLLINEAR_EPSILON;
     const target: PrevisVec3 = degenerate ? [position[0] + view.x, position[1] + view.y, position[2] + view.z] : state.target;
     // 焦段是光学真源：fov 按镜头画幅从焦段换算（变焦运镜改的是焦段），避免 Agent 只改焦段时画面不变。
     // 自适应画幅没有固定比例，按调用方给出的视口宽高比换算。

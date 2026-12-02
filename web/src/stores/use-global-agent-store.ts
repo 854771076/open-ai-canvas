@@ -26,6 +26,8 @@ export type AgentPageActivity = {
  */
 export type AgentCanvasContext = {
     canvasId: string;
+    /** 世界工作台有自己的Agent入口；打开时暂停被遮挡的浮动形象，避免争用三维编辑主线程。 */
+    worldWorkbenchOpen?: boolean;
     domainProjectId?: string;
     nodeCount: number;
     selectedNodeIds: string[];

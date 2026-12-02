@@ -1,6 +1,9 @@
 export class CanvasSyncPendingError extends Error {
     readonly retryable = true;
-    constructor(message = "云端仍在处理，当前编辑可继续") {
+    constructor(
+        message = "云端仍在处理，当前编辑可继续",
+        readonly completion?: Promise<unknown>,
+    ) {
         super(message);
         this.name = "CanvasSyncPendingError";
     }
@@ -10,7 +13,7 @@ export class CanvasSyncPendingError extends Error {
 // change its mutation identity while its network/storage outcome is unknown.
 export function waitForCanvasSync<T>(operation: Promise<T>, timeoutMs = 15_000): Promise<T> {
     return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new CanvasSyncPendingError()), timeoutMs);
+        const timer = setTimeout(() => reject(new CanvasSyncPendingError(undefined, operation)), timeoutMs);
         operation.then(
             (value) => {
                 clearTimeout(timer);

@@ -29,26 +29,24 @@ export default defineConfig({
         proxy: {
             "/.well-known/oauth-protected-resource": { target: apiProxyTarget, changeOrigin: true },
             "/.well-known/oauth-authorization-server": { target: apiProxyTarget, changeOrigin: true },
-            "/api": {
-                target: apiProxyTarget,
-                changeOrigin: true,
-                xfwd: true,
-                ws: true,
-            },
-            "/oauth/linuxdo/callback": {
-                target: apiProxyTarget,
-                changeOrigin: true,
-                xfwd: true,
-            },
+            "/api": { target: apiProxyTarget, changeOrigin: true, xfwd: true, ws: true },
+            "/oauth/linuxdo/callback": { target: apiProxyTarget, changeOrigin: true, xfwd: true },
         },
     },
+    // 导演台模型按需载入；预先发现解析器，避免开发时首次导入模型触发整页依赖重载。
+    optimizeDeps: { include: ["three/addons/loaders/GLTFLoader.js", "three/addons/loaders/OBJLoader.js", "three/addons/loaders/MTLLoader.js", "three/addons/loaders/FBXLoader.js"] },
     resolve: {
         alias: {
+            "@director": resolve(webDir, "director-desk/src"),
             "@": resolve(webDir, "src"),
         },
     },
     build: {
         rolldownOptions: {
+            input: {
+                app: resolve(webDir, "index.html"),
+                director: resolve(webDir, "director-desk.html"),
+            },
             output: {
                 strictExecutionOrder: true,
                 codeSplitting: {

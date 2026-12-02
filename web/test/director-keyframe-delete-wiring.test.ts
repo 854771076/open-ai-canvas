@@ -13,6 +13,8 @@ const sequencer = readFileSync(resolve(import.meta.dir, "../src/components/canva
 const styles = readFileSync(resolve(import.meta.dir, "../src/styles/globals.css"), "utf8");
 
 function slice(source: string, from: string, to: string) {
+    // 接线断言忽略格式化换行，避免把 JSX 排版变化当作行为退化。
+    source = source.replace(/\s+/g, " ");
     const start = source.indexOf(from);
     expect(start).toBeGreaterThanOrEqual(0);
     const end = source.indexOf(to, start + from.length);
@@ -165,7 +167,7 @@ describe("三类轨道都有删除入口，概览轨保持只读", () => {
         expect(cameraCut).toContain("<TrackKeys duration={duration} keys={cameraKeys} />");
         expect(cameraCut).not.toContain("onDeleteKey");
 
-        const cameraRow = slice(sequencer, "{camera ? <SequencerRow label={camera.name}", "</SequencerRow> : null}");
+        const cameraRow = slice(sequencer, "label={camera.name}", "</SequencerRow>");
         expect(cameraRow).toContain("onDeleteKey={deleteTrackKey}");
     });
 
@@ -206,8 +208,8 @@ describe("三类轨道都有删除入口，概览轨保持只读", () => {
     });
 
     test("切换摄影机或外部删帧后清除陈旧选择，顶部控件不能误改不可见轨道", () => {
-        expect(sequencer).toContain("previsKeyframeTargetExists(selectedKey.target, camera, objects)");
-        expect(sequencer).toContain("setSelectedKey((current) => current?.target && !previsKeyframeTargetExists(current.target, camera, objects) ? null : current);");
+        expect(sequencer).toContain("previsKeyframeTargetExists(selectedKey.target, camera, visibleObjects)");
+        expect(sequencer).toMatch(/setSelectedKey\(\(current\) =>\s*\(?current\?\.target && !previsKeyframeTargetExists\(current\.target, camera, visibleObjects\) \? null : current\)?\);/);
         expect(sequencer).toContain("camera?.id === target.cameraId && camera.keyframes.some");
         expect(sequencer).toContain("object.boneTracks?.some");
     });

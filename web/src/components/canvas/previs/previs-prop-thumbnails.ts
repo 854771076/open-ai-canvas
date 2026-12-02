@@ -52,7 +52,12 @@ function renderThumbnails(): Map<string, string> {
 export function usePrevisPropThumbnails(enabled: boolean) {
     const [value, setValue] = useState<Map<string, string> | null>(thumbnails);
     useEffect(() => {
-        if (!enabled || thumbnails) return;
+        if (!enabled) return;
+        // 常驻资产面板可能在隐藏期间由添加弹窗填充缓存，再次打开时同步现有结果。
+        if (thumbnails) {
+            setValue(thumbnails);
+            return;
+        }
         let alive = true;
         pending ??= new Promise((resolve, reject) => {
             // 让弹窗先完成首帧，再做一次性渲染。

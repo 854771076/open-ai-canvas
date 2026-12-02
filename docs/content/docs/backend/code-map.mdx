@@ -5,6 +5,74 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
+## 世界引擎导演工作流
+
+- `cloud_agent_previs_director_actor_travel.go` 将世界人偶的`actor_travel`写入原生路径和位移主数据：按源时间替换区间内源点及重叠姿态，保留路径片段与其他表演；候选副本通过完整校验后提交。`Waypoint.segmentEasing`显式定义直线出段及缓动，公共位置、朝向、步频与路程求值器和Go采样保持一致；连贯曲线允许局部精确闪现，人工走位页可继续编辑或直接清除单段覆盖，切换全局连贯插值也会清除覆盖。`DIRECTOR_ACTOR_TRAVEL=1`浏览器验收覆盖正式存储交接、重复源段、终点续改、撤销、保存重开和资源稳定。
+
+- `core/world/actor-travel-timeline.ts` 将源位移投影到路径片段的播放区间，覆盖重复、裁剪和前后停留；拖动按片段速率换算源时间，与动作页数字输入共用源边界及新重叠校验。`world-travel-lane.tsx` 显示运动／停留／未播放入口，`ClipCommands` 从手势起点生成候选并一次提交。`worldTravelSelection` 只存编辑器状态；Delete删源姿态且保留对象，Esc在焦点过滤前取消，`clip-drag.ts` 随当前键盘事件结束释放监听和样式。`NumberField` 接受事务显式false并恢复真实值，避免拒绝时草稿仍显示无效数字。`DIRECTOR_TRAVEL_TIMELINE=1` 的真实画布脚本覆盖指针、键盘、正式Agent交接和保存重开。
+
+- `core/world/actor-travel.ts` 连接位移姿态与原生路径源时钟，旧新编辑器共用 `previs-travel.ts` 的包络和姿态规则；`previs-flying-sword.ts` 保留原御剑几何，`WorldActors` 延迟创建、重复采样复用并在移除时释放。`world-actor-travels.tsx` 提供人工姿态编辑，位置轨道保持独立。摄影机主体和输出上下文计入位移离地；Go的 `cloud_agent_previs_director_travel.go` 提供白名单读取及 `director_travel_add/update/remove`，在候选副本校验身份、源区间、容量和新重叠后提交，沿用完整工具事务与快照保护。`director-world-travel-chrome-e2e.mjs` 以 `DIRECTOR_TRAVEL_AGENT=1` 接入正式Go存储工具与人工交替编辑。
+
+- 镜头级 `cameraMove` 为设计／生成标签，合法集合由 `PREVIS_CAMERA_MOVE_IDS` 定义；首次迁移保存在 `SceneEntry.previsShot`，不能当作未支持的实际运动来拦截。相机路径和 `camera.worldMoves` 独立迁移，投影读取仍优先从实际运镜解析生成标签。`director-previs-document.test.ts` 覆盖十种标签、无重复轨道、真实段优先及非法值；默认入口脚本验证带左环绕标签的旧工程真实保存。
+
+- `sync-recovery.ts` 的软等待超时携带原事务 `completion`，`prepareCanvasForCloudAction` 保留该信号。`director-save-queue.ts` 等待原事务后重新核对完整云端保存与场景归属，不重放 `onChange`，只追赶最新修订；真正失败仍保留草稿。operations客户端网络上限与15秒交互等待分开。`director-save-confirmation-chrome-e2e.mjs` 延迟真实后端回执20秒，检查等待状态、单笔写入、自动确认和光影设置保存重开。
+
+- `previs-layout-geometry.ts` 为目录生成的连续Float32几何建立精确顶点索引：逐位比较全部属性，不使用距离容差，不压缩属性数组，保留硬边／UV接缝及原始三角形顺序。索引只作用于每份布景的派生副本；`director-layout-index.test.ts` 检查七套模板逐位一致、顶点复用和实例身份。
+
+- `web/build/startup-chunks.ts` 将有副作用的主应用 `src/main.tsx` 固定在独立分块，避免导演页导入共享恢复／外观工具时连带启动主应用路由。`director-release-chrome-e2e.mjs` 面向本地发布预览，检查哈希入口、开发句柄缺席、独立编辑器及实际时间线播放，补充开发服务器验收无法覆盖的分块执行边界。
+
+- `core/world/actor-lift.ts` 校验并二分采样独立离地曲线；迁移保留源帧身份、时间与起点缓动，`WorldActors` 将其交给原姿态求值，不改位置轨道或重建骨架。关键帧面板及时间线复用拖动事务，摄影机主体和输出事实读取同一曲线。`cloud_agent_previs_director_lift.go` 提供有界白名单、原子写帧与末帧冻结，工具schema、能力目录、说明书和内置skill同步。
+
+- `previs-layout-geometry.ts` 对移动路人生成完整往返周期的剔除球，覆盖两个端点及掉头前后朝向；当前帧包围盒继续用于尺寸与摆位。旧世界引擎和V3共用此修复，`director-layout-walker-bounds.test.ts` 比较实际顶点、当前尺寸与机位视锥，保留第零帧范围漏掉移动终点的反例。
+
+- `Engine.sample` 将草稿预览的有效阴影质量与工程光影文档分离；`prepareOutput`、`renderOutput` 及渲染器借用均按工程质量采样，`restorePreview` 恢复本地草稿。视图选项和设置说明草稿暂停阴影；`director-world-performance-chrome-e2e.mjs` 支持按阴影质量、预览模式与布景规模采样，光影产品脚本覆盖人工灯／世界太阳和实际输出恢复。
+
+- `core/world/layout-extraction.ts` 从确定性布景实例与当前世界矩阵生成独立目录道具，检查重复提取、锁定和剪切。`world/assets.ts` 为可选批次保留实例索引；`Engine.pick` 在显式拆出模式拾取，`EditorSession` 将移除列表与新实体放在同一撤销事务。属性页提供入口与取消，模式在选区／场景切换及其他绘制模式开始时清理。`director-layout-extraction-chrome-e2e.mjs` 覆盖实际点击与正式 Agent 存储交接。
+
+- `core/world/actor-locomotion.ts` 从原生位置路径测量水平路程、速度和分割时钟，给共享 `evaluatePrevisActorPose` 提供位移上下文，不重建旧关键帧。演员位置、短弧旋转与比例沿用原生轨道和人工编辑器；原蒙皮同步前应用完整父级变换。共享 `previs-mannequin.ts` 在贴地时先刷新祖先矩阵；`cloud_agent_previs_director_path.go` 对独立朝向与路径自动转向冲突作显式保护。
+
+- `integration/previs-world-actor.ts` 将标准人偶体型、姿势、原始动作及规范骨骼迁入 `worldActor`；`core/world/actor-model.ts` 校验独立主数据，`core/world/actors.ts` 按需载入原模板、复用原动作混合、每实例重定向与贴地，并释放克隆骨骼贴图。体型计算与GLTF加载分离，姿势、动作和骨骼帧编辑不重建模型。`world-actor-fields.tsx` 与 `world-actor-motions.tsx` 提供人工入口，动作时间线沿用拖动事务但保留重叠层顺序；`cloud_agent_previs_director_world_actor.go` 提供有界读取、局部体型更新和原动作工具适配；旧走位继续单独适配。
+
+- `integration/previs-skeletal-animation.ts` 将正式模型绑定、姿态增量、覆盖和骨骼帧迁为 `external.skeletalAnimation`；`core/resources/skeletal-animation.ts` 负责四元数验证、二分采样与每实例恢复。`ModelInstance` 在文件动画后、节点精修前应用骨骼；模型构造和静态尺寸缓存排除动态帧。`skeletal-fields.tsx` 提供真实源骨骼编辑，时间线沿用公共帧拖动事务。`cloud_agent_previs_director_skeletal.go` 实现有界读取和四种骨骼写操作；真实蒙皮浏览器脚本联动正式存储写路径验证交接。
+
+- `integration/previs-native-motion.ts` 迁入正式模型的活动文件动画；`core/resources/native-animation.ts` 按真实名称绑定、求值等待／源时间偏移／自定义循环及结束复位。`native-motion-fields.tsx` 提供人工时钟编辑，普通与批量变速共用等待换算。`cloud_agent_previs_director_native_motion.go` 返回白名单来源，正式片段工具保留时钟；`director-native-motion-chrome-e2e.mjs` 联动真实 GLB 和 Go 存储写路径验证人工与 Agent 交接。
+
+- `core/animation/entity-scale.ts`：绝对三轴比例的二分采样、整体调整和冻结；`applyEntityRotation` 在旋转轴心求值前应用比例，保留模型实例已有归一化因子。`features/inspector/scale-key-fields.tsx` 编辑、录入及删除比例帧；时间线与旋转共用拖动规则，`scene-render-cache.ts` 排除比例轨道变化以避免模型重建。`cloud_agent_previs_director_scale.go` 提供有界白名单及跨端采样，正式对象关键帧工具支持独立缩放与三通道原子写入。
+
+- `director-desk/src/core/animation/camera-up.ts`：取景上方向轨道、四元数短弧插值与新旧取景退化规则；`features/inspector/camera-up-fields.tsx` 编辑取景关键帧，`cloud_agent_previs_director_camera_up.go` 提供有界白名单读取并防止静态写入覆盖动画。`cloud_agent_previs_director_camera_keys.go` 按稳定身份独立编辑位置／取景通道，映射分割路径源时间并原子写入；`cloud_agent_previs_director_rotation_sampling.go` 对齐当前 Three 四元数采样，跨端合同覆盖短弧、近角及万向锁。
+- `pages/canvas/project.tsx` 默认打开 V3；`canvas-director-workbench.tsx` 仅在未绑定原生文档、首次载入失败且未编辑时提供原世界引擎回退，原生工程不能经旧入口改写。
+- `director-desk/src/integration/previs-camera-path.ts`：将旧机位已展开关键帧转换为原生位置与取景旋转轨道，保留稳定帧身份并处理起点／终点缓动归属差异；缺少展开数据或位置帧间隔小于1毫秒时拒绝迁移，不重新生成路径配方。
+- `integration/previs-position-path.ts` 共用旧展开位置帧的验证与缓动转换；`previs-object-path.ts` 将旧道具／布景／正式模型的位置及旋转迁为独立原生轨道，保护尚未适配的缩放及演员语义。`sourceObject` 保留首帧固定缩放并移除旧运动主数据；`director-object-path-chrome-e2e.mjs` 联动 `cloud_agent_previs_object_path_migration_test.go` 验证真实GLB、材质道具、人工续改、正式Agent写路径及保存重开。对象属性坐标与位置命令共用当前播放头的 `entityPosition`，避免初始基座误导输入。
+- `core/animation/entity-rotation.ts` 区分原生逐轴多圈与 `interpolation=quaternion` 短弧求值，有序时间二分采样；`migratedObjectRotation` 保留旧帧身份并消除重复基础旋转。`keyframe-panel.tsx` 编辑角度／缓动、录入及冻结，单帧时间线仍可见；`scene-render-cache.ts` 排除旋转轨道运行时变化，避免重建模型。`cloud_agent_previs_director_rotation.go` 提供有界白名单读取，静态更新保护动画；位置工具合同核对旋转不被接手覆盖。输出提示词采样已保存的轨道、基础偏移与轴心。
+- `cloud_agent_previs_director_object_keys.go` 原子编辑道具／布景／模型的原生位置和短弧帧，将工具世界坐标、完整弧度朝向换算为轴心前位置及相对度数；末旋转帧删除保留轴心位移。`cloud_agent_previs_director_object_sampling.go` 与正式前端求值交叉验证，`cloud_agent_previs_director_quaternion.go` 和 `cloud_agent_previs_director_keyframes.go` 统一机位／对象的旋转数学、帧身份及冲突规则。编辑只复制运动轨道，避免序列化模型／网格正文。
+- `components/canvas/previs/canvas-director-workbench.tsx`：V3 同源 iframe 的真实画布宿主，负责身份、服务端保存、Agent 面板上下文与媒体回写；`lib/canvas/previs/director-save-queue.ts` 串行化修订并检测并发修改。
+- `director-desk/src/core/blocking.ts`：空间参考验证、编辑与显式应用；`core/editor/blocking-helpers.ts` 仅在编辑层显示标记／轨迹并管理资源，`features/stage/blocking-input.tsx` 处理取消安全的真实笔画，`features/inspector/blocking-panel.tsx` 提供调度编辑。后端 `cloud_agent_previs_director_blocking.go` 对原生空间参考进行语义写入和容量校验，原生路径工具可复制参考线。
+- `director-desk/src/core/lighting/panorama.ts`：正式全景图片的宿主请求、解码、纹理采样与释放；`features/inspector/panorama-fields.tsx` 提供选图和光照参数。`core/scenes/sequence-session.ts` 保留非活动戏段及撤销历史的全景身份。后端 `cloud_agent_previs_director_panorama.go` 更新／移除当前戏段全景，时间线读取只返回白名单。
+- `director-desk/src/state/capture-context.ts` 在捕捉开始时固定实例、镜头和修订；`lib/canvas/previs/director-output.ts` 以已保存文档重建实际输出机位、切镜、原生动作和路径说明，输出来源保存在节点 `previsDirectorOutput`。宿主检查确认修订，画布回写在异步上传和素材登记后再次核对工程，保留期间其他节点与连线的修改。
+- `web/director-desk/src/integration/previs-document.ts`：首次场景迁移与原生文档的旧合同投影；独立镜头保存为独立戏段，未适配运动明确报错。`app/host-bridge.ts` 验证宿主实例并交接工程、草稿与产物；`core/cinematography/camera-optics.ts` 保持迁入镜头的水平取景合同。
+- `scripts/director-product-chrome-e2e.mjs`：隔离本地后端的真实账号画布、服务端保存与截图上传验收；`director-host-chrome-e2e.mjs`：保存故障、导航和窄屏验收。后端 `cloud_agent_previs_director.go` 按字段白名单编辑原生工程；`cloud_agent_previs_director_create.go` 创建实体，`cloud_agent_previs_director_remove.go` 保护删除引用，`cloud_agent_previs_director_clips.go` 处理动作片段及安全时间线读取，`cloud_agent_previs_director_path.go` 设置、复制和清除原生路径，`cloud_agent_previs_director_sampling.go` 同步 V3 曲线求值，`cloud_agent_previs_director_camera.go` 将世界运镜语义写入原生机位。前端 `core/world/camera-moves.ts` 适配主体采样并复用世界求值器，`world-camera-moves-panel.tsx` 提供人工编辑。部分旧运动自动迁移尚未适配。`scripts/director-agent-contract.mjs` 将服务端写入结果交给 V3 正式校验器及投影核对。
+- `cloud_agent_previs_director_preview.go` 将原生预演请求绑定当前戏段及内容指纹；`lib/canvas/previs/director-preview-source.ts` 对齐 Go JSON 排序与转义。画布实时事件经 `project.tsx` 打开对应导演台，宿主与 `app/host-bridge.ts` 确认最新修订并保存后再编码；复用原生输出、正式素材与画布交付，支持编码取消。`director-preview-contract.mjs` 用真实 Go 返回值核对跨端指纹；`director-preview-chrome-e2e.mjs` 验证实时事件归约、自动打开、正式回写、取消和过期来源拒绝。
+- `cloud_agent_previs_lighting_read.go` 提供原生灯光安全读取与动画口径，`cloud_agent_previs.go` 同步返回目录白名单内的已存材质参数；`cloud_agent_previs_read_material_test.go` 覆盖过期投影、归属筛选与元数据隔离。`cloud_agent_previs_live_test.go` 的 `native-director-workflow`／`native-director-manual-roundtrip` 需显式启用真实模型，覆盖创建及人工保存后的精确续改；浏览器脚本通过 `DIRECTOR_PREVIEW_LIVE_WORKFLOW` 接入其结果，核对实际几何、材质、灯光、动作、视线采样和双渲染器资源计数。
+- `director-desk/src/core/resources/canvas-model-resource.ts`：同源宿主按当前账号解析正式模型资源，Worker 校验自包含 GLB／glTF；`project-resources.ts` 区分文件包与正式素材引用，`scene-models.ts` 保留归一化、源原点、材质及动画。`core/host-session.ts` 在资源校验完成后绑定异步会话。后端 `internal/assets/references.go` 收集 `canvasResourceId`，`internal/canvas/repair_purged_media.go` 保留失效原生身份并明确拒绝保存。
+- `services/director-model-import.ts`：宿主校验本地模型文件包、幂等上传、取消与账号隔离；只依赖消息合同，通过独立 Worker 复用导演台校验。`core/resources/model-archive.ts` 定义正式文件包编码，`model-import-worker.ts` 处理后台编解码；`canvas-model-import.ts` 与 `model-import-dialog.tsx` 完成上传确认后一次放置。资源读取同时支持原 GLB／glTF 与含关联文件的正式包。
+- `services/director-model-library.ts`：素材库模型转为正式文件引用，拒绝归档和本地未同步文件。`CanvasDirectorWorkbench` 打开宿主素材选择器，确认时重新读取服务端素材；`canvas-model-import.ts` 校验选择回复并复用导入预览，取消或会话变化不放置对象。
+- `core/resources/scene-models.ts` 共享真实实例的校正逻辑计算静态局部包围盒，并按当前工程配置缓存；`integration/previs-model-bounds.ts` 在交付快照刷新可重建元数据。`cloud_agent_previs_model_bounds.go` 提供 Agent 模型静态尺寸及旋转／负缩放后的世界范围，贴地复用相同八角点变换。
+- `director-desk/src/core/world/modeling.ts`：原生造型／网格的草稿、静态资产转换和单次事务写入；`SceneModels.readStaticModel` 隔离读取已校正及节点精修后的导入道具，转换结束释放实例，不修改源资源。`features/modeling/world-modeling-dialog.tsx` 按需加载已有精修组件、隔离操作、检查旧工程和控制退场卸载。原工作台与 V3 复用 `previs-sculpt-editor.tsx`／`previs-mesh-editor.tsx`，V3 保留内联主数据。`scripts/director-modeling-chrome-e2e.mjs` 联动 `cloud_agent_previs_modeling_roundtrip_test.go`，核对人工 → Agent 写路径 → 原生渲染的真实往返及预览上下文释放。
+- `scripts/director-video-chrome-e2e.mjs`：复用隔离本地产品验收会话，创建独立真实画布并验收旧语义运镜迁移和整场视频回写。`director-workflow-actions.mjs` 通过控件添加角色、道具、走位、动作分割／拖动／裁剪及机位运镜；核对服务端权威文档、正式素材、镜头引用、连线、下载后的尺寸与时长、中间帧解码及刷新播放，不以宿主模拟回调代替媒体链路。
+- `director-desk/src/core/exporting/render-pass.ts`：V3 成片／白模／深度／法线／真实骨架的共享输出出口，数据目标绕过色彩编码与后期，固定深度范围并恢复材质、可见性及渲染器状态。`previs-depth-material.ts` 供新旧引擎共用深度着色器；`previs-render-modes.ts` 统一模式校验与名称。`director-channels-chrome-e2e.mjs` 验证实际像素、PNG 与三种控制视频的正式回写／下载解码以及资源计数。宿主及 `use-canvas-previs.ts` 将控制视频单独保存，不写成片引用或普通参考连线。
+- `components/canvas/previs/previs-world-toolbar.tsx` 与 `previs-asset-browser.tsx`：五项面板导航、资产分类与连续添加，复用现有目录和添加构造器；组合、保存与画布输出仍由工作台协调。
+- `previs-sequencer.tsx`：时间导航、轨道范围、角色动作／路径／运镜片段与关键帧操作；`previs-camera-motion-preview.tsx` 使用真实运镜求值器生成候选示意。
+- `use-previs-free-navigation.ts` 与 `lib/canvas/previs/previs-free-navigation.ts`：显式漫游的键盘生命周期及米制观察相机运动，按需视口仅在持续按键时续帧。
+- `previs-camera-monitor.tsx`：独立监看机位、浮窗移动与捕捉会话释放；`previs-viewport-capture.ts` 共用渲染出口，监看可覆盖机位，截图／录制默认仍按活动镜头绑定取景。
+
+## MemHub 公司凭据
+
+统一退出入口为 `handler/auth_oidc.go` 的 `/api/auth/oidc/backchannel-logout`；`auth/oidc_logout.go` 负责通知验签和身份范围摘要，`auth/oidc.go` 在登录回调同时绑定主体和可选 sid 范围；`repository/oidc_logout.go` 串行处理双重撤销检查和会话删除。Schema 124、125 在 `database/migrations.go` 登记撤销水位表、会话及主体字段，125 撤销缺少主体绑定的旧 OIDC 会话。
+
+历史 OIDC 账号待重新授权判断位于 `auth/memhub.go`，由 `app/memhub.go` 与 `app/user_groups.go` 在模型准入和执行时校验。公司独立页面外壳为 `pages/auth/memhub-scene.tsx`；凭据组件包含无 Token 申请指引。
+
+`auth/memhub.go` 处理授权会话、POST 领取、Schema 校验与精确选择；`app/memhub.go` 处理账号策略、渠道地址、任务绑定和用户功能展示；`repository/memhub.go` 持久化身份范围和授权。`handler/auth_oidc.go` 提供公司发起与本人凭据接口。Schema 113 位于 `database/migrations.go`。前端入口为 `pages/auth/memhub.tsx`，凭据选择组件为 `components/auth/memhub-credentials-pane.tsx`，API 在 `services/api/memhub.ts`。
+
 ## 音频节点本机分离
 
 - 工具注册：`web/src/lib/canvas/tool-registry/definitions/node-hover-tools.tsx`；交互面板：`web/src/components/canvas/canvas-audio-stem-dialog.tsx`；画布写回、取消与会话检查：`web/src/pages/canvas/use-canvas-audio-stem.ts`。
@@ -219,6 +287,8 @@ description: 从产品功能快速定位主要代码入口
 这是一张入口地图，不罗列所有文件。先找到功能所属层，再沿调用关系阅读。
 
 ## 前端页面
+
+世界工作台打开状态由画布页通过 `AgentCanvasContext.worldWorkbenchOpen` 发布到 `use-global-agent-store.ts`；全局Agent面板据此隐藏浮动入口，复用视频的暂停逻辑和Live2D的可见性暂停，保留对话、运行和工作台自己的Agent入口。`web/scripts/director-world-performance-chrome-e2e.mjs` 区分监看收起／展开并可输出CPU采样，包含后台视频冻结、工作台入口打开面板与返回画布恢复形象的真实路由检查。
 
 头像裁剪复用 `components/image-crop-dialog.tsx`，原画布裁剪入口保留同一组件合同；`services/profile-avatar.ts` 校验 1:1 区域、导出有界 PNG，`lib/default-user-avatars.ts` 定义系统头像目录，`UserAvatar` 统一渲染系统预设或个人图片。schema v52 增加系统头像选择。
 

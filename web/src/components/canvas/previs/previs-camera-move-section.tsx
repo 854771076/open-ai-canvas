@@ -1,6 +1,7 @@
 import { App, Button, InputNumber, Select } from "antd";
 import { Clapperboard, Plus, Route, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { PrevisCameraMotionPreview } from "./previs-camera-motion-preview";
 
 import { addPrevisCameraMoves, buildPrevisCameraRecipeMoves, createPrevisCameraMove } from "@/lib/canvas/previs/previs-camera-moves";
 import { PREVIS_PATH_EASINGS } from "@/lib/canvas/previs/previs-motion-path";
@@ -51,6 +52,12 @@ export function PrevisCameraMoveSection({
     const activeSubject = subjects.some((item) => item.id === subjectId) ? subjectId : undefined;
     const moves = camera.moves ?? [];
     const needsSubject = info.subject === "required" && !activeSubject;
+    const candidate = useMemo(() => {
+        if (needsSubject) return null;
+        const move = createPrevisCameraMove({ technique, start, duration: duration ?? undefined, subjectId: info.subject === "none" ? undefined : activeSubject, params, easing: easing === "smooth" ? undefined : easing }, shotDuration);
+        const previewCamera = addPrevisCameraMoves(camera, [move]);
+        return previewCamera ? { camera: previewCamera, move } : null;
+    }, [needsSubject, camera, technique, start, duration, info.subject, activeSubject, params, easing, shotDuration]);
 
     const commit = (next: PrevisCameraMoveSegment[]) => {
         const updated = addPrevisCameraMoves(camera, next);
@@ -62,7 +69,7 @@ export function PrevisCameraMoveSection({
     };
     const add = () => {
         if (needsSubject) return;
-        commit([createPrevisCameraMove({ technique, start, duration: duration ?? undefined, subjectId: info.subject === "none" ? undefined : activeSubject, params, easing: easing === "smooth" ? undefined : easing }, shotDuration)]);
+        commit([candidate?.move ?? createPrevisCameraMove({ technique, start, duration: duration ?? undefined, subjectId: info.subject === "none" ? undefined : activeSubject, params, easing: easing === "smooth" ? undefined : easing }, shotDuration)]);
     };
     const applyRecipe = (recipe: PrevisCameraRecipe) => {
         const built = buildPrevisCameraRecipeMoves(recipe, { start, duration: remaining, subjectId: recipe.subject === "none" ? undefined : activeSubject, shotDuration });
@@ -116,6 +123,7 @@ export function PrevisCameraMoveSection({
 
     return (
         <div className="pv-travel pv-camera-move">
+            {candidate && <PrevisCameraMotionPreview scene={scene} camera={candidate.camera} start={candidate.move.start} duration={candidate.move.duration} />}
             {PREVIS_CAMERA_TECHNIQUE_GROUPS.map((group) => (
                 <div key={group.id} className="pv-camera-move__group">
                     <span className="pv-camera-move__group-label">{group.label}</span>

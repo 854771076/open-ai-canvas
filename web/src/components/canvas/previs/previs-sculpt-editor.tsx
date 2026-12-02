@@ -97,7 +97,23 @@ export function previsSculptShapeExample(shape: PrevisSculptShape, id = "body"):
 }
 const DEFAULT: PrevisSculptRecipe = { version: 1, parts: [previsSculptShapeExample("blob")] };
 
-export function PrevisSculptEditor({ initial, name: initialName, onClose, onConfirm }: { initial?: PrevisSculptRecipe; name?: string; onClose: () => void; onConfirm: (recipe: PrevisSculptRecipe, name: string) => void }) {
+export function PrevisSculptEditor({
+    initial,
+    name: initialName,
+    className,
+    open = true,
+    afterClose,
+    onClose,
+    onConfirm,
+}: {
+    initial?: PrevisSculptRecipe;
+    name?: string;
+    className?: string;
+    open?: boolean;
+    afterClose?: () => void;
+    onClose: () => void;
+    onConfirm: (recipe: PrevisSculptRecipe, name: string) => void;
+}) {
     const [recipe, setRecipe] = useState(() => {
             const result = normalizePrevisSculptRecipe(initial ?? DEFAULT);
             return result.ok ? result.recipe : DEFAULT;
@@ -107,6 +123,7 @@ export function PrevisSculptEditor({ initial, name: initialName, onClose, onConf
         [shape, setShape] = useState<PrevisSculptShape>("box");
     const [error, setError] = useState(""),
         [json, setJson] = useState(JSON.stringify(recipe, null, 2));
+    const [submitError, setSubmitError] = useState("");
     const [group, setGroup] = useState<Group>();
     const owned = useRef(new Set<Group>());
     const pending = useRef<Group | undefined>(undefined);
@@ -208,7 +225,7 @@ export function PrevisSculptEditor({ initial, name: initialName, onClose, onConf
         </label>
     );
     return (
-        <AppModal open flush width="min(1180px, 96vw)" title={null} footer={null} onCancel={onClose} mask={{ closable: false }}>
+        <AppModal open={open} afterClose={afterClose} flush className={className} width="min(1180px, 96vw)" title="自由造型" styles={{ header: { display: "none" } }} footer={null} onCancel={onClose} mask={{ closable: false }}>
             <div className="previs-modeling" data-canvas-no-zoom data-canvas-wheel-scroll>
                 <header className="previs-modeling__header">
                     <h2>自由造型</h2>
@@ -292,6 +309,7 @@ export function PrevisSculptEditor({ initial, name: initialName, onClose, onConf
                         }
                     />
                 ) : null}
+                {submitError ? <Alert type="error" showIcon title={submitError} /> : null}
                 <div className="previs-modeling__body">
                     <div className="previs-modeling__preview">
                         {/* 与网格编辑器一致，忽略弹窗入场缩放，按真实布局尺寸测量预览。 */}
@@ -417,7 +435,12 @@ export function PrevisSculptEditor({ initial, name: initialName, onClose, onConf
                         type="primary"
                         disabled={!ready || !name.trim() || Boolean(error) || json !== JSON.stringify(recipe, null, 2)}
                         onClick={() => {
-                            onConfirm(recipe, name.trim());
+                            setSubmitError("");
+                            try {
+                                onConfirm(recipe, name.trim());
+                            } catch (error) {
+                                setSubmitError(error instanceof Error ? error.message : "造型保存失败，请重试");
+                            }
                         }}
                     >
                         确认造型

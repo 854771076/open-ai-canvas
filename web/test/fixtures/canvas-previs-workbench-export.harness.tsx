@@ -95,9 +95,14 @@ function deferred<T>() {
 }
 async function render() {
     await act(async () => root!.render(<CanvasPrevisWorkbench open={open} canvasId={canvasId} scene={scene} imageNodes={[]} onboardingScope="" onClose={silent} onChange={silent} onApply={apply} onAddToCanvas={addToCanvas} onDeleteImageNode={silent} />));
+    // 截图入口收进真实输出抽屉；先通过用户可见按钮展开，再验收截图副作用。
+    if (open && !document.querySelector('button[title^="截图："]')) {
+        const output = container.querySelector<HTMLButtonElement>('button[aria-label="导出与回写"]');
+        await act(async () => output?.click());
+    }
 }
 function screenshotButton() {
-    const button = container.querySelector<HTMLButtonElement>('button[title^="截图："]');
+    const button = document.querySelector<HTMLButtonElement>('button[title^="截图："]');
     expect(button).not.toBeNull();
     return button!;
 }

@@ -74,7 +74,12 @@ import { PrevisAddDialog, type PrevisAddKind, type PrevisAddResult } from "./pre
 import { ConfigProvider, Dropdown } from "antd";
 import { getAntThemeConfig } from "@/lib/app-theme";
 import { formatPrevisTimeOfDay } from "@/lib/canvas/previs/previs-world";
-import { PrevisWorldToolbar } from "./previs-world-toolbar";
+import { PrevisWorldToolbar, type PrevisDirectorPanel, type PrevisAgentControls } from "./previs-world-toolbar";
+import { PrevisAssetBrowser } from "./previs-asset-browser";
+import { PrevisCameraMonitor } from "./previs-camera-monitor";
+import { AppDrawer } from "@/components/ui/product/app-drawer";
+import { PrevisCameraMoveSection } from "./previs-camera-move-section";
+import "./previs-director.css";
 import type { PrevisPropCategoryId } from "@/lib/canvas/previs/previs-prop-catalog";
 
 /** 场景面板顶部的四个添加入口，都打开同一个带预览的弹窗。 */
@@ -140,6 +145,7 @@ export function CanvasPrevisWorkbench({
     onAddToCanvas,
     onDeleteImageNode,
     onFlush,
+    agent,
 }: {
     open: boolean;
     canvasId?: string;
@@ -153,6 +159,7 @@ export function CanvasPrevisWorkbench({
     onAddToCanvas: (output: PrevisCanvasExport) => Promise<void>;
     onDeleteImageNode: (nodeId: string) => void;
     onFlush?: () => void | Promise<void>;
+    agent?: PrevisAgentControls;
 }) {
     const { message, modal } = App.useApp();
     // 建模浮层使用应用主题，与 portal 继承的 CSS token 保持一致，避免深色应用中浅色控件文字消失。
@@ -168,6 +175,7 @@ export function CanvasPrevisWorkbench({
         return match ? decodeURIComponent(match[1]) : undefined;
     }, [canvasId]);
     const viewportRef = useRef<PrevisViewportHandle>(null);
+    const agentDockWidth = agent?.dockWidth ?? 0;
     const modelInputRef = useRef<HTMLInputElement>(null);
     const [draft, setDraft] = useState<PrevisScene | null>(null);
     const [history, setHistory] = useState<PrevisScene[]>([]);
@@ -208,7 +216,11 @@ export function CanvasPrevisWorkbench({
     const outputLockRef = useRef(false);
     const [screenRecording, setScreenRecording] = useState<"shot" | "window" | null>(null);
     const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+    const [outputOpen, setOutputOpen] = useState(false);
+    const [navigationEnabled, setNavigationEnabled] = useState(false);
+    const [navigationSpeed, setNavigationSpeed] = useState(3);
     const [monitorOpen, setMonitorOpen] = useState(false);
+    const [shotMonitorOpen, setShotMonitorOpen] = useState(false);
     const monitorRef = useRef<PrevisMonitorHandle | null>(null);
     const windowRecorderRef = useRef<{ stop: () => void } | null>(null);
     const recordAbortRef = useRef<AbortController | null>(null);
@@ -226,17 +238,16 @@ export function CanvasPrevisWorkbench({
     const [scenePanelOpen, setScenePanelOpen] = useState(false);
     // 桌面端侧栏常驻，可收起换取沉浸视口；窄屏下改为 scenePanelOpen/inspectorOpen 控制的浮层。
     // 世界视口全屏：对象列表默认收起，从左侧工具条「列表」打开。
-    const [sceneDocked, setSceneDocked] = useState(false);
+    const [sceneDocked, setSceneDocked] = useState(true);
+    const [directorPanel, setDirectorPanel] = useState<PrevisDirectorPanel>("scene");
     const [inspectorDocked, setInspectorDocked] = useState(true);
-    const [compactLayout, setCompactLayout] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 860px)").matches);
+    const [compactLayout, setCompactLayout] = useState(() => typeof window !== "undefined" && window.innerWidth - agentDockWidth <= 860);
     useEffect(() => {
-        if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-        const media = window.matchMedia("(max-width: 860px)");
-        const update = () => setCompactLayout(media.matches);
+        const update = () => setCompactLayout(window.innerWidth - agentDockWidth <= 860);
         update();
-        media.addEventListener("change", update);
-        return () => media.removeEventListener("change", update);
-    }, []);
+        window.addEventListener("resize", update);
+        return () => window.removeEventListener("resize", update);
+    }, [agentDockWidth]);
     const [onboardingRestartSignal, setOnboardingRestartSignal] = useState(0);
     const mode = usePrevisWorkbenchStore((state) => state.mode);
     const setMode = usePrevisWorkbenchStore((state) => state.setMode);
@@ -271,6 +282,7 @@ export function CanvasPrevisWorkbench({
     const selectSceneObject = useCallback(
         (id: string) => {
             setSelectedObjectId(id);
+            setScenePanelOpen(false);
             setSelectedCameraId(null);
             setSelectedBone(null);
             setInspectorOpen(true);
@@ -283,6 +295,7 @@ export function CanvasPrevisWorkbench({
             setSelectedObjectId(null);
             setSelectedLightId(null);
             setSelectedCameraId(id);
+            setScenePanelOpen(false);
             setSelectedBone(null);
             // CAM hides camera gizmos; keep the editable scene view so the selected camera is visible.
             setViewMode("free");
@@ -845,6 +858,18 @@ export function CanvasPrevisWorkbench({
 
     /** 统一的「添加到场景」弹窗：选项 + 实时预览，确认后才写入场景。 */
     const [addDialog, setAddDialog] = useState<{ open: boolean; kind: PrevisAddKind; category?: PrevisPropCategoryId }>({ open: false, kind: "actor" });
+    useEffect(() => {
+        if (!open || viewMode !== "free" || trajectoryDrawing || addDialog.open || meshEditor || sculptEditor || outputOpen || agent?.open) setNavigationEnabled(false);
+    }, [open, viewMode, trajectoryDrawing, addDialog.open, meshEditor, sculptEditor, outputOpen, agent?.open]);
+    useEffect(() => {
+        const stop = () => setNavigationEnabled(false);
+        window.addEventListener("blur", stop);
+        document.addEventListener("visibilitychange", stop);
+        return () => {
+            window.removeEventListener("blur", stop);
+            document.removeEventListener("visibilitychange", stop);
+        };
+    }, []);
     /** 打开右侧「世界」页：取消选择，展开属性面板。 */
     const openWorldSettings = () => {
         setSelectedObjectId(null);
@@ -894,8 +919,8 @@ export function CanvasPrevisWorkbench({
             message.success(`已加入「${result.light.name}」`);
             return;
         }
-        commit((current) => ({ ...current, cameras: [...current.cameras, result.camera] }));
-        if (activeShot) updateShot(activeShot.id, { cameraId: result.camera.id });
+        // 新建机位和绑定镜头作为同一次编辑，撤销时不能留下半个操作。
+        commit((current) => ({ ...current, cameras: [...current.cameras, result.camera], shots: current.shots.map((shot) => (shot.id === activeShot?.id ? { ...shot, cameraId: result.camera.id } : shot)) }));
         selectSceneCamera(result.camera.id);
         message.success(`已加入「${result.camera.name}」，可直接拖动机位；点底部 CAM 查看取景`);
     };
@@ -987,9 +1012,11 @@ export function CanvasPrevisWorkbench({
      * 没有选中对象时的 Delete 仍然交还给浏览器。
      */
     const runShortcut = (action: PrevisShortcutAction): boolean => {
-        if (meshEditor || sculptEditor) return false;
+        if (meshEditor || sculptEditor || addDialog.open || outputOpen) return false;
+        if (navigationEnabled && (action.kind === "focus-selected" || action.kind === "frame-scene")) return false;
         switch (action.kind) {
             case "transform-mode":
+                setNavigationEnabled(false);
                 setTransformMode(action.mode);
                 return true;
             case "delete-selected":
@@ -1015,6 +1042,19 @@ export function CanvasPrevisWorkbench({
                 updateObject(selectedObject.id, { visible: !selectedObject.visible });
                 return true;
             case "deselect":
+                if (navigationEnabled) {
+                    setNavigationEnabled(false);
+                    return true;
+                }
+                if (trajectoryDrawing) {
+                    setTrajectoryDrawing(false);
+                    setTrajectoryDraft([]);
+                    return true;
+                }
+                if (shortcutHelpOpen) {
+                    setShortcutHelpOpen(false);
+                    return true;
+                }
                 if (!selectedObjectId && !selectedLightId && !selectedBone) return false;
                 setSelectedObjectId(null);
                 setSelectedLightId(null);
@@ -1053,6 +1093,10 @@ export function CanvasPrevisWorkbench({
     useEffect(() => {
         if (!open) return;
         const onKeyDown = (event: KeyboardEvent) => {
+            if (event.defaultPrevented || event.isComposing) return;
+            // 时间线删除后的焦点仍属于时间线，不能冒泡成场景对象删除。
+            if ((event.key === "Delete" || event.key === "Backspace") && (event.repeat || (event.target as Element | null)?.closest?.(".previs-sequencer"))) return;
+            if ((event.target as Element | null)?.closest?.('[role="dialog"], .ant-dropdown, .ant-select-dropdown, .canvas-agent-panel')) return;
             const action = resolvePrevisShortcut({
                 key: event.key,
                 ctrlKey: event.ctrlKey,
@@ -1800,7 +1844,7 @@ export function CanvasPrevisWorkbench({
 
     return (
         <ConfigProvider theme={PREVIS_LIGHT_ANT_THEME}>
-            <div data-canvas-previs-workbench data-canvas-no-zoom className="previs-desk is-floating fixed inset-0 z-[var(--z-toast)] flex min-h-0 min-w-0 flex-col overflow-hidden" style={workbenchThemeStyle}>
+            <div data-canvas-previs-workbench data-canvas-no-zoom className="previs-desk is-floating fixed inset-0 z-[var(--z-toast)] flex min-h-0 min-w-0 flex-col overflow-hidden" style={{ ...workbenchThemeStyle, right: agentDockWidth }}>
                 <header className="previs-desk-header">
                     <div className="pv-float-group pv-float-group--left">
                         <button type="button" className="previs-desk-icon-button" aria-label="关闭世界引擎" title="关闭世界引擎" onClick={closeWorkbench}>
@@ -1864,331 +1908,490 @@ export function CanvasPrevisWorkbench({
                             </button>
                         ) : null}
                         <Select className="previs-desk-header-select" aria-label="预览模式" value={renderMode} options={renderModeOptions} onChange={(value: PrevisRenderMode) => setRenderMode(value)} size="small" />
-                        <button type="button" className="previs-desk-header-action" title="截图：当前渲染模式 · 镜头摄影机 (P)" disabled={capturing} onClick={() => void downloadShotScreenshot()}>
-                            <Aperture className="size-3.5" />
-                            截图
+                        <button type="button" className="previs-desk-header-action" aria-label="同屏监看" title="同屏监看" aria-pressed={shotMonitorOpen} onClick={() => setShotMonitorOpen((value) => !value)}>
+                            <MonitorUp className="size-3.5" />
+                            同屏监看
                         </button>
-                        {screenRecording ? (
-                            <button type="button" className="previs-desk-header-action is-recording" aria-pressed onClick={stopScreenRecording}>
-                                <RecordDot className="size-3.5" />
+                        {outputStage && (
+                            <span role="status" className="previs-desk-save">
+                                {outputStage}
+                            </span>
+                        )}
+                        {screenRecording && (
+                            <button type="button" className="previs-desk-header-action is-recording" onClick={stopScreenRecording}>
                                 停止录制
                             </button>
-                        ) : (
-                            <Dropdown
-                                trigger={["click"]}
-                                placement="bottomRight"
-                                classNames={{ root: "previs-add-menu-overlay" }}
-                                menu={{
-                                    items: [
-                                        { key: "shot", label: "录制镜头画面（镜头摄影机，按镜头时长）", disabled: recording || depthExporting, onClick: () => void recordShotToFile() },
-                                        { key: "window", label: "录制世界引擎窗口（含面板与操作过程）", onClick: () => void recordWindowToFile() },
-                                    ],
-                                }}
-                            >
-                                <button type="button" className="previs-desk-header-action" title="录制镜头画面或世界引擎窗口">
-                                    <RecordDot className="size-3.5" />
-                                    录屏
-                                </button>
-                            </Dropdown>
                         )}
-                        <button type="button" className={`previs-desk-header-action ${monitorOpen ? "is-active" : ""}`} aria-pressed={monitorOpen} title={monitorOpen ? "关闭第二屏监看" : "投放到第二屏幕：独立窗口显示镜头画面"} onClick={toggleMonitor}>
-                            <MonitorUp className="size-3.5" />
-                            {monitorOpen ? "关闭监看" : "第二屏"}
+                        <button type="button" className="previs-desk-header-action is-primary" aria-label="导出与回写" onClick={() => setOutputOpen(true)}>
+                            导出与回写
                         </button>
-                        <button
-                            type="button"
-                            className="previs-desk-header-action"
-                            onClick={() => void exportClayVideo()}
-                            disabled={recording || depthExporting || screenRecording === "shot"}
-                            aria-busy={recording}
-                            title="录制白膜视频（镜头摄影机），在浏览器转成 MP4 后回写画布；录制时请保持标签页可见"
-                        >
-                            <Video className="size-3.5" />
-                            {recording ? (outputStage ?? "录制中…") : "生成白膜"}
-                        </button>
-                        <button
-                            type="button"
-                            className="previs-desk-header-action"
-                            onClick={() => void exportDepthPass()}
-                            disabled={recording || depthExporting || screenRecording === "shot"}
-                            aria-busy={depthExporting}
-                            title="捕捉深度图与深度视频（近白远黑，镜头摄影机），在浏览器转成 MP4 后回写画布；录制时请保持标签页可见"
-                        >
-                            <Layers className="size-3.5" />
-                            {depthExporting ? (outputStage ?? "捕捉中…") : "深度捕捉"}
-                        </button>
-                        <button type="button" className="previs-desk-header-action is-primary" onClick={() => void applyToCanvas()} disabled={saving}>
-                            <Save className="size-3.5" />
-                            回写构图
-                        </button>
+                        <AppDrawer title="导出与回写" open={outputOpen} onClose={() => setOutputOpen(false)} styles={{ body: workbenchThemeStyle }}>
+                            <div className="pv-director-output-menu" data-canvas-no-zoom>
+                                <p>
+                                    <strong>{activeShot.name}</strong> · {activeCamera?.name} · {activeShot.duration}s · {previsAspectOption(activeShot.aspectRatio).label}
+                                </p>
+                                <p>构图与白模用于生成参考；深度用于控制。截图下载到本机，回写结果加入画布。</p>
+                                <button type="button" className="previs-desk-header-action" title="截图：当前渲染模式 · 镜头摄影机 (P)" disabled={capturing} onClick={() => void downloadShotScreenshot()}>
+                                    <Aperture className="size-3.5" />
+                                    截图
+                                </button>
+                                {screenRecording ? (
+                                    <button type="button" className="previs-desk-header-action is-recording" aria-pressed onClick={stopScreenRecording}>
+                                        <RecordDot className="size-3.5" />
+                                        停止录制
+                                    </button>
+                                ) : (
+                                    <Dropdown
+                                        trigger={["click"]}
+                                        placement="bottomRight"
+                                        classNames={{ root: "previs-add-menu-overlay" }}
+                                        menu={{
+                                            items: [
+                                                { key: "shot", label: "录制镜头画面（镜头摄影机，按镜头时长）", disabled: recording || depthExporting, onClick: () => void recordShotToFile() },
+                                                { key: "window", label: "录制世界引擎窗口（含面板与操作过程）", onClick: () => void recordWindowToFile() },
+                                            ],
+                                        }}
+                                    >
+                                        <button type="button" className="previs-desk-header-action" title="录制镜头画面或世界引擎窗口">
+                                            <RecordDot className="size-3.5" />
+                                            录屏
+                                        </button>
+                                    </Dropdown>
+                                )}
+                                <button
+                                    type="button"
+                                    className={`previs-desk-header-action ${monitorOpen ? "is-active" : ""}`}
+                                    aria-pressed={monitorOpen}
+                                    title={monitorOpen ? "关闭第二屏监看" : "投放到第二屏幕：独立窗口显示镜头画面"}
+                                    onClick={toggleMonitor}
+                                >
+                                    <MonitorUp className="size-3.5" />
+                                    {monitorOpen ? "关闭监看" : "第二屏"}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="previs-desk-header-action"
+                                    onClick={() => void exportClayVideo()}
+                                    disabled={recording || depthExporting || screenRecording === "shot"}
+                                    aria-busy={recording}
+                                    title="录制白膜视频（镜头摄影机），在浏览器转成 MP4 后回写画布；录制时请保持标签页可见"
+                                >
+                                    <Video className="size-3.5" />
+                                    {recording ? (outputStage ?? "录制中…") : "生成白膜"}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="previs-desk-header-action"
+                                    onClick={() => void exportDepthPass()}
+                                    disabled={recording || depthExporting || screenRecording === "shot"}
+                                    aria-busy={depthExporting}
+                                    title="捕捉深度图与深度视频（近白远黑，镜头摄影机），在浏览器转成 MP4 后回写画布；录制时请保持标签页可见"
+                                >
+                                    <Layers className="size-3.5" />
+                                    {depthExporting ? (outputStage ?? "捕捉中…") : "深度捕捉"}
+                                </button>
+                                <button type="button" className="previs-desk-header-action is-primary" onClick={() => void applyToCanvas()} disabled={saving}>
+                                    <Save className="size-3.5" />
+                                    回写构图
+                                </button>
+                            </div>
+                        </AppDrawer>
                     </div>
                 </header>
 
                 <div className={`pv-layout ${sceneDocked ? "" : "is-scene-collapsed"} ${inspectorDocked ? "" : "is-inspector-collapsed"}`}>
                     <PrevisWorldToolbar
-                        busy={recording || depthExporting}
-                        active={{
-                            world: !selectedObject && !selectedLight && sceneTab === "world" && inspectorDocked,
-                            shot: !selectedObject && !selectedLight && sceneTab === "shot" && inspectorDocked,
-                            animate: mode === "animate",
-                            list: compactLayout ? scenePanelOpen : sceneDocked,
-                            shortcuts: shortcutHelpOpen,
+                        panel={directorPanel}
+                        expanded={compactLayout ? scenePanelOpen : sceneDocked}
+                        shortcutsOpen={shortcutHelpOpen}
+                        onSelect={(panel) => {
+                            const expanded = compactLayout ? scenePanelOpen : sceneDocked;
+                            const nextOpen = panel !== directorPanel || !expanded;
+                            setDirectorPanel(panel);
+                            if (compactLayout) {
+                                setScenePanelOpen(nextOpen);
+                                if (nextOpen) setInspectorOpen(false);
+                            } else setSceneDocked(nextOpen);
+                            if (panel === "moves" && nextOpen) enterAnimationMode();
                         }}
-                        onAction={(action) => {
-                            if (action === "world") openWorldSettings();
-                            else if (action === "shot") openShotSettings();
-                            else if (action === "layout") openAddDialog("layout");
-                            else if (action === "building") openAddDialog("prop", "base");
-                            else if (action === "nature") openAddDialog("prop", "plant");
-                            else if (action === "base") openAddDialog("prop", "base");
-                            else if (action === "mesh") void openMeshEditor();
-                            else if (action === "sculpt") openSculptEditor();
-                            else if (action === "actor") openAddDialog("actor");
-                            else if (action === "camera") openAddDialog("camera");
-                            else if (action === "animate") mode === "animate" ? setMode("layout") : enterAnimationMode();
-                            else if (action === "clay") void exportClayVideo();
-                            else if (action === "depth") void exportDepthPass();
-                            else if (action === "list") compactLayout ? setScenePanelOpen((value) => !value) : setSceneDocked((value) => !value);
-                            else if (action === "shortcuts") setShortcutHelpOpen((value) => !value);
+                        onToggleShortcuts={() => setShortcutHelpOpen((value) => !value)}
+                        agent={{
+                            open: Boolean(agent?.open),
+                            dockWidth: agentDockWidth,
+                            unavailableReason: agent?.unavailableReason || (!agent?.onToggle ? "本地复现台未绑定真实画布，请从画布打开导演台后使用 Agent" : undefined),
+                            onToggle: agent?.onToggle
+                                ? () => {
+                                      stagedTransaction.end("commit");
+                                      setNavigationEnabled(false);
+                                      agent.onToggle?.();
+                                  }
+                                : undefined,
                         }}
                     />
                     {/* LEFT: Scene Entity List */}
-                    <aside className={`pv-panel pv-panel--left thin-scrollbar ${scenePanelOpen ? "is-open" : ""}`}>
-                        <div className="pv-panel-header">
-                            <div className="pv-panel-header__title">
-                                <span className="pv-panel-header__label">场景</span>
-                                <span className="pv-panel-header__count">{draft.objects.length + draft.cameras.length}</span>
+                    <aside
+                        id="previs-director-panel"
+                        className={`pv-panel pv-panel--left thin-scrollbar ${scenePanelOpen ? "is-open" : ""}`}
+                        onClickCapture={(event) => {
+                            // 左侧面板是命令和场景选择；指针操作后释放按钮焦点，数字工具键即可接续。
+                            // 键盘激活保留焦点；portal 内的弹窗不属于此面板，不干预其焦点管理。
+                            const button = (event.target as Element).closest("button");
+                            if (button && event.currentTarget.contains(button)) releasePrevisFocusAfterPointer({ detail: event.detail, currentTarget: button });
+                        }}
+                    >
+                        <div hidden={directorPanel !== "assets" && directorPanel !== "cameras"}>
+                            <div className="pv-panel-header">
+                                <strong>{directorPanel === "cameras" ? "添加机位" : "资产"}</strong>
+                                <button
+                                    type="button"
+                                    className="pv-icon-btn"
+                                    aria-label="收起资产面板"
+                                    onClick={() => {
+                                        setSceneDocked(false);
+                                        setScenePanelOpen(false);
+                                    }}
+                                >
+                                    <X className="size-4" />
+                                </button>
                             </div>
-                            <div className="pv-panel-header__actions">
-                                <button type="button" className="pv-icon-btn" aria-label="添加到场景" title="添加角色、道具、灯光或机位" onClick={() => openAddDialog("actor")}>
-                                    <Plus className="size-4" />
+                            <PrevisAssetBrowser
+                                camerasOnly={directorPanel === "cameras"}
+                                visible={(directorPanel === "assets" || directorPanel === "cameras") && (compactLayout ? scenePanelOpen : sceneDocked)}
+                                counts={addCounts}
+                                onAdd={confirmAddDialog}
+                                onPreview={openAddDialog}
+                                onSculpt={() => openSculptEditor()}
+                                onMesh={() => void openMeshEditor()}
+                                onImport={() => modelInputRef.current?.click()}
+                                readView={() => viewportRef.current?.readCameraTransform() ?? null}
+                            />
+                        </div>
+                        {directorPanel === "moves" && (
+                            <div className="pv-director-browser">
+                                <strong>运镜</strong>
+                                <label>
+                                    编辑机位
+                                    <select className="pv-director-input" aria-label="编辑运镜机位" value={inspectorCamera?.id ?? ""} onChange={(event) => setSelectedCameraId(event.target.value)}>
+                                        {draft.cameras.map((camera) => (
+                                            <option key={camera.id} value={camera.id}>
+                                                {camera.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <p className="previs-inspector-note">
+                                    当前镜头：{activeShot.name} · 绑定机位：{activeCamera?.name}
+                                </p>
+                                {inspectorCamera && inspectorCamera.id !== activeShot.cameraId && (
+                                    <button type="button" className="pv-btn" onClick={() => updateShot(activeShot.id, { cameraId: inspectorCamera.id })}>
+                                        将此机位用于当前镜头
+                                    </button>
+                                )}
+                                {inspectorCamera && (
+                                    <PrevisCameraMoveSection
+                                        key={inspectorCamera.id}
+                                        camera={inspectorCamera}
+                                        scene={draft}
+                                        playhead={playhead}
+                                        shotDuration={activeShot.duration}
+                                        onChange={(moves) => commit((current) => ({ ...current, cameras: current.cameras.map((item) => (item.id === inspectorCamera.id ? { ...item, moves } : item)) }))}
+                                    />
+                                )}
+                            </div>
+                        )}
+                        {directorPanel === "shots" && (
+                            <div className="pv-director-browser">
+                                <strong>镜头</strong>
+                                <button type="button" className="pv-btn" onClick={addShot}>
+                                    添加镜头
                                 </button>
-                                <button type="button" className="pv-icon-btn pv-panel-close" aria-label="关闭场景面板" title="关闭场景面板" onClick={() => setScenePanelOpen(false)}>
-                                    <X className="size-3.5" />
+                                {draft.shots.map((shot) => (
+                                    <button
+                                        key={shot.id}
+                                        type="button"
+                                        className="pv-director-card"
+                                        aria-pressed={activeShot.id === shot.id}
+                                        onClick={() => {
+                                            commit((current) => ({ ...current, activeShotId: shot.id }));
+                                            setPlayhead(0);
+                                            openShotSettings();
+                                        }}
+                                    >
+                                        <strong>{shot.name}</strong>
+                                        <small>
+                                            {shot.duration}s · {draft.cameras.find((item) => item.id === shot.cameraId)?.name}
+                                        </small>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                        <div hidden={directorPanel !== "scene"}>
+                            <div className="pv-panel-header">
+                                <div className="pv-panel-header__title">
+                                    <span className="pv-panel-header__label">场景</span>
+                                    <span className="pv-panel-header__count">{draft.objects.length + draft.cameras.length}</span>
+                                </div>
+                                <div className="pv-panel-header__actions">
+                                    <button type="button" className="pv-icon-btn" aria-label="添加到场景" title="添加角色、道具、灯光或机位" onClick={() => openAddDialog("actor")}>
+                                        <Plus className="size-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="pv-icon-btn pv-panel-close"
+                                        aria-label="关闭场景面板"
+                                        title="关闭场景面板"
+                                        onClick={() => {
+                                            setScenePanelOpen(false);
+                                            setSceneDocked(false);
+                                        }}
+                                    >
+                                        <X className="size-3.5" />
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="pv-director-actions">
+                                <button type="button" className="pv-btn" onClick={openWorldSettings}>
+                                    世界环境
+                                </button>
+                                <button type="button" className="pv-btn" onClick={() => openAddDialog("layout")}>
+                                    程序化布景
                                 </button>
                             </div>
-                        </div>
-                        <label className="pv-scene-search">
-                            <Search className="size-3.5" />
-                            <input aria-label="搜索场景对象" value={sceneQuery} onChange={(event) => setSceneQuery(event.target.value)} placeholder="搜索对象、机位、灯光…" />
-                            {sceneQuery ? (
-                                <button type="button" aria-label="清除搜索" onClick={() => setSceneQuery("")}>
-                                    <X className="size-3" />
-                                </button>
-                            ) : null}
-                        </label>
-                        <div className="pv-add-row" role="group" aria-label="添加到场景">
-                            {PREVIS_ADD_BUTTONS.map((item) => (
-                                <button key={item.kind} type="button" className="pv-add-row__btn" onClick={() => openAddDialog(item.kind)}>
-                                    <item.icon className="size-3.5" />
-                                    {item.label}
-                                </button>
-                            ))}
-                        </div>
+                            <label className="pv-scene-search">
+                                <Search className="size-3.5" />
+                                <input aria-label="搜索场景对象" value={sceneQuery} onChange={(event) => setSceneQuery(event.target.value)} placeholder="搜索对象、机位、灯光…" />
+                                {sceneQuery ? (
+                                    <button type="button" aria-label="清除搜索" onClick={() => setSceneQuery("")}>
+                                        <X className="size-3" />
+                                    </button>
+                                ) : null}
+                            </label>
+                            <div className="pv-add-row" role="group" aria-label="添加到场景">
+                                {PREVIS_ADD_BUTTONS.map((item) => (
+                                    <button key={item.kind} type="button" className="pv-add-row__btn" onClick={() => openAddDialog(item.kind)}>
+                                        <item.icon className="size-3.5" />
+                                        {item.label}
+                                    </button>
+                                ))}
+                            </div>
 
-                        {visibleSceneActors.length > 0 ? (
+                            {visibleSceneActors.length > 0 ? (
+                                <section className="pv-entity-section">
+                                    <div className="pv-entity-section__label">
+                                        角色{" "}
+                                        <span>
+                                            {visibleSceneActors.length}
+                                            {visibleSceneActors.length !== sceneActors.length ? `/${sceneActors.length}` : ""}
+                                        </span>
+                                    </div>
+                                    {visibleSceneActors.map((actor) => {
+                                        const isSelected = selectedActor?.id === actor.id;
+                                        const color = resolvePrevisActorColor(actor.color);
+                                        return (
+                                            <div key={actor.id} className={`pv-entity-row ${isSelected ? "pv-entity-row--active" : ""}`}>
+                                                <button type="button" className="pv-entity-row__main" onMouseDown={stopPrevisEntityPointer} onPointerDown={stopPrevisEntityPointer} onClick={() => selectSceneObject(actor.id)} aria-pressed={isSelected}>
+                                                    <span className="pv-entity-row__avatar" style={{ background: color }}>
+                                                        <UserRound className="size-3" />
+                                                    </span>
+                                                    <span className="pv-entity-row__info">
+                                                        <span className="pv-entity-row__name">{actor.name}</span>
+                                                        <span className="pv-entity-row__meta">
+                                                            {previsActorArchetypeLabel(actor.archetype)} · {actor.pose ? previsPoseLabel(actor.pose) : "站立"}
+                                                        </span>
+                                                    </span>
+                                                </button>
+                                                <button type="button" className="pv-entity-row__del" aria-label={`删除 ${actor.name}`} onClick={() => removeObject(actor.id)}>
+                                                    <X className="size-3" />
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                                </section>
+                            ) : (
+                                <div className="pv-empty-hint">
+                                    <UserRound className="size-5 opacity-30" />
+                                    <span>还没有角色</span>
+                                    <button type="button" className="pv-btn pv-btn--accent pv-btn--sm" onClick={() => openAddDialog("actor")}>
+                                        添加角色
+                                    </button>
+                                </div>
+                            )}
+
                             <section className="pv-entity-section">
                                 <div className="pv-entity-section__label">
-                                    角色{" "}
                                     <span>
-                                        {visibleSceneActors.length}
-                                        {visibleSceneActors.length !== sceneActors.length ? `/${sceneActors.length}` : ""}
+                                        机位{" "}
+                                        <span className="pv-entity-section__count">
+                                            {visibleCameras.length}
+                                            {visibleCameras.length !== draft.cameras.length ? `/${draft.cameras.length}` : ""}
+                                        </span>
                                     </span>
                                 </div>
-                                {visibleSceneActors.map((actor) => {
-                                    const isSelected = selectedActor?.id === actor.id;
-                                    const color = resolvePrevisActorColor(actor.color);
+                                {visibleCameras.map((camera) => {
+                                    const isViewed = (selectedCameraId || activeShot?.cameraId) === camera.id;
+                                    const isActiveShotCamera = activeShot?.cameraId === camera.id;
                                     return (
-                                        <div key={actor.id} className={`pv-entity-row ${isSelected ? "pv-entity-row--active" : ""}`}>
-                                            <button type="button" className="pv-entity-row__main" onMouseDown={stopPrevisEntityPointer} onPointerDown={stopPrevisEntityPointer} onClick={() => selectSceneObject(actor.id)} aria-pressed={isSelected}>
-                                                <span className="pv-entity-row__avatar" style={{ background: color }}>
-                                                    <UserRound className="size-3" />
+                                        <div key={camera.id} className={`pv-entity-row ${isViewed && !selectedObjectId ? "pv-entity-row--active" : ""}`}>
+                                            <button type="button" className="pv-entity-row__main" onMouseDown={stopPrevisEntityPointer} onPointerDown={stopPrevisEntityPointer} onClick={() => selectSceneCamera(camera.id)} aria-pressed={isViewed}>
+                                                <span className="pv-entity-row__icon">
+                                                    <Camera className="size-3.5" />
                                                 </span>
                                                 <span className="pv-entity-row__info">
-                                                    <span className="pv-entity-row__name">{actor.name}</span>
+                                                    <span className="pv-entity-row__name">{camera.name}</span>
                                                     <span className="pv-entity-row__meta">
-                                                        {previsActorArchetypeLabel(actor.archetype)} · {actor.pose ? previsPoseLabel(actor.pose) : "站立"}
+                                                        {camera.focalLength}mm · f/{camera.aperture}
                                                     </span>
                                                 </span>
+                                                {isViewed ? <span className="pv-entity-row__badge">{isActiveShotCamera ? "当前" : "查看"}</span> : null}
                                             </button>
-                                            <button type="button" className="pv-entity-row__del" aria-label={`删除 ${actor.name}`} onClick={() => removeObject(actor.id)}>
-                                                <X className="size-3" />
-                                            </button>
+                                            {draft.cameras.length > 1 ? (
+                                                <button type="button" className="pv-entity-row__del" aria-label={`删除 ${camera.name}`} onClick={() => removeCamera(camera.id)}>
+                                                    <X className="size-3" />
+                                                </button>
+                                            ) : null}
                                         </div>
                                     );
                                 })}
                             </section>
-                        ) : (
-                            <div className="pv-empty-hint">
-                                <UserRound className="size-5 opacity-30" />
-                                <span>还没有角色</span>
-                                <button type="button" className="pv-btn pv-btn--accent pv-btn--sm" onClick={() => openAddDialog("actor")}>
-                                    添加角色
-                                </button>
-                            </div>
-                        )}
 
-                        <section className="pv-entity-section">
-                            <div className="pv-entity-section__label">
-                                <span>
-                                    机位{" "}
-                                    <span className="pv-entity-section__count">
-                                        {visibleCameras.length}
-                                        {visibleCameras.length !== draft.cameras.length ? `/${draft.cameras.length}` : ""}
-                                    </span>
-                                </span>
-                            </div>
-                            {visibleCameras.map((camera) => {
-                                const isViewed = (selectedCameraId || activeShot?.cameraId) === camera.id;
-                                const isActiveShotCamera = activeShot?.cameraId === camera.id;
-                                return (
-                                    <div key={camera.id} className={`pv-entity-row ${isViewed && !selectedObjectId ? "pv-entity-row--active" : ""}`}>
-                                        <button type="button" className="pv-entity-row__main" onMouseDown={stopPrevisEntityPointer} onPointerDown={stopPrevisEntityPointer} onClick={() => selectSceneCamera(camera.id)} aria-pressed={isViewed}>
-                                            <span className="pv-entity-row__icon">
-                                                <Camera className="size-3.5" />
-                                            </span>
-                                            <span className="pv-entity-row__info">
-                                                <span className="pv-entity-row__name">{camera.name}</span>
-                                                <span className="pv-entity-row__meta">
-                                                    {camera.focalLength}mm · f/{camera.aperture}
+                            {visibleSceneProps.length > 0 ? (
+                                <section className="pv-entity-section">
+                                    <div className="pv-entity-section__label">
+                                        道具{" "}
+                                        <span>
+                                            {visibleSceneProps.length}
+                                            {visibleSceneProps.length !== sceneProps.length ? `/${sceneProps.length}` : ""}
+                                        </span>
+                                    </div>
+                                    {visibleSceneProps.map((obj) => (
+                                        <div key={obj.id} className={`pv-entity-row ${selectedObjectId === obj.id ? "pv-entity-row--active" : ""}`}>
+                                            <button type="button" className="pv-entity-row__main" onMouseDown={stopPrevisEntityPointer} onPointerDown={stopPrevisEntityPointer} onClick={() => selectSceneObject(obj.id)}>
+                                                <span className="pv-entity-row__color-dot" style={{ background: obj.color }} />
+                                                <span className="pv-entity-row__info">
+                                                    <span className="pv-entity-row__name">{obj.name}</span>
+                                                    <span className="pv-entity-row__meta">
+                                                        {obj.kind === "layout" && obj.layout
+                                                            ? `布景 · ${Math.round(obj.layout.size)}m`
+                                                            : obj.kind === "prop"
+                                                              ? (resolvePrevisCatalogProp(obj.propId)?.name ?? "道具")
+                                                              : obj.kind === "mesh" && obj.mesh
+                                                                ? `三角网格 · ${obj.mesh.vertices.length} 顶点 / ${obj.mesh.triangles.length} 面`
+                                                                : `${obj.kind === "billboard" ? "背板" : obj.kind === "model" ? "模型" : obj.primitive === "plane" ? "平面" : obj.primitive === "sphere" ? "球体" : obj.primitive === "cylinder" ? "圆柱" : "几何体"} · ${obj.transform.scale.map((v) => v.toFixed(1)).join("×")}m`}
+                                                    </span>
                                                 </span>
-                                            </span>
-                                            {isViewed ? <span className="pv-entity-row__badge">{isActiveShotCamera ? "当前" : "查看"}</span> : null}
-                                        </button>
-                                        {draft.cameras.length > 1 ? (
-                                            <button type="button" className="pv-entity-row__del" aria-label={`删除 ${camera.name}`} onClick={() => removeCamera(camera.id)}>
+                                            </button>
+                                            <button type="button" className="pv-entity-row__del" aria-label={`删除 ${obj.name}`} onClick={() => removeObject(obj.id)}>
                                                 <X className="size-3" />
                                             </button>
-                                        ) : null}
-                                    </div>
-                                );
-                            })}
-                        </section>
+                                        </div>
+                                    ))}
+                                </section>
+                            ) : null}
 
-                        {visibleSceneProps.length > 0 ? (
-                            <section className="pv-entity-section">
-                                <div className="pv-entity-section__label">
-                                    道具{" "}
-                                    <span>
-                                        {visibleSceneProps.length}
-                                        {visibleSceneProps.length !== sceneProps.length ? `/${sceneProps.length}` : ""}
-                                    </span>
-                                </div>
-                                {visibleSceneProps.map((obj) => (
-                                    <div key={obj.id} className={`pv-entity-row ${selectedObjectId === obj.id ? "pv-entity-row--active" : ""}`}>
-                                        <button type="button" className="pv-entity-row__main" onMouseDown={stopPrevisEntityPointer} onPointerDown={stopPrevisEntityPointer} onClick={() => selectSceneObject(obj.id)}>
-                                            <span className="pv-entity-row__color-dot" style={{ background: obj.color }} />
-                                            <span className="pv-entity-row__info">
-                                                <span className="pv-entity-row__name">{obj.name}</span>
-                                                <span className="pv-entity-row__meta">
-                                                    {obj.kind === "layout" && obj.layout
-                                                        ? `布景 · ${Math.round(obj.layout.size)}m`
-                                                        : obj.kind === "prop"
-                                                          ? (resolvePrevisCatalogProp(obj.propId)?.name ?? "道具")
-                                                          : obj.kind === "mesh" && obj.mesh
-                                                            ? `三角网格 · ${obj.mesh.vertices.length} 顶点 / ${obj.mesh.triangles.length} 面`
-                                                            : `${obj.kind === "billboard" ? "背板" : obj.kind === "model" ? "模型" : obj.primitive === "plane" ? "平面" : obj.primitive === "sphere" ? "球体" : obj.primitive === "cylinder" ? "圆柱" : "几何体"} · ${obj.transform.scale.map((v) => v.toFixed(1)).join("×")}m`}
-                                                </span>
-                                            </span>
-                                        </button>
-                                        <button type="button" className="pv-entity-row__del" aria-label={`删除 ${obj.name}`} onClick={() => removeObject(obj.id)}>
-                                            <X className="size-3" />
-                                        </button>
-                                    </div>
-                                ))}
-                            </section>
-                        ) : null}
-
-                        {imageNodes.length > 0 ? (
-                            <section className="pv-entity-section">
-                                <div className="pv-entity-section__label">背景图片</div>
-                                <div className="pv-bg-list">
-                                    {imageNodes.slice(0, 4).map((node) => {
-                                        const linked = draft.objects.find((o) => o.sourceNodeId === node.id);
-                                        const isPanorama = draft.environment?.sourceNodeId === node.id;
-                                        return (
-                                            <div key={node.id} className="pv-bg-row">
-                                                <button
-                                                    type="button"
-                                                    className="pv-bg-row__thumb"
-                                                    onMouseDown={stopPrevisEntityPointer}
-                                                    onPointerDown={stopPrevisEntityPointer}
-                                                    onClick={() => (linked ? selectSceneObject(linked.id) : void addBillboard(node))}
-                                                    title={node.title || "画布图片"}
-                                                >
-                                                    {node.metadata?.content ? <img src={node.metadata.content} alt="" className="pv-bg-row__img" /> : <ImageIcon className="size-3.5 opacity-50" />}
-                                                    <span className="pv-bg-row__name">{node.title || "图片"}</span>
-                                                </button>
-                                                <div className="pv-bg-row__btns">
-                                                    <button type="button" className={`pv-bg-btn ${isPanorama ? "pv-bg-btn--active" : ""}`} title="设为360°背景" onClick={() => setPanoramaEnvironment(node)}>
-                                                        360°
+                            {imageNodes.length > 0 ? (
+                                <section className="pv-entity-section">
+                                    <div className="pv-entity-section__label">背景图片</div>
+                                    <div className="pv-bg-list">
+                                        {imageNodes.slice(0, 4).map((node) => {
+                                            const linked = draft.objects.find((o) => o.sourceNodeId === node.id);
+                                            const isPanorama = draft.environment?.sourceNodeId === node.id;
+                                            return (
+                                                <div key={node.id} className="pv-bg-row">
+                                                    <button
+                                                        type="button"
+                                                        className="pv-bg-row__thumb"
+                                                        onMouseDown={stopPrevisEntityPointer}
+                                                        onPointerDown={stopPrevisEntityPointer}
+                                                        onClick={() => (linked ? selectSceneObject(linked.id) : void addBillboard(node))}
+                                                        title={node.title || "画布图片"}
+                                                    >
+                                                        {node.metadata?.content ? <img src={node.metadata.content} alt="" className="pv-bg-row__img" /> : <ImageIcon className="size-3.5 opacity-50" />}
+                                                        <span className="pv-bg-row__name">{node.title || "图片"}</span>
                                                     </button>
-                                                    {linked ? (
-                                                        <button type="button" className="pv-bg-btn pv-bg-btn--danger" title="移除" onClick={() => removeObject(linked.id)}>
-                                                            <X className="size-3" />
+                                                    <div className="pv-bg-row__btns">
+                                                        <button type="button" className={`pv-bg-btn ${isPanorama ? "pv-bg-btn--active" : ""}`} title="设为360°背景" onClick={() => setPanoramaEnvironment(node)}>
+                                                            360°
                                                         </button>
-                                                    ) : (
-                                                        <button type="button" className="pv-bg-btn" title="加入场景" onClick={() => void addBillboard(node)}>
-                                                            加入
-                                                        </button>
-                                                    )}
+                                                        {linked ? (
+                                                            <button type="button" className="pv-bg-btn pv-bg-btn--danger" title="移除" onClick={() => removeObject(linked.id)}>
+                                                                <X className="size-3" />
+                                                            </button>
+                                                        ) : (
+                                                            <button type="button" className="pv-bg-btn" title="加入场景" onClick={() => void addBillboard(node)}>
+                                                                加入
+                                                            </button>
+                                                        )}
+                                                    </div>
                                                 </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                                {draft.environment?.mode === "panorama" ? (
-                                    <div className="pv-panorama-badge">
-                                        <span>360° 全景已启用</span>
-                                        <button type="button" onClick={clearPanoramaEnvironment}>
-                                            移除
-                                        </button>
+                                            );
+                                        })}
                                     </div>
-                                ) : null}
-                            </section>
-                        ) : null}
+                                    {draft.environment?.mode === "panorama" ? (
+                                        <div className="pv-panorama-badge">
+                                            <span>360° 全景已启用</span>
+                                            <button type="button" onClick={clearPanoramaEnvironment}>
+                                                移除
+                                            </button>
+                                        </div>
+                                    ) : null}
+                                </section>
+                            ) : null}
 
-                        {visibleLights.length > 0 ? (
-                            <section className="pv-entity-section">
-                                <div className="pv-entity-section__label">
-                                    灯光{" "}
-                                    <span>
-                                        {visibleLights.length}
-                                        {visibleLights.length !== draft.lights.length ? `/${draft.lights.length}` : ""}
-                                    </span>
-                                </div>
-                                {visibleLights.map((light) => (
-                                    <div key={light.id} className={`pv-entity-row ${selectedLightId === light.id ? "pv-entity-row--active" : ""}`}>
-                                        <button
-                                            type="button"
-                                            className="pv-entity-row__main"
-                                            onClick={() => {
-                                                setSelectedObjectId(null);
-                                                setSelectedCameraId(null);
-                                                setSelectedLightId(light.id);
-                                                setInspectorOpen(true);
-                                                setInspectorDocked(true);
-                                            }}
-                                        >
-                                            <Lightbulb className="size-3.5 opacity-50 flex-shrink-0" />
-                                            <span className="pv-entity-row__info">
-                                                <span className="pv-entity-row__name">{light.name}</span>
-                                                <span className="pv-entity-row__meta">
-                                                    {light.type === "directional" ? "平行光" : light.type === "point" ? "点光源" : light.type === "spot" ? "聚光" : "环境"} × {light.intensity.toFixed(1)}
-                                                </span>
-                                            </span>
-                                        </button>
-                                        <button type="button" className="pv-entity-row__del" aria-label={`删除 ${light.name}`} onClick={() => removeLight(light.id)}>
-                                            <X className="size-3" />
-                                        </button>
+                            {visibleLights.length > 0 ? (
+                                <section className="pv-entity-section">
+                                    <div className="pv-entity-section__label">
+                                        灯光{" "}
+                                        <span>
+                                            {visibleLights.length}
+                                            {visibleLights.length !== draft.lights.length ? `/${draft.lights.length}` : ""}
+                                        </span>
                                     </div>
-                                ))}
-                            </section>
-                        ) : null}
+                                    {visibleLights.map((light) => (
+                                        <div key={light.id} className={`pv-entity-row ${selectedLightId === light.id ? "pv-entity-row--active" : ""}`}>
+                                            <button
+                                                type="button"
+                                                className="pv-entity-row__main"
+                                                onClick={() => {
+                                                    setSelectedObjectId(null);
+                                                    setSelectedCameraId(null);
+                                                    setSelectedLightId(light.id);
+                                                    setInspectorOpen(true);
+                                                    setInspectorDocked(true);
+                                                }}
+                                            >
+                                                <Lightbulb className="size-3.5 opacity-50 flex-shrink-0" />
+                                                <span className="pv-entity-row__info">
+                                                    <span className="pv-entity-row__name">{light.name}</span>
+                                                    <span className="pv-entity-row__meta">
+                                                        {light.type === "directional" ? "平行光" : light.type === "point" ? "点光源" : light.type === "spot" ? "聚光" : "环境"} × {light.intensity.toFixed(1)}
+                                                    </span>
+                                                </span>
+                                            </button>
+                                            <button type="button" className="pv-entity-row__del" aria-label={`删除 ${light.name}`} onClick={() => removeLight(light.id)}>
+                                                <X className="size-3" />
+                                            </button>
+                                        </div>
+                                    ))}
+                                </section>
+                            ) : null}
+                        </div>
                     </aside>
 
                     {/* CENTER: Single viewport with contextual tool layer */}
                     <main className="pv-viewport-area">
+                        {shotMonitorOpen && activeCamera && (
+                            <PrevisCameraMonitor
+                                sceneId={draft.id}
+                                cameras={draft.cameras}
+                                activeCameraId={activeCamera.id}
+                                renderMode={renderMode}
+                                createSurface={() => {
+                                    if (!viewportRef.current) throw new Error("视口尚未就绪");
+                                    return viewportRef.current.createShotSurface({ longEdge: 480 });
+                                }}
+                                onClose={() => setShotMonitorOpen(false)}
+                            />
+                        )}
                         <PrevisViewport
                             ref={viewportRef}
                             scene={draft}
@@ -2198,6 +2401,8 @@ export function CanvasPrevisWorkbench({
                             renderMode={renderMode}
                             playhead={playhead}
                             playing={playing}
+                            navigationEnabled={navigationEnabled}
+                            navigationSpeed={navigationSpeed}
                             showMotionPaths
                             trajectoryDrawing={trajectoryDrawing}
                             onTrajectoryComplete={handleTrajectoryComplete}
@@ -2208,20 +2413,20 @@ export function CanvasPrevisWorkbench({
                             onTrajectoryFinish={finishPolyline}
                             viewMode={viewMode}
                             // 绘制中笔画常从摄影机、人物或道具上起笔：不改选中目标，否则这一笔会画给别人，或切走俯视图。
-                            onSelectObject={trajectoryDrawing ? ignoreViewportSelection : setSelectedObjectId}
+                            onSelectObject={trajectoryDrawing || navigationEnabled ? ignoreViewportSelection : setSelectedObjectId}
                             onSelectBone={setSelectedBone}
-                            onGroundClick={handleGroundClick}
+                            onGroundClick={navigationEnabled ? undefined : handleGroundClick}
                             onObjectTransform={handleObjectTransform}
                             onBoneTransform={handleBoneTransform}
                             onActorRigReady={handleActorRigReady}
                             selectedCameraId={selectedCameraId}
                             // 视口里点机位 = 要编辑它：留在可编辑视图（CAM 视图会隐藏机位与 gizmo，导致无法拖动）。
-                            onSelectCamera={trajectoryDrawing ? undefined : selectSceneCamera}
+                            onSelectCamera={trajectoryDrawing || navigationEnabled ? undefined : selectSceneCamera}
                             onCameraTransform={handleCameraTransform}
                             onMovePathWaypoint={handleMovePathWaypoint}
-                            onPathContextMenu={handlePathContextMenu}
-                            onPickLayoutInstance={trajectoryDrawing ? undefined : extractLayoutInstance}
-                            onGroundContextMenu={handleGroundContextMenu}
+                            onPathContextMenu={navigationEnabled ? undefined : handlePathContextMenu}
+                            onPickLayoutInstance={trajectoryDrawing || navigationEnabled ? undefined : extractLayoutInstance}
+                            onGroundContextMenu={navigationEnabled ? undefined : handleGroundContextMenu}
                             showModelLoadNotice
                             showNavigation={false}
                         />
@@ -2290,14 +2495,31 @@ export function CanvasPrevisWorkbench({
                             </div>
                         ) : null}
                         <PrevisCanvasDock
+                            mode={mode}
+                            onModeChange={setMode}
                             theme={theme}
                             transformMode={transformMode}
-                            onTransformModeChange={setTransformMode}
+                            onTransformModeChange={(mode) => {
+                                setNavigationEnabled(false);
+                                setTransformMode(mode);
+                            }}
                             trajectoryDrawing={trajectoryDrawing}
                             trajectoryKind={trajectoryTarget?.kind ?? null}
-                            onToggleTrajectory={() => setTrajectoryDrawing((active) => !active)}
+                            onToggleTrajectory={() => {
+                                setNavigationEnabled(false);
+                                setTrajectoryDrawing((active) => !active);
+                            }}
+                            navigationEnabled={navigationEnabled}
+                            onToggleNavigation={() => {
+                                setViewMode("free");
+                                setTrajectoryDrawing(false);
+                                setNavigationEnabled((value) => !value);
+                            }}
                             viewMode={viewMode}
-                            onViewModeChange={setViewMode}
+                            onViewModeChange={(mode) => {
+                                setNavigationEnabled(false);
+                                setViewMode(mode);
+                            }}
                             aspectRatio={activeShot.aspectRatio}
                             onAspectRatioChange={(aspectRatio) => {
                                 if (aspectRatio !== previsAspectOption(activeShot.aspectRatio).value) updateShot(activeShot.id, { aspectRatio });
@@ -2312,8 +2534,14 @@ export function CanvasPrevisWorkbench({
                                 setSelectedLightId(null);
                                 setViewMode("camera");
                             }}
-                            onFocusSelected={() => viewportRef.current?.focusSelected()}
-                            onFrameScene={() => viewportRef.current?.frameScene()}
+                            onFocusSelected={() => {
+                                setNavigationEnabled(false);
+                                viewportRef.current?.focusSelected();
+                            }}
+                            onFrameScene={() => {
+                                setNavigationEnabled(false);
+                                viewportRef.current?.frameScene();
+                            }}
                             onZoom={(factor) => viewportRef.current?.zoom(factor)}
                             timelineOpen={capabilities.timeline && sequencerVisible}
                             onToggleTimeline={() => (capabilities.timeline && sequencerVisible ? setSequencerVisible(false) : enterAnimationMode())}
@@ -2324,6 +2552,20 @@ export function CanvasPrevisWorkbench({
                             shortcutHelpOpen={shortcutHelpOpen}
                             onToggleShortcutHelp={() => setShortcutHelpOpen((value) => !value)}
                         />
+                        {navigationEnabled && (
+                            <div className="pv-navigation-hint" data-canvas-no-zoom>
+                                <span>漫游中 · 点击视口后 WASD 移动 · Q/E 转向 · R/F 升降 · Shift 加速 · Esc 退出</span>
+                                <label>
+                                    速度{" "}
+                                    <select aria-label="漫游速度" value={navigationSpeed} onChange={(event) => setNavigationSpeed(Number(event.target.value))}>
+                                        <option value={1}>1 m/s</option>
+                                        <option value={3}>3 m/s</option>
+                                        <option value={10}>10 m/s</option>
+                                        <option value={30}>30 m/s</option>
+                                    </select>
+                                </label>
+                            </div>
+                        )}
                         {shortcutHelpOpen ? (
                             <div className="pv-shortcut-panel" role="dialog" aria-label="世界引擎快捷键" data-canvas-no-zoom>
                                 <div className="pv-shortcut-panel__head">
@@ -2560,6 +2802,10 @@ export function CanvasPrevisWorkbench({
                             onDeleteKeyframe={deleteKeyframe}
                             onSetKeyframeEasing={setKeyframeEasing}
                             onDeleteCameraMove={deleteCameraMove}
+                            onDeleteMotion={(objectId, motionId) => {
+                                const object = draftRef.current?.objects.find((item) => item.id === objectId);
+                                if (object?.motions?.some((motion) => motion.id === motionId)) updateObject(objectId, { motions: object.motions.filter((motion) => motion.id !== motionId) });
+                            }}
                             onDeletePath={(kind, id) => editOwnerPath(kind, id, () => null)}
                             onSelectShot={(id) => {
                                 commit((current) => ({ ...current, activeShotId: id }));

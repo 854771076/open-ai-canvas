@@ -1,0 +1,41 @@
+.director-modeling-dialog {
+    --background: var(--ed-gp-dialog);
+    --foreground: var(--ed-text-primary);
+    --border: var(--ed-line);
+    --text-secondary: var(--ed-text-secondary);
+    --status-error: var(--ed-danger-text);
+    --workspace-accent: var(--ed-accent);
+    --workspace-accent-soft: var(--ed-accent-soft);
+    --color-neutral-700: var(--ed-text-secondary);
+    --radius-md: 8px;
+    --fs-caption: 12px;
+    --fs-heading: 16px;
+}
+
+.director-modeling-dialog.ant-modal {
+    top: 24px;
+    padding-bottom: 24px;
+}
+
+.director-modeling-dialog.ant-modal .ant-modal-body {
+    max-height: calc(100dvh - 64px);
+    overflow: hidden;
+}
+
+.director-modeling-dialog .previs-modeling {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 64px);
+}
+
+.director-modeling-dialog .previs-modeling__header,
+.director-modeling-dialog .previs-modeling__toolbar,
+.director-modeling-dialog .previs-modeling__footer {
+    flex-shrink: 0;
+}
+
+.director-modeling-dialog .previs-modeling__body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}

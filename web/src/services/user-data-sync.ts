@@ -1191,6 +1191,8 @@ export async function prepareCanvasForCloudAction(id: string) {
         await flushCanvasStorePersistence();
         await saveRemoteUserDataNow(id);
     } catch (error) {
+        // 超时没有终止原事务；保留其完成信号，供导演台继续核对云端确认。
+        if (error instanceof CanvasSyncPendingError) throw error;
         // Callers retain their input without adding sync errors to task UI.
         throw new CanvasSyncPendingError(error instanceof Error ? error.message : undefined);
     }

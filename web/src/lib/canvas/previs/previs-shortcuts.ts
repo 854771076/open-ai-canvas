@@ -42,10 +42,10 @@ export type PrevisKeyEvent = {
 };
 
 const TRANSFORM_KEYS: Record<string, PrevisToolMode> = {
-    q: "select",
-    w: "translate",
-    e: "rotate",
-    r: "scale",
+    "1": "select",
+    "2": "translate",
+    "3": "rotate",
+    "4": "scale",
 };
 
 /**
@@ -56,10 +56,10 @@ export const PREVIS_SHORTCUT_GUIDE: Array<{ group: string; items: Array<{ keys: 
     {
         group: "选择与变换",
         items: [
-            { keys: ["Q"], label: "选择工具（只点选，不显示手柄）" },
-            { keys: ["W"], label: "移动" },
-            { keys: ["E"], label: "旋转" },
-            { keys: ["R"], label: "缩放" },
+            { keys: ["1"], label: "选择工具（只点选，不显示手柄）" },
+            { keys: ["2"], label: "移动" },
+            { keys: ["3"], label: "旋转" },
+            { keys: ["4"], label: "缩放" },
             { keys: ["Esc"], label: "取消选择" },
             { keys: ["Delete"], label: "删除选中对象 / 灯光" },
             { keys: ["Ctrl/⌘", "D"], label: "复制选中对象" },
@@ -88,10 +88,10 @@ export const PREVIS_SHORTCUT_GUIDE: Array<{ group: string; items: Array<{ keys: 
 
 /** 工具名附带按键，dock 与提示条共用。 */
 export const PREVIS_TOOL_LABELS: Record<PrevisToolMode, string> = {
-    select: "选择 (Q)",
-    translate: "移动 (W)",
-    rotate: "旋转 (E)",
-    scale: "缩放 (R)",
+    select: "选择 (1)",
+    translate: "移动 (2)",
+    rotate: "旋转 (3)",
+    scale: "缩放 (4)",
 };
 
 /**
@@ -100,7 +100,7 @@ export const PREVIS_TOOL_LABELS: Record<PrevisToolMode, string> = {
  * 约定：
  * - 交互控件语境一律不解析，交还给控件本身；
  * - 带修饰键的组合优先（Undo/Redo/Duplicate），避免 Ctrl+R 被当作 scale；
- * - 单字母快捷键不区分大小写，Shift+W 仍是 translate；
+ * - 单字母快捷键不区分大小写；工具仅使用数字键，释放字母键给漫游；
  * - Redo 同时接受 Ctrl/Cmd+Shift+Z 与 Ctrl/Cmd+Y。
  */
 export function resolvePrevisShortcut(event: PrevisKeyEvent): PrevisShortcutAction | null {

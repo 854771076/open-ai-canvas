@@ -15,13 +15,15 @@ const { useEditorStore } = await import("../../director-desk/src/state/editor-st
 let project = demoProject();
 const prepared: number[] = [];
 const rendered: number[] = [];
+const sizes: [number, number][] = [];
 let prepare: (time: number) => Promise<void> = async (time) => {
     prepared.push(time);
 };
 const engine = {
     prepareOutput: (time: number) => prepare(time),
-    renderOutput: (time: number) => {
+    renderOutput: (time: number, width: number, height: number) => {
         rendered.push(time);
+        sizes.push([width, height]);
         return { toDataURL: () => `data:image/png;base64,${rendered.length}` };
     },
 };
@@ -46,7 +48,7 @@ beforeEach(() => {
     project.duration = 6;
     project.fps = 24;
     useEditorStore.setState({ time: 3, playing: false });
-    prepared.length = rendered.length = 0;
+    prepared.length = rendered.length = sizes.length = 0;
     prepare = async (time) => {
         prepared.push(time);
     };
@@ -74,6 +76,7 @@ test("工程不变时点击刷新仍重新生成镜头缩略图", async () => {
 });
 
 test("上一镜参考采样切镜前一帧，并等待异步场景准备完成", async () => {
+    project.aspect = "9:16";
     let release!: () => void;
     prepare = async (time) => {
         prepared.push(time);
@@ -88,4 +91,10 @@ test("上一镜参考采样切镜前一帧，并等待异步场景准备完成",
     await act(async () => release());
     expect(rendered[0]).toBeCloseTo(3 - 1 / 24, 10);
     expect(container.querySelector("img")).not.toBeNull();
+    expect(sizes[0][0] / sizes[0][1]).toBeCloseTo(9 / 16, 10);
+    project = { ...project, aspect: "1:1" };
+    await act(async () => root.render(<PreviousShotOverlay cameraId={project.cuts[1].cameraId} />));
+    await settle(250);
+    await act(async () => release());
+    expect(sizes.at(-1)![0]).toBe(sizes.at(-1)![1]);
 });

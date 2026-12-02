@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { Bone, Group, Quaternion, Euler } from "three";
+import { AnimationClip, Bone, BoxGeometry, Group, Mesh, MeshStandardMaterial, QuaternionKeyframeTrack, Quaternion, Euler } from "three";
+import { adoptModel } from "../director-desk/src/core/resources/model-runtime.ts";
 import { SkeletalRuntime, assertSkeletalAnimation, skeletalKeyAt, type BoneQuaternion, type SkeletalTrack } from "../director-desk/src/core/resources/skeletal-animation.ts";
 import { migratedSkeletalAnimation } from "../director-desk/src/integration/previs-skeletal-animation.ts";
 import { createPrevisReproScene } from "../src/lib/canvas/previs/previs-repro-fixture.ts";
@@ -13,6 +14,35 @@ import { packModelFiles } from "../director-desk/src/core/resources/model-packag
 
 const q = (x: number, y = 0, z = 0) => new Quaternion().setFromEuler(new Euler(x, y, z)).toArray() as BoneQuaternion;
 const near = (actual: Quaternion, expected: readonly number[]) => expect(Math.abs(actual.dot(new Quaternion().fromArray(expected)))).toBeCloseTo(1, 10);
+
+test("模型在新帧前恢复骨骼覆盖，删除覆盖与切换文件动作不回退旧姿态", () => {
+    const root = new Group(),
+        bone = new Bone();
+    bone.name = "ArmActual";
+    root.add(bone, new Mesh(new BoxGeometry(), new MeshStandardMaterial()));
+    const source = adoptModel({ scene: root, scenes: [root], cameras: [], animations: [new AnimationClip("转动", 2, [new QuaternionKeyframeTrack("ArmActual.quaternion", [0, 2], [...q(0), ...q(0, 0, 1)])])] }, "", []);
+    const instance = source.instantiate();
+    const node = instance.root.getObjectByName(bone.name)!;
+    try {
+        instance.sampleAnimation(0, 0.5, false);
+        instance.applySkeletalAnimation({ tracks: [{ id: "arm", name: bone.name, override: q(0, 0, 1.8), keys: [] }] }, 0.5, true);
+        near(node.quaternion, q(0, 0, 1.8));
+        instance.restoreNodeEdits();
+        instance.sampleAnimation(0, 1, false);
+        instance.applySkeletalAnimation(undefined, 1, true);
+        expect(Math.abs(node.quaternion.dot(new Quaternion(...q(0, 0, 0.5))))).toBeCloseTo(1, 7);
+        instance.restoreNodeEdits();
+        instance.applySkeletalAnimation({ tracks: [{ id: "arm", name: bone.name, delta: q(0, 0, 1.2), keys: [] }] }, 1, false);
+        near(node.quaternion, q(0, 0, 1.2));
+        instance.restoreNodeEdits();
+        instance.sampleAnimation(0, 1.5, false);
+        instance.applySkeletalAnimation({ tracks: [{ id: "arm", name: bone.name, delta: q(0, 0, 1.2), keys: [] }] }, 1.5, true);
+        expect(Math.abs(node.quaternion.dot(new Quaternion(...q(0, 0, 0.75))))).toBeCloseTo(1, 7);
+    } finally {
+        instance.dispose();
+        source.dispose();
+    }
+});
 
 test("亚毫秒骨骼帧按真实时间插值，接近终点时保持连续", () => {
     const keys = [

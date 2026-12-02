@@ -3,7 +3,7 @@ import { assertEasing } from "@director/core/animation/channels.ts";
 import { alignSurface, placeOnSurface } from "@director/core/editor/directing-geometry.ts";
 import { findAsset } from "@director/core/asset-catalog.ts";
 import { removeCameraVisibilityReference } from "@director/core/scenes/camera-visibility.ts";
-import { ACTIONS, ASPECTS, BUILDS, COLORS, FRAME_RATES, GENDERS, clip, entity, type CameraConfig, type Clip, type Entity, type Project, type Vec3 } from "@director/core/model.ts";
+import { ACTIONS, ASPECTS, BUILDS, COLORS, FRAME_RATES, GENDERS, entity, type CameraConfig, type Clip, type Entity, type Project, type Vec3 } from "@director/core/model.ts";
 import { actionDuration } from "@director/core/animation/action-timing.ts";
 import { nextFreeStart } from "@director/core/clip-editing.ts";
 import { addCut, shiftPath } from "@director/core/timeline.ts";
@@ -433,7 +433,6 @@ export function applyBatchEdits(project: Project, edits: BatchEdit[]): BatchRece
                 if (asset.kind === "actor" || asset.kind === "crowd") {
                     const actors = project.entities.filter((item) => item.kind === "actor").length;
                     e.color = COLORS[actors % COLORS.length];
-                    e.clips = [clip("idle", 0, project.duration)];
                 }
                 project.entities.push(e);
                 receipt.entityId = e.id;

@@ -3,7 +3,8 @@ import { pathDrawingPosition } from "@director/core/editor/path-drawing-position
 import { simplifyFreehand, timeFreehand } from "@director/core/editor/freehand-path.ts";
 import { workingElevation } from "@director/core/building/floors.ts";
 import { clone, uid, type Vec3 } from "@director/core/model.ts";
-import { entityPosition } from "@director/core/timeline.ts";
+import { baseEntityYaw, entityPosition } from "@director/core/timeline.ts";
+import { sourcePathHeading } from "@director/core/animation/path-heading.ts";
 import { notifyError } from "@director/shared/ui/feedback.ts";
 import { useEditorStore } from "../editor-store.ts";
 import type { EditorCommandHost } from "./host.ts";
@@ -136,6 +137,11 @@ export class PathCommands {
         const e = this.host.current();
         if (!e?.path) return;
         this.host.change(() => {
+            // 路径朝向随源曲线一同删除，需要先冻结到基座；目标注视等独立模式继续保留。
+            if (e.kind === "actor" && sourcePathHeading(e.path!, 0) !== undefined) {
+                e.rotation[1] = baseEntityYaw(e, this.host.clock, this.host.project);
+                e.face = "fixed";
+            }
             e.position = entityPosition(e, this.host.clock).toArray() as Vec3;
             e.path = null;
         }, false);
@@ -164,6 +170,7 @@ export class PathCommands {
         }
         this.host.change(() => {
             point.time = Math.round(seconds * this.host.project.fps) / this.host.project.fps;
+            this.host.extendDuration();
         }, false);
     }
 

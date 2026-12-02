@@ -1918,7 +1918,8 @@ export function CanvasPrevisWorkbench({
                             </span>
                         )}
                         {screenRecording && (
-                            <button type="button" className="previs-desk-header-action is-recording" onClick={stopScreenRecording}>
+                            <button type="button" className="previs-desk-header-action is-recording" aria-label="停止录制" title="停止录制" onClick={stopScreenRecording}>
+                                <RecordDot className="size-3.5" />
                                 停止录制
                             </button>
                         )}

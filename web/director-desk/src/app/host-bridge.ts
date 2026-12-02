@@ -788,6 +788,11 @@ function startVideoExport(input: Input, onExportState?: (job: ExportJobState) =>
     const context = captureContext(project, options.start, options.end, options.cameraId, options);
     const jobId = crypto.randomUUID();
     const job: ExportJobState = { status: "running", phase: "encoding", progress: 0, filename, controller: new AbortController() };
+    // 仅保留最近32次导出供宿主查询，运行中的任务不能被历史清理移除。
+    for (const [id, prior] of exportJobs) {
+        if (exportJobs.size < 32) break;
+        if (prior.status !== "running") exportJobs.delete(id);
+    }
     exportJobs.set(jobId, job);
     session.beginBusy();
     void exportVideo(engine, options, job.controller.signal, (progress) => {

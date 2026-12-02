@@ -93,6 +93,58 @@ func TestCloudAgentDirectorPathClearRejectsInvalidWritesAtomically(t *testing.T)
 	}
 }
 
+func TestCloudAgentDirectorPathClearFreezesHeadingWithSplitClock(t *testing.T) {
+	for _, sample := range []struct{ time, heading float64 }{{0, 0}, {1, 0.25}, {1.75, 0.5}, {2.75, 0.75}, {4, 1}} {
+		scene, _, actor := directorClipFixture(t)
+		actor["rotation"] = []any{0.1, 0.7, 0.2}
+		actor["face"] = "path"
+		actor["path"] = map[string]any{"smooth": false, "points": []any{
+			map[string]any{"time": 0, "position": []any{0, 0, 0}, "heading": 0.0},
+			map[string]any{"time": 4, "position": []any{4, 0, 0}, "heading": 1.0},
+		}, "sections": []any{map[string]any{"start": 0.5, "end": 1.5, "from": 0, "to": 2}, map[string]any{"start": 2, "end": 3.5, "from": 2, "to": 4}}}
+		if _, err := cloudAgentPrevisApplyDirectorPatch(scene, cloudAgentPrevisPatchOperation{Type: "object_motion_path_clear", ID: "clip-actor", Time: &sample.time}, 0); err != nil {
+			t.Fatal(err)
+		}
+		rotation, _ := cloudAgentPrevisNumberVec3(actor["rotation"])
+		if math.Abs(rotation[1]-(0.7+sample.heading)) > 1e-9 || rotation[0] != 0.1 || rotation[2] != 0.2 || actor["face"] != "fixed" {
+			t.Fatalf("播放%v秒冻结朝向错误：%v", sample.time, actor)
+		}
+		projected := cloudAgentPrevisFindByID(creationMaps(scene["objects"]), "clip-actor")
+		projectedRotation, _ := cloudAgentPrevisNumberVec3(previsMapSafe(projected["transform"])["rotation"])
+		if math.Abs(projectedRotation[1]-rotation[1]) > 1e-9 {
+			t.Fatal("冻结朝向必须同步读取投影")
+		}
+	}
+}
+
+func TestCloudAgentDirectorPathWithoutOrientationPreservesTarget(t *testing.T) {
+	for _, copyPath := range []bool{false, true} {
+		scene, state, actor := directorClipFixture(t)
+		if _, err := cloudAgentPrevisApplyDirectorPatch(scene, cloudAgentPrevisPatchOperation{Type: "object_add", ID: "path-source", Kind: "actor"}, 0); err != nil {
+			t.Fatal(err)
+		}
+		source := cloudAgentPrevisFindByID(creationMaps(state["entities"]), "path-source")
+		source["path"] = map[string]any{"smooth": false, "points": []any{map[string]any{"time": 0, "position": []any{0, 0, 0}, "heading": 0.0}, map[string]any{"time": 2, "position": []any{2, 0, 0}, "heading": 1.0}}}
+		actor["face"], actor["faceTarget"] = "target", "path-source"
+		orient := false
+		op := cloudAgentPrevisPatchOperation{Type: "object_motion_path_set", ID: "clip-actor", PathPoints: [][]float64{{0, 0, 0}, {2, 0, 0}}, OrientToPath: &orient}
+		if copyPath {
+			op.PathPoints, op.PathID = nil, previsStringPtr("path-source")
+		}
+		if _, err := cloudAgentPrevisApplyDirectorPatch(scene, op, 0); err != nil {
+			t.Fatal(err)
+		}
+		if actor["face"] != "target" || actor["faceTarget"] != "path-source" {
+			t.Fatalf("禁止路径朝向时必须保留目标注视：%v", actor)
+		}
+		for _, point := range creationMaps(previsMapSafe(actor["path"])["points"]) {
+			if point["heading"] != nil {
+				t.Fatal("禁止路径朝向时不能用heading覆盖目标注视")
+			}
+		}
+	}
+}
+
 func TestCloudAgentDirectorPathCopyPreservesSourceCurveSectionsAndIsolation(t *testing.T) {
 	scene, state, source := directorClipFixture(t)
 	if _, err := cloudAgentPrevisApplyDirectorPatch(scene, cloudAgentPrevisPatchOperation{Type: "object_add", ID: "copy-actor", Kind: "actor"}, 0); err != nil {

@@ -31,33 +31,14 @@ func cloudAgentDirectorPathPosition(path map[string]any, time float64) ([]float6
 	}
 	sections := creationMaps(path["sections"])
 	if len(sections) > 0 {
-		first := sections[0]
-		var previous, active map[string]any
 		for _, section := range sections {
 			start, end := numberValue(section["start"], math.NaN()), numberValue(section["end"], math.NaN())
 			from, to := numberValue(section["from"], math.NaN()), numberValue(section["to"], math.NaN())
 			if !cloudAgentPrevisFinite(start) || !cloudAgentPrevisFinite(end) || !cloudAgentPrevisFinite(from) || !cloudAgentPrevisFinite(to) || end <= start || start < 0 || from < times[0]-1e-7 || to > times[len(times)-1]+1e-7 || to <= from {
 				return invalid()
 			}
-			if start < numberValue(first["start"], 0) {
-				first = section
-			}
-			if start <= time && time < end {
-				active = section
-			}
-			if end <= time && (previous == nil || end > numberValue(previous["end"], 0)) {
-				previous = section
-			}
 		}
-		chosen := active
-		if chosen == nil {
-			chosen = previous
-		}
-		if chosen == nil {
-			chosen = first
-		}
-		u := cloudAgentPrevisClamp((time-numberValue(chosen["start"], 0))/(numberValue(chosen["end"], 0)-numberValue(chosen["start"], 0)), 0, 1)
-		time = numberValue(chosen["from"], 0)*(1-u) + numberValue(chosen["to"], 0)*u
+		time = cloudAgentDirectorPathSourceTime(path, time)
 	}
 	if time <= times[0] || len(points) == 1 {
 		return positions[0], nil
@@ -172,6 +153,37 @@ func cloudAgentDirectorPathPosition(path map[string]any, time float64) ([]float6
 		out[axis] = a[axis] + v0*u + (-3*a[axis]+3*b[axis]-2*v0-v1)*u*u + (2*a[axis]-2*b[axis]+v0+v1)*u*u*u
 	}
 	return out, nil
+}
+
+// 调用方先校验路径；播放求值允许片段前后及间隙停留，不能复用仅允许片段内写帧的时间校验。
+func cloudAgentDirectorPathSourceTime(path map[string]any, time float64) float64 {
+	sections := creationMaps(path["sections"])
+	if len(sections) == 0 {
+		return time
+	}
+	first := sections[0]
+	var previous, active map[string]any
+	for _, section := range sections {
+		start, end := numberValue(section["start"], 0), numberValue(section["end"], 0)
+		if start < numberValue(first["start"], 0) {
+			first = section
+		}
+		if start <= time && time < end {
+			active = section
+		}
+		if end <= time && (previous == nil || end > numberValue(previous["end"], 0)) {
+			previous = section
+		}
+	}
+	chosen := active
+	if chosen == nil {
+		chosen = previous
+	}
+	if chosen == nil {
+		chosen = first
+	}
+	u := cloudAgentPrevisClamp((time-numberValue(chosen["start"], 0))/(numberValue(chosen["end"], 0)-numberValue(chosen["start"], 0)), 0, 1)
+	return numberValue(chosen["from"], 0)*(1-u) + numberValue(chosen["to"], 0)*u
 }
 
 func cloudAgentDirectorEase(t float64, value any) (float64, error) {

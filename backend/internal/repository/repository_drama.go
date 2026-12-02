@@ -535,6 +535,23 @@ func (r *Repository) DramaEpisode(projectID string, id string) (*model.DramaEpis
 	return &episode, nil
 }
 
+// 交付查询只加载成片摘要，避免逐集读取剧本和字幕正文。
+func (r *Repository) DramaEpisodeDeliveries(projectID string) ([]model.DramaEpisode, error) {
+	var episodes []model.DramaEpisode
+	err := r.db.Select("id", "number", "revision", "final_resource_id", "final_stale").
+		Where("project_id = ? AND final_resource_id <> ?", projectID, "").Order("number asc").Find(&episodes).Error
+	return episodes, err
+}
+
+func (r *Repository) HasDramaEpisodeFinalResource(projectID, resourceID string) (bool, error) {
+	if projectID == "" || resourceID == "" {
+		return false, nil
+	}
+	var count int64
+	err := r.db.Model(&model.DramaEpisode{}).Where("project_id = ? AND final_resource_id = ?", projectID, resourceID).Count(&count).Error
+	return count > 0, err
+}
+
 func (r *Repository) MaxDramaEpisodeNumber(projectID string) (int, error) {
 	var number int
 	err := r.db.Model(&model.DramaEpisode{}).Where("project_id = ?", projectID).Select("COALESCE(MAX(number), 0)").Scan(&number).Error

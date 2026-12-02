@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"yingce/backend/internal/model"
-	"yingce/backend/internal/production"
 )
 
 // ProductionRenderReady 检查实际可执行能力，防止只找到文件却不能启动子进程。
@@ -102,7 +101,8 @@ func (r *dramaRun) submitProductionRender(job *model.DramaJob) (*model.Task, boo
 	if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
 		return nil, false, err
 	}
-	input["productionRequireAudio"] = r.settings.SoundMode != production.SoundSilent
+	// 本站现有模型允许无声视频；合成保留实际音轨，不额外要求供应商必须返回音频。
+	input["productionRequireAudio"] = false
 	input["metadata"] = r.metadata(job)
 	encoded, err = json.Marshal(input)
 	if err != nil {

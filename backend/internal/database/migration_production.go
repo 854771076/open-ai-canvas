@@ -6,6 +6,20 @@ import (
 )
 
 func migrateProduction(tx *gorm.DB) error {
+	for _, column := range []struct {
+		entity any
+		field  string
+	}{
+		{&model.DramaEpisode{}, "RewriteReviewRequired"},
+		{&model.DramaJob{}, "RunWhilePaused"},
+		{&model.DramaSegment{}, "VideoContentDurationMs"},
+	} {
+		if !tx.Migrator().HasColumn(column.entity, column.field) {
+			if err := tx.Migrator().AddColumn(column.entity, column.field); err != nil {
+				return err
+			}
+		}
+	}
 	if err := tx.AutoMigrate(&model.ProductionCredential{}, &model.ProductionPreview{}, &model.ProductionRun{}, &model.ProductionAttempt{}, &model.ProductionInput{}, &model.ProductionEvent{}); err != nil {
 		return err
 	}

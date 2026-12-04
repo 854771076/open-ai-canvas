@@ -80,8 +80,9 @@ func TestCloudAgentToolSchemaStaysCompact(t *testing.T) {
 	// Sculpt 配方字段与 manual 主题随建模能力一起纳入工具体积预算。
 	// 世界引擎枚举复用公共说明，压缩重复描述，保留字段约束。
 	// 网格拓扑字段纳入后将预算显式调整为 51,500 字节，仍按需读取建模说明。
-	if len(raw) > 51500 {
-		t.Fatalf("平台工具 schema 体积 %d 字节超出预算 51500：请压缩描述或显式调整预算", len(raw))
+	// 合并上游页面控制和短剧工具后为 42 个工具、52,739 字节，预算 53,500。
+	if len(raw) > 53500 {
+		t.Fatalf("平台工具 schema 体积 %d 字节超出预算 53500：请压缩描述或显式调整预算", len(raw))
 	}
 }
 

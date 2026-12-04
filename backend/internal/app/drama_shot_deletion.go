@@ -11,6 +11,9 @@ import (
 )
 
 func (s *Service) ScheduleDramaShotDeletion(userID, projectID, shotID string) (time.Time, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return time.Time{}, err
+	}
 	if _, _, err := s.dramaForUser(userID, projectID); err != nil {
 		return time.Time{}, err
 	}
@@ -49,6 +52,9 @@ func (s *Service) ScheduleDramaShotDeletion(userID, projectID, shotID string) (t
 }
 
 func (s *Service) UndoDramaShotDeletion(userID, projectID, shotID string) error {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return err
+	}
 	if _, _, err := s.dramaForUser(userID, projectID); err != nil {
 		return err
 	}
@@ -86,6 +92,9 @@ func (s *Service) finishDramaShotDeletions(ctx context.Context) {
 }
 
 func (s *Service) InsertFirstDramaShot(userID, projectID, episodeID string) (model.DramaShot, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return model.DramaShot{}, err
+	}
 	_, p, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return model.DramaShot{}, err

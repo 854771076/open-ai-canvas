@@ -231,6 +231,9 @@ func (s *Service) DramaChapterOutline(userID, projectID string) ([]DramaChapterR
 // ProduceDramaChapters 把预留的原著章节加入制作：按章节顺序建成新的集追加在末尾，调度循环随后为它们写剧本；
 // 这些章节里新出现的角色、道具与场景在写剧本时即时建档。暂停中的制作保持暂停。
 func (s *Service) ProduceDramaChapters(userID, projectID string, req ProduceDramaChaptersRequest) (ProduceDramaChaptersResult, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return ProduceDramaChaptersResult{}, err
+	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return ProduceDramaChaptersResult{}, err

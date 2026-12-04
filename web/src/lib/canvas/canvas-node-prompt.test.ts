@@ -4,7 +4,7 @@ import test from "node:test";
 import "./node-registry/definitions/index.ts";
 import { canvasNodeHasCommittedContent, writeCanvasNodePrompt } from "./canvas-node-prompt.ts";
 import { canonicalGenerationMetadata, readNodeGenerationSpec } from "./generation-contract";
-// @ts-expect-error -- Node 原生 TypeScript 测试运行器需要保留扩展名。
+// Node 原生 TypeScript 测试运行器需要保留扩展名。
 import { CanvasNodeType, type CanvasNodeData } from "../../types/canvas.ts";
 
 function node(type: CanvasNodeData["type"], metadata: CanvasNodeData["metadata"] = {}): CanvasNodeData {

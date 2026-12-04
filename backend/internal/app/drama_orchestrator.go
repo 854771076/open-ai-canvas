@@ -701,7 +701,7 @@ func (r *dramaRun) plan() error {
 		if r.pendingShotDeletes[episode.ID] {
 			continue
 		}
-		if r.settings.AutomaticFinal && (loadedStage == model.DramaEpisodeRender || (loadedStage == model.DramaEpisodeDone && !episode.FinalStale)) {
+		if loadedStage == model.DramaEpisodeRender || (loadedStage == model.DramaEpisodeDone && !episode.FinalStale) {
 			if loadedStage == model.DramaEpisodeRender && r.settings.AutomaticFinal {
 				if err := r.enqueueProductionRender(episode); err != nil {
 					return err
@@ -990,7 +990,7 @@ func (r *dramaRun) dispatch(allowGeneration bool) error {
 	}
 	for i := range queued {
 		job := &queued[i]
-		if job.Kind == model.DramaJobRender || job.Kind == model.DramaJobCompose {
+		if !r.settings.AutomaticFinal && (job.Kind == model.DramaJobRender || job.Kind == model.DramaJobCompose) {
 			now := time.Now()
 			job.Status, job.FinishedAt = model.DramaJobCanceled, &now
 			if err := r.s.repo.BindDramaJobTask(job, model.DramaJobQueued, job.TaskID); err != nil && !errors.Is(err, repository.ErrDramaJobChanged) {
@@ -1800,7 +1800,7 @@ func (r *dramaRun) submit(job *model.DramaJob) (*model.Task, bool, error) {
 		if r.settings.AutomaticFinal {
 			return r.submitProductionRender(job)
 		}
-		return r.submitRender(job)
+		return nil, true, nil
 	case model.DramaJobSegmentPrompt:
 		return r.submitSegmentPrompt(job, reading)
 	}

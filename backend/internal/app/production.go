@@ -546,7 +546,7 @@ func (s *Service) ControlProduction(p *ProductionPrincipal, id, action string, r
 		if action == "retry" {
 			// 复用本站现有重试策略；运行状态与控制回执仍与重试同事务提交。
 			txService := &Service{repo: repo, dataDir: s.dataDir}
-			_, err := txService.RetryFailedDrama(p.UserID, run.ProjectID)
+			_, err := txService.RetryFailedDrama(p.UserID, run.ProjectID, "all")
 			return err
 		}
 		return nil

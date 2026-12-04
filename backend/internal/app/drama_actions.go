@@ -253,7 +253,9 @@ type ApproveDramaEpisodeRequest struct {
 
 func (s *Service) ApproveDramaEpisode(userID, projectID, episodeID string, requests ...ApproveDramaEpisodeRequest) (DramaEpisodeDetail, error) {
 	var req ApproveDramaEpisodeRequest
-	if len(requests) == 1 { req = requests[0] }
+	if len(requests) == 1 {
+		req = requests[0]
+	}
 	project, p, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return DramaEpisodeDetail{}, err
@@ -361,6 +363,9 @@ type SaveDramaFinalRequest struct {
 }
 
 func (s *Service) SaveDramaFinal(userID, projectID, episodeID string, req SaveDramaFinalRequest) (model.DramaEpisode, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return model.DramaEpisode{}, err
+	}
 	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return model.DramaEpisode{}, err

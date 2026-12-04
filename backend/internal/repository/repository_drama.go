@@ -839,7 +839,19 @@ func (r *Repository) CreateDramaJobs(jobs []model.DramaJob) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		batch := make([]model.DramaJob, 0, len(jobs))
 		for _, job := range jobs {
+			var settings struct {
+				AutomaticFinal bool `json:"automaticFinal"`
+			}
 			if job.Kind == model.DramaJobRender {
+				var production model.DramaProduction
+				if err := tx.Select("settings_json").Where("project_id = ?", job.ProjectID).Take(&production).Error; err != nil {
+					return err
+				}
+				if err := json.Unmarshal([]byte(production.SettingsJSON), &settings); err != nil {
+					return err
+				}
+			}
+			if job.Kind == model.DramaJobRender && settings.AutomaticFinal {
 				if err := queueDramaRender(tx, &job, 0, false); err != nil {
 					return err
 				}
@@ -1686,13 +1698,6 @@ func (r *Repository) ResolveInvalidDramaPrompt(next *model.DramaJob, taskID stri
 		}
 		return nil
 	})
-}
-
-// 收费任务准入与暂停控制锁定同一行，防止旧调度快照在暂停提交后继续派发。
-func (r *Repository) DramaProductionStatusForUpdate(projectID string) (string, error) {
-	var row model.DramaProduction
-	err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).Select("status").Where("project_id = ?", projectID).First(&row).Error
-	return row.Status, err
 }
 
 // ReopenDramaSegmentVideoJob 把生成任务已成功、回写失败的段视频作业重新置为运行中，

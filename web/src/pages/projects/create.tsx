@@ -15,7 +15,6 @@ import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { ApiError } from "@/services/api/request";
 import { useUserStore } from "@/stores/use-user-store";
 import { linkCanvasToDrama } from "@/services/drama-canvas";
-import { useUserStore } from "@/stores/use-user-store";
 import { dramaChoiceKey, dramaResolutionAfterModelChange, dramaVideoOptionFits, dramaVideoRatioIssue, dramaVideoResolutionIssue, dramaVideoResolutionValue } from "@/lib/drama/model-choice";
 import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
 import type { DramaRecommendedSettingsPreset } from "@/services/api/drama-settings-presets";
@@ -85,6 +84,7 @@ export default function DramaCreatePage() {
     const source = draftId ? draft : recommendation;
     return (
         <WorkspacePage fluid scroll={false}>
+            <ProductionStartRecovery />
             {source.isError ? (
                 <WorkspaceErrorState title={draftId ? "草稿不可用" : "平台推荐方案暂时不可用"} description={source.error.message} actionLabel="重新读取" onRetry={() => void source.refetch()} />
             ) : (
@@ -95,6 +95,7 @@ export default function DramaCreatePage() {
 }
 
 function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recommendation?: never } | { draft?: never; recommendation: DramaRecommendedSettingsPreset }) {
+    const userId = useUserStore((state) => state.user?.id);
     const navigate = useNavigate();
     const { message } = App.useApp();
     const canUseSkills = useSkillLibraryAccess();
@@ -104,7 +105,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     const location = useLocation();
     const [searchParams] = useSearchParams();
     const [pasteMode, setPasteMode] = useState(searchParams.get("paste") === "1");
-    const [automaticFinal, setAutomaticFinal] = useState(() => searchParams.get("production") === "1" || Boolean(readProductionStartReceipt(userId)));
+    const [automaticFinal, setAutomaticFinal] = useState(() => (draft ? Boolean(draft.settings.automaticFinal) : searchParams.get("production") === "1" || Boolean(readProductionStartReceipt(userId))));
     const [pasteText, setPasteText] = useState("");
     const draftId = draft?.projectId;
     const [sourceText, setSourceText] = useState(draft?.form.sourceText ?? "");
@@ -285,7 +286,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     const prefill = routeState?.prefill;
     const handedRef = useRef(false);
     // 画布分镜带过来的原画布：作品创建后关联过去，成为它的精修画布。
-    const linkCanvasRef = useRef<string | undefined>(undefined);
+    const linkCanvasRef = useRef<string | undefined>(draft?.form.destinationCanvasId);
     useEffect(() => {
         if (handedRef.current || (!handedFile && !prefill?.text)) return;
         handedRef.current = true;
@@ -840,7 +841,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                             />
                         ) : (
                             <Button type="primary" size="large" block icon={<Play className="size-4" />} disabled={!canStart} loading={create.isPending && create.variables === true} onClick={() => create.mutate(true)}>
-                                {mediaMode === "manual" ? "开始改编剧本与分镜" : "开始自动制作"}
+                                {productionRoute?.start ?? (mediaMode === "manual" ? "开始改编剧本与分镜" : "按自定义路线开工")}
                                 {reservedCount && selectedIndexes.length ? `（${formatCount(selectedIndexes.length)} 章）` : ""}
                             </Button>
                         )}

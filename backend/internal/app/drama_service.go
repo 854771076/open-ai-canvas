@@ -1302,6 +1302,9 @@ func buildDramaSegmentViews(settings DramaSettings, drafts []dramaSegmentDraft, 
 
 // RequestDramaSegmentPrompts 让文本模型（重新）撰写指定剧情段的完整视频提示词；不影响已有的手动改写。
 func (s *Service) RequestDramaSegmentPrompts(userID string, projectID string, episodeID string, req GenerateDramaSegmentsRequest) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err

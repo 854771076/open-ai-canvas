@@ -10,13 +10,13 @@ func TestLoadAgentPoliciesUsesSingleVersionedContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if system.ID != "cloud-agent-system" || system.Version != 25 || media.ID != "cloud-agent-media" || media.Version != system.Version {
+	if system.ID != "cloud-agent-system" || system.Version != 26 || media.ID != "cloud-agent-media" || media.Version != system.Version {
 		t.Fatalf("unexpected policy metadata: system=%+v media=%+v", system, media)
 	}
 	if strings.Contains(system.Text, "id: cloud-agent-system") || !strings.HasPrefix(system.Text, "# Cloud Agent") {
 		t.Fatalf("metadata leaked into compiled policy body: %q", system.Text)
 	}
-	// v25 合并视频观察与逐连接授权合同，继续保留既有 13KB 预算。
+	// v26 合并上游短剧工作流、视频观察与逐连接授权合同，继续保留既有 13KB 预算。
 	if len(system.Text) > 13000 {
 		t.Fatalf("single runtime policy exceeds 13KB: %d bytes", len(system.Text))
 	}

@@ -336,6 +336,18 @@
     ]
   },
   {
+    "method": "AdminCheckRequestProtocol",
+    "module": "request-protocols",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "check"
+    ],
+    "routes": [
+      "POST /admin/request-protocols/check"
+    ]
+  },
+  {
     "method": "AdminCheckUpdate",
     "module": "system-update",
     "write": true,
@@ -889,6 +901,18 @@
     ]
   },
   {
+    "method": "AdminPublishRequestProtocol",
+    "module": "request-protocols",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "request"
+    ],
+    "routes": [
+      "POST /admin/request-protocols"
+    ]
+  },
+  {
     "method": "AdminQueryFailedVideoTask",
     "module": "api-logs",
     "write": true,
@@ -1021,6 +1045,16 @@
     ],
     "routes": [
       "POST /admin/ark-portraits/reviews/reject"
+    ]
+  },
+  {
+    "method": "AdminRequestProtocols",
+    "module": "request-protocols",
+    "write": false,
+    "highRisk": false,
+    "parameters": [],
+    "routes": [
+      "GET /admin/request-protocols"
     ]
   },
   {
@@ -2146,6 +2180,16 @@
     "routes": []
   },
   {
+    "method": "ModelGroupOrder",
+    "module": "model-group-order",
+    "write": false,
+    "highRisk": false,
+    "parameters": [],
+    "routes": [
+      "GET /admin/model-group-order"
+    ]
+  },
+  {
     "method": "OpenResourceRangeAsAdmin",
     "module": "resources",
     "write": false,
@@ -2474,6 +2518,20 @@
     ]
   },
   {
+    "method": "SaveDisplayGroupModelOrder",
+    "module": "channel-models",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "group",
+      "ids",
+      "expected"
+    ],
+    "routes": [
+      "PUT /admin/channel-models/group-order"
+    ]
+  },
+  {
     "method": "SaveFeishuFeedbackSettings",
     "module": "integrations",
     "write": true,
@@ -2507,6 +2565,18 @@
       "input"
     ],
     "routes": []
+  },
+  {
+    "method": "SaveModelGroupOrder",
+    "module": "model-group-order",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "request"
+    ],
+    "routes": [
+      "PUT /admin/model-group-order"
+    ]
   },
   {
     "method": "SaveModelPricing",

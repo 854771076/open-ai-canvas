@@ -4,11 +4,7 @@
         "target": "ES2022",
         "allowImportingTsExtensions": true,
         "incremental": false,
-        "types": ["vite/client"],
-        "paths": {
-            "@director/*": ["./src/*"],
-            "@/*": ["../src/*"]
-        }
+        "types": ["vite/client"]
     },
     "include": ["src/**/*.ts", "src/**/*.tsx"],
     "exclude": ["node_modules"]

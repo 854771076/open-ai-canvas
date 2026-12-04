@@ -469,7 +469,7 @@ var schemaMigrations = []migration{
 	{version: 122, name: "resource_content_sha256", checksum: "sha256:resource-content-sha256-v111", apply: migrateResourceContentSHA256},
 	{version: 123, name: "admin_assistant_approval_mode", checksum: "sha256:admin-assistant-approval-mode-v112", apply: migrateAdminAssistantApprovalMode},
 	{version: 124, name: "production_automation", checksum: "sha256:production-automation-v113", apply: migrateProduction},
-	{version: 125, name: "production_command_receipts", checksum: "sha256:production-command-receipts-v114", apply: migrateProductionCommandReceipts},
+	{version: 125, name: "production_command_receipts", checksum: "sha256:production-command-receipts-v114", apply: migrateProductionCommands},
 }
 
 func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {
@@ -1400,6 +1400,9 @@ func MigrateSchema(db *gorm.DB) error {
 			return err
 		}
 		if err := normalizeLegacyWorkbenchMigration(tx); err != nil {
+			return err
+		}
+		if err := relocateForkMigrations(tx); err != nil {
 			return err
 		}
 		plan, err := migrationsForDatabase(tx)

@@ -359,8 +359,12 @@ export default function DramaStudioPage() {
         onError: (error) => errorMessage(error, "提示词重写失败"),
     });
     const approve = useMutation({
-        mutationFn: ({ targetId, existingPromptRevision }: { targetId: string; existingPromptRevision?: number }) =>
-            approveDramaEpisode(projectId, targetId, existingPromptRevision === undefined ? undefined : { useExistingPrompts: true, revision: existingPromptRevision }),
+        mutationFn: async ({ targetId, existingPromptRevision }: { targetId: string; existingPromptRevision?: number }) => {
+            if (existingPromptRevision !== undefined) return approveDramaEpisode(projectId, targetId, { useExistingPrompts: true, revision: existingPromptRevision });
+            if (!summary?.production.settings.automaticFinal) return approveDramaEpisode(projectId, targetId);
+            const current = await queryClient.fetchQuery({ queryKey: dramaKeys.episode(projectId, targetId), queryFn: ({ signal }) => getDramaEpisode(projectId, targetId, signal), staleTime: 0 });
+            return approveDramaEpisode(projectId, targetId, { revision: current.episode.revision });
+        },
         onSuccess: (updated, { targetId, existingPromptRevision }) => {
             queryClient.setQueryData(dramaKeys.episode(projectId, targetId), updated);
             message.success(existingPromptRevision === undefined ? "审阅已通过" : "已沿用本集现有提示词");
@@ -814,6 +818,11 @@ export default function DramaStudioPage() {
                             )}
                         </div>
                         <div className="drama-topbar-tools" role="group" aria-label="模型与工具">
+                            {production.settings.automaticFinal && (
+                                <Button type="text" className="drama-topbar-icon drama-topbar-command" icon={<Clapperboard />} onClick={() => navigate("/settings?section=production")}>
+                                    生产运行与控制
+                                </Button>
+                            )}
                             <StudioModelMenu key={projectId} projectId={projectId} summary={summary} onChanged={() => invalidate(episodeId)} />
                             <span className="inline-flex empty:hidden" ref={setAgentLauncherHost} />
                             <button type="button" className="drama-batch-trigger" aria-label="批产设置" title="批产设置" onClick={() => setBatchSettings(true)}>

@@ -23,7 +23,7 @@ mock.module("@/lib/user-session", () => ({
         useModelCatalogStore.setState({ status: "loading" });
         await Promise.resolve();
         useConfigStore.setState({ config });
-        useModelCatalogStore.setState({ status: "ready" });
+        useModelCatalogStore.setState({ status: "ready", refreshedAt: Date.now() });
     },
 }));
 const { ModelPicker } = await import("../../src/components/model-picker");
@@ -50,10 +50,11 @@ const config = normalizeConfigSnapshot({ config: { ...defaultConfig, channels: [
 const roots: ReturnType<typeof createRoot>[] = [];
 
 beforeEach(() => {
+    dom.happyDOM.setWindowSize({ width: 1024, height: 768 });
     reloads = 0;
     missingConfigurations = 0;
     useUserStore.setState((state) => ({ user, hydrated: true, features: { ...state.features, creditsEnabled: false, customChannelsEnabled: false } }));
-    useModelCatalogStore.setState({ status: "ready" });
+    useModelCatalogStore.setState({ status: "ready", refreshedAt: Date.now() });
 });
 
 async function mount(initial = "picker-test::image-a", settings: { config?: typeof config; live?: boolean; modelFilter?: (model: string) => boolean; catalogSource?: "provided"; startClosed?: boolean } = {}) {
@@ -108,6 +109,41 @@ afterEach(async () => {
     document.body.innerHTML = "";
 });
 afterAll(() => dom.happyDOM.abort());
+
+test("手机端打开已选模型时先展示完整型号目录，能够切换到另一型号", async () => {
+    dom.happyDOM.setWindowSize({ width: 390, height: 844 });
+    const { changes } = await mount();
+    expect(button("返回模型列表")).toBeUndefined();
+    expect(button("分组A")).toBeDefined();
+    expect(button("分组B")).toBeDefined();
+    await click("分组B");
+    await click("线路B");
+    expect(changes).toEqual(["picker-test::image-b"]);
+});
+
+test("旧画布展开模型菜单刷新过期目录，新模型无需重新登录即可选择", async () => {
+    const stale = { ...config, channels: config.channels.map((item) => ({ ...item, models: ["image-a"], modelCosts: item.modelCosts?.slice(0, 1) })) };
+    useConfigStore.setState({ config: stale });
+    useModelCatalogStore.setState({ refreshedAt: Date.now() - 61_000 });
+    const { changes } = await mount("picker-test::image-a", { live: true, startClosed: true });
+    expect(reloads).toBe(0);
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!.click());
+    expect(reloads).toBe(1);
+    await act(async () => menu().dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }) as unknown as KeyboardEvent));
+    await click("分组B");
+    await click("线路B");
+    expect(changes).toEqual(["picker-test::image-b"]);
+});
+
+test("过期空目录先刷新，不误跳设置页", async () => {
+    useConfigStore.setState({ config: defaultConfig });
+    useModelCatalogStore.setState({ refreshedAt: Date.now() - 61_000 });
+    await mount("", { live: true });
+    expect(reloads).toBe(1);
+    expect(missingConfigurations).toBe(0);
+    await click("分组B");
+    expect(menu().querySelector('[role="option"]')).not.toBeNull();
+});
 
 test("目录加载失败提供重试而不误跳配置，恢复后可选择模型", async () => {
     useConfigStore.setState({ config: defaultConfig });

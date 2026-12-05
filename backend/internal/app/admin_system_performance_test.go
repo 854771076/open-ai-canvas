@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +22,49 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
+
+type performancePingSignal struct {
+	seen chan struct{}
+	once sync.Once
+}
+
+func (h *performancePingSignal) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (h *performancePingSignal) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+func (h *performancePingSignal) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "ping" {
+			h.once.Do(func() { close(h.seen) })
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func TestAdminSystemPerformanceSlowDatabaseDoesNotStarveRedis(t *testing.T) {
+	client := startSystemPerformanceRedis(t)
+	signal := &performancePingSignal{seen: make(chan struct{})}
+	client.AddHook(signal)
+	svc, db := newSystemPerformanceTestService(t)
+	svc.coordinator = platform.NewCoordinatorWithRedis(client, "parallel-performance-test")
+	// Hold schema introspection until the independent Redis probe starts. A
+	// sequential collector spends its entire deadline here and misreports Redis.
+	if err := db.Callback().Row().Before("gorm:row").Register("test:slow-schema", func(tx *gorm.DB) {
+		select {
+		case <-signal.seen:
+		case <-tx.Statement.Context.Done():
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := svc.AdminSystemPerformance(context.Background(), &model.User{ID: "admin", Role: model.UserRoleAdmin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Redis.Connected || result.Redis.Version == "" || result.Redis.Pool.TotalConnections == 0 {
+		t.Fatalf("healthy Redis was starved by database collection: %+v", result.Redis)
+	}
+}
 
 func TestAdminAgentStatusExplainsDeploymentHardCap(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -1555,19 +1555,23 @@ func ReadSchemaStatus(db *gorm.DB) (SchemaStatus, error) {
 	if !hasYingceMigrations {
 		return status, nil
 	}
-	var count int64
-	if err := db.Model(&yingceSchemaMigration{}).Count(&count).Error; err != nil {
+	var rows []yingceSchemaMigration
+	if err := db.Find(&rows).Error; err != nil {
 		return status, err
 	}
-	if count != int64(len(yingceSchemaMigrations)) {
+	if len(rows) != len(yingceSchemaMigrations) {
 		return status, nil
 	}
+	byVersion := make(map[int64]schemaMigration, len(rows))
+	for _, row := range rows {
+		byVersion[row.Version] = schemaMigration(row)
+	}
 	for _, item := range yingceSchemaMigrations {
-		var row yingceSchemaMigration
-		if err := db.First(&row, "version = ?", item.version).Error; err != nil {
-			return status, err
+		row, ok := byVersion[item.version]
+		if !ok {
+			return status, gorm.ErrRecordNotFound
 		}
-		if err := validateMigrationRecord(schemaMigration(row), item); err != nil {
+		if err := validateMigrationRecord(row, item); err != nil {
 			return status, err
 		}
 	}
@@ -1580,13 +1584,20 @@ func validateMigrationRecords(db *gorm.DB) error {
 	if err != nil {
 		return err
 	}
+	// Read each ledger once; per-record network round trips can exhaust health
+	// and monitoring deadlines on remote PostgreSQL deployments.
+	var rows []schemaMigration
+	if err := db.Find(&rows).Error; err != nil {
+		return fmt.Errorf("读取数据库迁移记录：%w", err)
+	}
+	byVersion := make(map[int64]schemaMigration, len(rows))
+	for _, row := range rows {
+		byVersion[row.Version] = row
+	}
 	for _, item := range plan {
-		var applied schemaMigration
-		if err := db.First(&applied, "version = ?", item.version).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("数据库缺少迁移记录 %d（%s）", item.version, item.name)
-			}
-			return fmt.Errorf("读取数据库迁移 %d：%w", item.version, err)
+		applied, ok := byVersion[item.version]
+		if !ok {
+			return fmt.Errorf("数据库缺少迁移记录 %d（%s）", item.version, item.name)
 		}
 		if err := validateMigrationRecord(applied, item); err != nil {
 			return err

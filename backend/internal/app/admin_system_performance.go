@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	agentruntime "yingce/backend/internal/agent/runtime"
@@ -165,9 +166,26 @@ func (s *Service) AdminSystemPerformance(ctx context.Context, actor *model.User)
 	load, loadAvailable := platformLoadAverage()
 	memory := collectSystemMemory()
 	disk := collectSystemDisk(s.dataDir)
-	databaseStats, databaseErr := s.repo.DatabaseRuntimeStats(ctx)
-	redisStats := s.collectRedisPerformance(ctx)
-	agents := s.collectAgentServices(ctx)
+	var databaseStats repository.DatabaseRuntimeStats
+	var databaseErr error
+	var redisStats SystemPerformanceRedis
+	var agents []SystemPerformanceAgent
+	// Independent probes share the request deadline, not each other's latency.
+	var probes sync.WaitGroup
+	probes.Add(3)
+	go func() {
+		defer probes.Done()
+		databaseStats, databaseErr = s.repo.DatabaseRuntimeStats(ctx)
+	}()
+	go func() {
+		defer probes.Done()
+		redisStats = s.collectRedisPerformance(ctx)
+	}()
+	go func() {
+		defer probes.Done()
+		agents = s.collectAgentServices(ctx)
+	}()
+	probes.Wait()
 	status := "healthy"
 	if databaseErr != nil || !databaseStats.Connected || !disk.Available || !disk.Writable || s.ValidateRuntime() != nil || (redisStats.Configured && !redisStats.Connected) || agentServicesDegraded(agents) {
 		status = "degraded"

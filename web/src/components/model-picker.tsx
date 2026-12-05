@@ -161,11 +161,15 @@ export function ModelPicker({
     }, [open]);
 
     const setPickerOpen = (nextOpen: boolean) => {
-        if (nextOpen && !options.length && !catalogPending) onMissingConfig?.();
+        // 已打开的画布也要看到后台新增/启用的模型；同一分钟内重复展开复用当前目录。
+        const staleCatalog = nextOpen && catalogRelevant && catalogStatus === "ready" && Date.now() - useModelCatalogStore.getState().refreshedAt >= 60_000;
+        if (staleCatalog) retryCatalog();
+        if (nextOpen && !options.length && !catalogPending && !staleCatalog) onMissingConfig?.();
         if (nextOpen) window.dispatchEvent(new CustomEvent("model-picker-open", { detail: pickerId }));
         if (nextOpen) {
             const optionGroups = getOptionGroups();
-            setActiveGroupKey(optionGroups.find((group) => group.models.some((item) => item.models.includes(current)))?.key ?? null);
+            // 手机端隐藏了左侧型号导航，直接进入当前型号会看起来只剩一个模型。
+            setActiveGroupKey(window.matchMedia("(max-width: 720px)").matches ? null : (optionGroups.find((group) => group.models.some((item) => item.models.includes(current)))?.key ?? null));
         }
         setOpen(nextOpen);
     };

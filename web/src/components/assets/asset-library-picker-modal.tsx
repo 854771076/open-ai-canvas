@@ -48,10 +48,9 @@ export const ASSET_PICKER_MEDIA_KIND_LABELS: Record<AssetPickerMediaKind, string
 const DEFAULT_MEDIA_KINDS: AssetPickerMediaKind[] = ["image", "video", "audio"];
 const PICKER_SKELETON_CARDS = 8;
 
-export function officialAssetMediaKind(remoteKind?: string, mediaKind: AssetPickerMediaKind | "all" = "all"): "image" | "video" | undefined {
-    if (remoteKind === "image" || remoteKind === "video") return remoteKind;
-    if (remoteKind) return undefined;
-    return mediaKind === "image" || mediaKind === "video" ? mediaKind : undefined;
+export function officialAssetMediaKind(remoteKind?: string, mediaKind: AssetPickerMediaKind | "all" = "all"): OfficialAsset["mediaType"] | undefined {
+    const kind = remoteKind || mediaKind;
+    return kind === "image" || kind === "video" || kind === "audio" || kind === "entity" ? kind : undefined;
 }
 
 export type AssetLibraryPickerItem = {

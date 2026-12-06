@@ -1,7 +1,7 @@
 import { captureRect } from "@director/core/editor/viewport-capture.ts";
 import { editorPreferences } from "@director/core/editor/preferences.ts";
 import { FocusIcon, CameraIcon, SplineIcon, MoveIcon, MaximizeIcon, EyeIcon, HouseIcon, Rotate3DIcon, ClapperboardIcon } from "@director/shared/ui/icons.tsx";
-import { Button, Popover, Select, Switch, Tooltip } from "antd";
+import { Button, Dropdown, Popover, Select, Switch, Tooltip } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { activeCameraId } from "@director/core/timeline.ts";
 import { numberAt } from "@director/core/animation/channels.ts";
@@ -16,7 +16,7 @@ import { session } from "@director/state/editor-session.ts";
 import { useEditorStore, type TransformMode } from "@director/state/editor-store.ts";
 import { useProject, useSelectedEntity } from "@director/state/use-editor.ts";
 import { usePreferences } from "@director/state/use-preferences.ts";
-import { MousePointer2 } from "lucide-react";
+import { Ellipsis, MousePointer2 } from "lucide-react";
 
 const TOOL_MODES: Array<{ mode: TransformMode; label: string; icon: React.ReactNode; shortcut: string }> = [
     { mode: "select", label: "选择", icon: <MousePointer2 size={16} />, shortcut: "1" },
@@ -26,7 +26,7 @@ const TOOL_MODES: Array<{ mode: TransformMode; label: string; icon: React.ReactN
 ];
 
 /** The only place the three.js engine is mounted. React owns the frame around it. */
-export function StageViewport() {
+export function StageViewport({ onOpenInspector }: { onOpenInspector?: () => void }) {
     const t = useTranslation();
     const project = useProject();
     const view = useEditorStore((state) => state.view);
@@ -147,21 +147,24 @@ export function StageViewport() {
                             t("按地面平面画路线 · Enter 完成 · Esc 取消")
                         )
                     ) : (
-                        <span className="viewport__navigation-hint">
-                            <span>{t("拖动鼠标观察 · 点击布景启用键盘")}</span>
-                            <span>
-                                <kbd>WASD</kbd>
-                                {t("移动")}
+                        <>
+                            <span className="viewport__touch-hint">{t("单指旋转视角 · 双指缩放与平移")}</span>
+                            <span className="viewport__navigation-hint">
+                                <span>{t("拖动鼠标观察 · 点击布景启用键盘")}</span>
+                                <span>
+                                    <kbd>WASD</kbd>
+                                    {t("移动")}
+                                </span>
+                                <span>
+                                    <kbd>Q E</kbd>
+                                    {t("转向")}
+                                </span>
+                                <span>
+                                    <kbd>R F</kbd>
+                                    {t("升降")}
+                                </span>
                             </span>
-                            <span>
-                                <kbd>Q E</kbd>
-                                {t("转向")}
-                            </span>
-                            <span>
-                                <kbd>R F</kbd>
-                                {t("升降")}
-                            </span>
-                        </span>
+                        </>
                     )}
                 </div>
             </section>
@@ -174,7 +177,15 @@ export function StageViewport() {
             <div className="viewport__toolbar" role="toolbar" aria-label={t("常用工具")}>
                 {view !== "shot" && (
                     <>
-                        <div className="viewport__tool-group" role="group" aria-label={t("选择 / 移动 / 旋转 / 缩放")}>
+                        <Dropdown
+                            rootClassName="director-actions-menu"
+                            trigger={["click"]}
+                            placement="topLeft"
+                            menu={{ selectedKeys: [transformMode], items: TOOL_MODES.map((tool) => ({ key: tool.mode, label: t(tool.label), icon: tool.icon, onClick: () => session.setTransformMode(tool.mode) })) }}
+                        >
+                            <Button className="viewport__mobile-tools" icon={TOOL_MODES.find((tool) => tool.mode === transformMode)?.icon} aria-label="切换物体操作工具" />
+                        </Dropdown>
+                        <div className="viewport__tool-group viewport__tool-modes" role="group" aria-label={t("选择 / 移动 / 旋转 / 缩放")}>
                             {TOOL_MODES.map((tool) => (
                                 <Tooltip key={tool.mode} title={`${t(tool.label)} · ${tool.shortcut}`}>
                                     <Button
@@ -209,25 +220,51 @@ export function StageViewport() {
                                     {draftEntity?.path?.points.length ?? 0} {t("个路径点")}
                                 </span>
                             )}
-                            <Tooltip title={t("添加机位")}>
-                                <Button size="small" icon={<CameraIcon />} aria-label={t("添加机位")} onClick={() => session.addCamera()} />
-                            </Tooltip>
-                            <Tooltip title="空间标记与参考轨迹">
-                                <Button
-                                    size="small"
-                                    aria-label="空间标记与参考轨迹"
-                                    onClick={() => {
-                                        session.selectScene();
-                                        session.setInspectorTab("blocking");
-                                    }}
-                                >
-                                    调度
-                                </Button>
-                            </Tooltip>
-                            <Tooltip title={t("重置视角")}>
-                                <Button size="small" icon={<HouseIcon />} aria-label={t("重置视角")} onClick={() => session.viewHome()} />
-                            </Tooltip>
+                            <span className="viewport__tool-group viewport__secondary-tools">
+                                <Tooltip title={t("添加机位")}>
+                                    <Button size="small" icon={<CameraIcon />} aria-label={t("添加机位")} onClick={() => session.addCamera()} />
+                                </Tooltip>
+                                <Tooltip title="空间标记与参考轨迹">
+                                    <Button
+                                        size="small"
+                                        aria-label="空间标记与参考轨迹"
+                                        onClick={() => {
+                                            session.selectScene();
+                                            session.setInspectorTab("blocking");
+                                            onOpenInspector?.();
+                                        }}
+                                    >
+                                        调度
+                                    </Button>
+                                </Tooltip>
+                                <Tooltip title={t("重置视角")}>
+                                    <Button size="small" icon={<HouseIcon />} aria-label={t("重置视角")} onClick={() => session.viewHome()} />
+                                </Tooltip>
+                            </span>
                         </div>
+                        <Dropdown
+                            rootClassName="director-actions-menu"
+                            trigger={["click"]}
+                            placement="topRight"
+                            menu={{
+                                items: [
+                                    { key: "camera", label: t("添加机位"), icon: <CameraIcon />, onClick: () => session.addCamera() },
+                                    {
+                                        key: "blocking",
+                                        label: "空间标记与参考轨迹",
+                                        icon: <SplineIcon />,
+                                        onClick: () => {
+                                            session.selectScene();
+                                            session.setInspectorTab("blocking");
+                                            onOpenInspector?.();
+                                        },
+                                    },
+                                    { key: "home", label: t("重置视角"), icon: <HouseIcon />, onClick: () => session.viewHome() },
+                                ],
+                            }}
+                        >
+                            <Button className="viewport__mobile-tools" icon={<Ellipsis size={16} />} aria-label="更多导演工具" />
+                        </Dropdown>
                         <span className="viewport__toolbar-separator" aria-hidden="true" />
                         <Popover
                             trigger="click"

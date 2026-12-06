@@ -262,6 +262,21 @@
     outline: 1px solid var(--dock-command-active-text);
     outline-offset: -2px;
 }
+@media (max-width: 767px) {
+    .canvas-main-with-workspace {
+        --canvas-workspace-rail-width: var(--space-16);
+    }
+    .canvas-workspace-corner > .canvas-topbar-project-cluster,
+    .canvas-workspace-corner.is-expanded > .canvas-topbar-project-cluster {
+        max-width: calc(100% - 120px);
+    }
+    .canvas-workspace-close {
+        width: 44px;
+        height: 44px;
+        top: var(--space-1);
+        right: var(--space-1);
+    }
+}
 @media (prefers-reduced-motion: reduce) {
     .canvas-workspace-rail .canvas-workspace-rail-button {
         transition: none;

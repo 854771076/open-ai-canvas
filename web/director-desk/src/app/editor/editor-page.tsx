@@ -247,7 +247,12 @@ export function EditorPage() {
                     }}
                     resize={<PanelResize side="right" preferenceKey="sidebarWidth" label={t("左侧资源栏宽度")} min={240} max={520} />}
                 />
-                <StageViewport />
+                <StageViewport
+                    onOpenInspector={() => {
+                        setInspectorOpen(true);
+                        if (narrow) setSidebarOpen(false);
+                    }}
+                />
                 <InspectorPanel onHide={() => setInspectorOpen(false)} resize={<PanelResize side="left" preferenceKey="inspectorWidth" label={t("右侧属性栏宽度")} min={240} max={560} invert />} />
             </div>
             {narrow && (sidebarOpen || inspectorOpen) && (

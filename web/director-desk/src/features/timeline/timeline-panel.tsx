@@ -212,6 +212,19 @@ export function TimelinePanel({ onHeightChange, onHeightReset, onNaturalHeight }
             />
             <div className="timeline__transport" ref={transportRef}>
                 <div className="timeline__controls">
+                    <Tooltip title={t("回到开头")}>
+                        <Button type="text" size="small" icon={<VerticalRightOutlined />} aria-label={t("回到开头")} onClick={() => seekAndReveal(0)} />
+                    </Tooltip>
+                    <Tooltip title={t("上一帧")}>
+                        <Button type="text" size="small" icon={<StepBackwardOutlined />} aria-label={t("上一帧")} onClick={() => session.stepFrame(-1)} />
+                    </Tooltip>
+                    <Button type="text" size="small" className="timeline__play" icon={playing ? <PauseOutlined /> : <CaretRightOutlined />} aria-label={playing ? t("暂停") : t("播放")} onClick={() => session.togglePlay()} />
+                    <Tooltip title={t("下一帧")}>
+                        <Button type="text" size="small" icon={<StepForwardOutlined />} aria-label={t("下一帧")} onClick={() => session.stepFrame(1)} />
+                    </Tooltip>
+                    <Tooltip title={t("在播放头切镜")}>
+                        <Button type="text" size="small" icon={<ScissorOutlined />} aria-label={t("在播放头切镜")} onClick={() => session.addCutAtPlayhead()} />
+                    </Tooltip>
                     <Select
                         size="small"
                         aria-label={t("轨道筛选")}
@@ -246,19 +259,6 @@ export function TimelinePanel({ onHeightChange, onHeightReset, onNaturalHeight }
                         </Button>
                     </Popover>
                     <Button className="timeline__zoom-step" type="text" aria-label={t("放大时间轴")} icon={<PlusOutlined />} onClick={() => stepZoom(1)} disabled={zoom === MAX_ZOOM} />
-                    <Tooltip title={t("回到开头")}>
-                        <Button type="text" size="small" icon={<VerticalRightOutlined />} aria-label={t("回到开头")} onClick={() => seekAndReveal(0)} />
-                    </Tooltip>
-                    <Tooltip title={t("上一帧")}>
-                        <Button type="text" size="small" icon={<StepBackwardOutlined />} aria-label={t("上一帧")} onClick={() => session.stepFrame(-1)} />
-                    </Tooltip>
-                    <Button type="text" size="small" className="timeline__play" icon={playing ? <PauseOutlined /> : <CaretRightOutlined />} aria-label={playing ? t("暂停") : t("播放")} onClick={() => session.togglePlay()} />
-                    <Tooltip title={t("下一帧")}>
-                        <Button type="text" size="small" icon={<StepForwardOutlined />} aria-label={t("下一帧")} onClick={() => session.stepFrame(1)} />
-                    </Tooltip>
-                    <Tooltip title={t("在播放头切镜")}>
-                        <Button type="text" size="small" icon={<ScissorOutlined />} aria-label={t("在播放头切镜")} onClick={() => session.addCutAtPlayhead()} />
-                    </Tooltip>
                     {/* Frame-exact readout: at 24 fps "4.0s" cannot express where a cut lands,
                         so the primary readout is timecode and the seconds stay on hover. */}
                     <span className="timecode" title={`${time.toFixed(2)}s / ${project.duration.toFixed(2)}s · ${project.fps} fps`}>

@@ -180,3 +180,26 @@
 .canvas-workspace-zoom-controls > .canvas-zoom-controls {
     flex: 0 1 auto;
 }
+
+@media (max-width: 767px) {
+    .canvas-main-with-workspace .canvas-workspace-zoom-controls {
+        left: 50%;
+        transform: translateX(-50%);
+        justify-content: center;
+    }
+    .canvas-view-pill,
+    .canvas-view-help {
+        height: calc(max(44px, var(--button-height-lg)) + var(--space-2) + var(--stroke-1) * 2);
+    }
+    .canvas-view-pill > button {
+        width: max(44px, var(--button-height-lg));
+        height: max(44px, var(--button-height-lg));
+    }
+    .canvas-view-help {
+        width: calc(max(44px, var(--button-height-lg)) + var(--space-2) + var(--stroke-1) * 2);
+    }
+    .canvas-zoom-menu > button,
+    .canvas-zoom-stops button {
+        min-height: max(44px, var(--button-height-lg));
+    }
+}

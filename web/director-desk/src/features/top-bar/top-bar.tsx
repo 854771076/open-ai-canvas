@@ -136,7 +136,7 @@ export function TopBar({ sidebarOpen, onToggleSidebar, inspectorOpen, onToggleIn
                     <Button type="text" size="small" icon={<Redo2Icon />} aria-label={t("重做")} disabled={!canRedo} onClick={() => session.redo()} />
                 </Tooltip>
                 <span className="topbar__divider" />
-                <Dropdown menu={moreMenu} placement="bottomRight" trigger={["click"]}>
+                <Dropdown menu={moreMenu} rootClassName="director-actions-menu" placement="bottomRight" trigger={["click"]}>
                     <Button type="text" size="small" icon={<EllipsisVerticalIcon />} aria-label={t("更多")} />
                 </Dropdown>
                 {!inspectorOpen ? (
@@ -147,7 +147,16 @@ export function TopBar({ sidebarOpen, onToggleSidebar, inspectorOpen, onToggleIn
                 {window.parent !== window ? (
                     <>
                         <Tooltip title={agentReason || t("导演助手")}>
-                            <Button type="text" size="small" icon={<MessageCircleIcon />} aria-label={agentOpen ? "收起 Agent" : "打开 Agent"} aria-pressed={agentOpen} disabled={!agentAvailable} onClick={() => requestHostAgentOpen()}>
+                            <Button
+                                className="topbar__agent"
+                                type="text"
+                                size="small"
+                                icon={<MessageCircleIcon />}
+                                aria-label={agentOpen ? "收起 Agent" : "打开 Agent"}
+                                aria-pressed={agentOpen}
+                                disabled={!agentAvailable}
+                                onClick={() => requestHostAgentOpen()}
+                            >
                                 <span>Agent</span>
                             </Button>
                         </Tooltip>

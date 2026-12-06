@@ -13,6 +13,8 @@
 
 ## 设计沉淀
 
+- [手机端自适应审计与修复安排](design/mobile-responsive-audit.md)：页面与公共组件的现状、问题确认、分批修复与验收范围；附逐文件核查清单。
+
 - [短剧自动化生产与外部 MCP 规格](design/drama-automation-mcp-spec.md)：有限生产授权、后台合成、外部 Agent 接入及后端托管 Skill。
 
 - [Agent 视频观察与图片读取回归规格](design/agent-video-observation-spec.md)：服务端带时间戳抽帧、局部精读、现有视觉链路复用、权限与预算、图片回归及真实视频验收（首期已实现，待真实画布与供应商验收）。

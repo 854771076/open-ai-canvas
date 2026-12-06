@@ -1,10 +1,13 @@
 /* Editor shell ------------------------------------------------------- */
 .editor {
+    --ed-topbar-height: 48px;
+    --ed-timeline-height: var(--timeline-height, clamp(180px, 30vh, 320px));
+    --ed-touch-target: 44px;
     display: grid;
     /* Panel widths come from preferences (drag handles write them); the fallbacks are the
        responsive defaults the desk shipped with. */
     grid-template-columns: 56px 0 minmax(0, 1fr) var(--inspector-width, 320px);
-    grid-template-rows: 48px minmax(0, 1fr) var(--timeline-height, clamp(180px, 30vh, 320px));
+    grid-template-rows: var(--ed-topbar-height) minmax(0, 1fr) var(--ed-timeline-height);
     height: 100%;
     background: var(--ed-app-bg);
     color: var(--ed-text-strong);
@@ -22,7 +25,7 @@
 }
 
 .editor.editor--timeline-closed {
-    grid-template-rows: 48px minmax(0, 1fr) 0;
+    grid-template-rows: var(--ed-topbar-height) minmax(0, 1fr) 0;
 }
 
 .editor--timeline-closed .timeline {
@@ -151,7 +154,7 @@
     grid-column: 1 / -1;
     grid-row: 1 / -1;
     position: absolute;
-    top: 48px;
+    top: var(--ed-topbar-height);
     bottom: 0;
     z-index: 30;
     width: min(320px, 86vw);
@@ -173,7 +176,7 @@
 
 .editor__scrim {
     position: absolute;
-    inset: 48px 0 0;
+    inset: var(--ed-topbar-height) 0 0;
     z-index: 25;
     padding: 0;
     border: 0;
@@ -286,6 +289,9 @@
     flex-direction: column;
     gap: 5px;
     width: 56px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 10px 5px;
     border-right: 1px solid var(--ed-line-faint);
     background: var(--ed-gp-surface-sunken);
@@ -293,6 +299,7 @@
 
 .sidebar__rail-item {
     display: flex;
+    flex-shrink: 0;
     flex-direction: column;
     align-items: center;
     gap: 6px;
@@ -761,6 +768,23 @@
     opacity: 0;
 }
 
+.viewport__touch-hint {
+    display: none;
+}
+
+@media (pointer: coarse) {
+    .viewport__hint .viewport__navigation-hint {
+        display: none;
+    }
+    .viewport__touch-hint {
+        display: inline;
+    }
+    .viewport__hint {
+        top: 64px;
+        max-width: calc(100% - 28px);
+    }
+}
+
 .shot-header {
     display: flex;
     align-items: center;
@@ -819,6 +843,10 @@
     align-items: center;
     gap: 6px;
     flex: none;
+}
+
+.viewport__toolbar .viewport__mobile-tools {
+    display: none;
 }
 
 .viewport__toolbar-separator {
@@ -2214,15 +2242,79 @@
 }
 
 @media (max-width: 640px) {
+    .editor {
+        --ed-topbar-height: 104px;
+        --ed-timeline-height: min(var(--timeline-height, 180px), 35dvh);
+    }
+    .topbar {
+        display: grid;
+        grid-template-columns: var(--ed-touch-target) minmax(0, 1fr);
+        grid-template-rows: repeat(2, var(--ed-touch-target));
+        gap: 4px 6px;
+        padding: 6px 8px;
+    }
+    .topbar__workspace {
+        min-width: 0;
+    }
+    .topbar__actions {
+        grid-column: 1 / -1;
+        width: 100%;
+        justify-content: flex-end;
+        gap: 4px;
+    }
+    .editor .topbar .ant-btn,
+    .editor .topbar__view-select.ant-select {
+        height: var(--ed-touch-target);
+    }
+    .editor .topbar .ant-btn-icon-only,
+    .editor .topbar__agent.ant-btn {
+        width: var(--ed-touch-target);
+        min-width: var(--ed-touch-target);
+    }
+    .topbar__agent.ant-btn > span:not(.ant-btn-icon) {
+        display: none;
+    }
     .topbar__scene-toggle.ant-btn {
         padding-inline: 8px;
+    }
+    .director-actions-menu .ant-dropdown-menu {
+        max-height: calc(100dvh - 112px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+    .director-actions-menu .ant-dropdown-menu-item {
+        min-height: 44px;
+    }
+    .timeline__transport {
+        flex-wrap: nowrap;
+        gap: 12px;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+    }
+    .timeline__controls,
+    .timeline__meta {
+        flex-shrink: 0;
+        flex-wrap: nowrap;
+    }
+    .editor .timeline__transport .ant-btn,
+    .editor .timeline__transport .ant-select,
+    .editor .timeline__transport .ant-input-number {
+        min-height: var(--ed-touch-target);
+        min-width: var(--ed-touch-target);
+    }
+    .editor .timeline__transport .ant-input-number-input {
+        height: 42px;
+    }
+    .editor .inspector__header-actions .ant-btn,
+    .editor .inspector__navigation .ant-btn {
+        min-height: var(--ed-touch-target);
+        min-width: var(--ed-touch-target);
     }
 }
 
 @media (max-width: 479px) {
     .topbar {
-        overflow-x: auto;
-        scrollbar-width: thin;
+        overflow: visible;
     }
 }
 
@@ -2523,15 +2615,30 @@
 @media (max-width: 640px) {
     .viewport__toolbar {
         gap: 2px;
-        bottom: 16px;
+        bottom: max(8px, env(safe-area-inset-bottom));
+        flex-wrap: nowrap;
+        padding: 4px;
+        max-width: calc(100% - 16px);
     }
     .viewport__toolbar .ant-btn {
-        min-width: 28px;
-        height: 28px;
-        padding-inline: 6px;
+        min-width: var(--ed-touch-target);
+        height: var(--ed-touch-target);
+        padding: 0;
+    }
+    .viewport__toolbar .viewport__mobile-tools {
+        display: inline-flex;
+    }
+    .viewport__toolbar :is(.viewport__tool-modes, .viewport__secondary-tools) {
+        display: none;
+    }
+    .viewport__tool-group {
+        gap: 2px;
+    }
+    .viewport__drawing {
+        display: none;
     }
     .viewport__toolbar-separator {
-        margin-inline: 1px;
+        display: none;
     }
 }
 
@@ -2608,6 +2715,9 @@
 @media (max-width: 640px) {
     .topbar__workspace {
         gap: 6px;
+    }
+    .editor .topbar__workspace .ant-btn {
+        height: var(--ed-touch-target);
     }
     .topbar__view-select.ant-select {
         margin-right: 0;

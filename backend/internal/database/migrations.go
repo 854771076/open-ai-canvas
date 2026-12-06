@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 125
+const CurrentSchemaVersion int64 = 126
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -465,14 +465,14 @@ var schemaMigrations = []migration{
 		}
 		return nil
 	}},
-	{version: 126, name: "discover_canvases", checksum: "sha256:discover-canvases-v121-20261205", apply: func(tx *gorm.DB) error {
-		return tx.AutoMigrate(&model.DiscoverCanvas{}, &model.DiscoverCanvasLike{}, &model.DiscoverCanvasClone{})
-	}},
 	{version: 121, name: "admin_assistant", checksum: "sha256:admin-assistant-v110-20261124", apply: migrateAdminAssistant},
 	{version: 122, name: "resource_content_sha256", checksum: "sha256:resource-content-sha256-v111", apply: migrateResourceContentSHA256},
 	{version: 123, name: "admin_assistant_approval_mode", checksum: "sha256:admin-assistant-approval-mode-v112", apply: migrateAdminAssistantApprovalMode},
 	{version: 124, name: "production_automation", checksum: "sha256:production-automation-v113", apply: migrateProduction},
 	{version: 125, name: "production_command_receipts", checksum: "sha256:production-command-receipts-v114", apply: migrateProductionCommands},
+	{version: 126, name: "discover_canvases", checksum: "sha256:discover-canvases-v121-20261205", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.DiscoverCanvas{}, &model.DiscoverCanvasLike{}, &model.DiscoverCanvasClone{})
+	}},
 }
 
 func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {

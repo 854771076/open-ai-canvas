@@ -57,6 +57,62 @@ func legacyForkRecords(count int) []schemaMigration {
 	return rows
 }
 
+func TestPublishedForkUpgradeAddsDiscoverAndMembership(t *testing.T) {
+	db := forkHistoryDB(t)
+	if err := db.AutoMigrate(&schemaMigration{}, &yingceSchemaMigration{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range schemaMigrations {
+		if item.version > 125 {
+			continue
+		}
+		if err := item.apply(db); err != nil {
+			t.Fatalf("baseline migration %d: %v", item.version, err)
+		}
+		if err := db.Create(&schemaMigration{Version: item.version, Name: item.name, Checksum: item.checksum, AppliedAt: time.Now()}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, item := range yingceSchemaMigrations {
+		if item.version > 5 {
+			continue
+		}
+		if err := item.apply(db); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&yingceSchemaMigration{Version: item.version, Name: item.name, Checksum: item.checksum, AppliedAt: time.Now()}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	var before []schemaMigration
+	if err := db.Order("version").Find(&before).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := MigrateSchema(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var after []schemaMigration
+	if err := db.Where("version <= 125").Order("version").Find(&after).Error; err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatalf("published ledger changed: %v", err)
+	}
+	var browser, membership yingceSchemaMigration
+	var discover schemaMigration
+	if err := db.First(&browser, "version = 5").Error; err != nil || browser.Name != "browser_agent_client_failures" {
+		t.Fatalf("browser migration overwritten: %+v %v", browser, err)
+	}
+	if err := db.First(&membership, "version = 6").Error; err != nil || membership.Name != "membership_cards" {
+		t.Fatalf("membership migration missing: %+v %v", membership, err)
+	}
+	if err := db.First(&discover, "version = 126").Error; err != nil || discover.Name != "discover_canvases" {
+		t.Fatalf("discover migration missing: %+v %v", discover, err)
+	}
+	if err := RequireSchemaVersion(db); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestForkHistoryUpgrade(t *testing.T) {
 	for _, count := range []int{0, 1, 2, 3, 4, 5} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {

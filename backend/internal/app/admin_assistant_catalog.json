@@ -434,6 +434,18 @@
     ]
   },
   {
+    "method": "AdminCreateDiscoverCanvas",
+    "module": "discover",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "req"
+    ],
+    "routes": [
+      "POST /admin/discover/canvases"
+    ]
+  },
+  {
     "method": "AdminCreateRedeemBatch",
     "module": "redeem-batches",
     "write": true,
@@ -489,6 +501,18 @@
     ],
     "routes": [
       "DELETE /admin/ark-portraits/assets/:id"
+    ]
+  },
+  {
+    "method": "AdminDeleteDiscoverCanvas",
+    "module": "discover",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "id"
+    ],
+    "routes": [
+      "DELETE /admin/discover/canvases/:id"
     ]
   },
   {
@@ -599,6 +623,18 @@
     ]
   },
   {
+    "method": "AdminGetDiscoverCanvas",
+    "module": "discover",
+    "write": false,
+    "highRisk": false,
+    "parameters": [
+      "id"
+    ],
+    "routes": [
+      "GET /admin/discover/canvases/:id"
+    ]
+  },
+  {
     "method": "AdminGrantUserStorage",
     "module": "users",
     "write": true,
@@ -639,6 +675,33 @@
     "parameters": [],
     "routes": [
       "GET /admin/settings/linuxdo"
+    ]
+  },
+  {
+    "method": "AdminListDiscoverCanvases",
+    "module": "discover",
+    "write": false,
+    "highRisk": false,
+    "parameters": [
+      "page",
+      "pageSize",
+      "filter"
+    ],
+    "routes": [
+      "GET /admin/discover/canvases"
+    ]
+  },
+  {
+    "method": "AdminListDiscoverSourceCanvases",
+    "module": "discover",
+    "write": false,
+    "highRisk": false,
+    "parameters": [
+      "queryText",
+      "limit"
+    ],
+    "routes": [
+      "GET /admin/discover/source-canvases"
     ]
   },
   {
@@ -898,6 +961,18 @@
     "routes": [
       "GET /admin/provider-catalog",
       "POST /admin/provider-catalog/refresh"
+    ]
+  },
+  {
+    "method": "AdminPublishDiscoverCanvas",
+    "module": "discover",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "id"
+    ],
+    "routes": [
+      "PATCH /admin/discover/canvases/:id/publish"
     ]
   },
   {
@@ -1343,6 +1418,18 @@
     ]
   },
   {
+    "method": "AdminUnpublishDiscoverCanvas",
+    "module": "discover",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "id"
+    ],
+    "routes": [
+      "PATCH /admin/discover/canvases/:id/unpublish"
+    ]
+  },
+  {
     "method": "AdminUpdateArkGroup",
     "module": "ark-portraits",
     "write": true,
@@ -1353,6 +1440,19 @@
     ],
     "routes": [
       "PATCH /admin/ark-portraits/groups/:id"
+    ]
+  },
+  {
+    "method": "AdminUpdateDiscoverCanvas",
+    "module": "discover",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "id",
+      "req"
+    ],
+    "routes": [
+      "PATCH /admin/discover/canvases/:id"
     ]
   },
   {
@@ -2249,6 +2349,21 @@
     ]
   },
   {
+    "method": "PrepareAdminDiscoverCanvasResourceDelivery",
+    "module": "discover",
+    "write": false,
+    "highRisk": false,
+    "parameters": [
+      "discoverID",
+      "resourceID",
+      "options",
+      "rangeHeader"
+    ],
+    "routes": [
+      "GET /admin/discover/canvases/:id/resources/:resourceId/file"
+    ]
+  },
+  {
     "method": "PrepareResourceDeliveryAsAdmin",
     "module": "resources",
     "write": false,
@@ -2567,6 +2682,17 @@
     "routes": []
   },
   {
+    "method": "SaveMembershipCard",
+    "module": "settings",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "term",
+      "in"
+    ],
+    "routes": []
+  },
+  {
     "method": "SaveModelGroupOrder",
     "module": "model-group-order",
     "write": true,
@@ -2655,6 +2781,16 @@
     "routes": [
       "PATCH /admin/ecommerce/skills/:id"
     ]
+  },
+  {
+    "method": "SetMembershipSales",
+    "module": "settings",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "enabled"
+    ],
+    "routes": []
   },
   {
     "method": "SetPluginPlatformAvailability",

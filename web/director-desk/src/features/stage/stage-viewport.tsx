@@ -183,7 +183,9 @@ export function StageViewport({ onOpenInspector }: { onOpenInspector?: () => voi
                             placement="topLeft"
                             menu={{ selectedKeys: [transformMode], items: TOOL_MODES.map((tool) => ({ key: tool.mode, label: t(tool.label), icon: tool.icon, onClick: () => session.setTransformMode(tool.mode) })) }}
                         >
-                            <Button className="viewport__mobile-tools" icon={TOOL_MODES.find((tool) => tool.mode === transformMode)?.icon} aria-label="切换物体操作工具" />
+                            <Button className="viewport__mobile-tools is-active" icon={TOOL_MODES.find((tool) => tool.mode === transformMode)?.icon} aria-label="切换物体操作工具">
+                                <span className="viewport__mobile-label">{t(TOOL_MODES.find((tool) => tool.mode === transformMode)!.label)}</span>
+                            </Button>
                         </Dropdown>
                         <div className="viewport__tool-group viewport__tool-modes" role="group" aria-label={t("选择 / 移动 / 旋转 / 缩放")}>
                             {TOOL_MODES.map((tool) => (
@@ -213,7 +215,9 @@ export function StageViewport({ onOpenInspector }: { onOpenInspector?: () => voi
                                     aria-pressed={Boolean(pathDraft)}
                                     disabled={!pathDraft && (!selectedEntity || selectedEntity.locked)}
                                     onClick={() => (pathDraft ? session.finishPath() : session.startPath())}
-                                />
+                                >
+                                    <span className="viewport__mobile-label">{t(pathDraft ? "完成路线" : "路径")}</span>
+                                </Button>
                             </Tooltip>
                             {pathDraft && (
                                 <span className="viewport__drawing">
@@ -263,7 +267,9 @@ export function StageViewport({ onOpenInspector }: { onOpenInspector?: () => voi
                                 ],
                             }}
                         >
-                            <Button className="viewport__mobile-tools" icon={<Ellipsis size={16} />} aria-label="更多导演工具" />
+                            <Button className="viewport__mobile-tools" icon={<Ellipsis size={16} />} aria-label="更多导演工具">
+                                <span className="viewport__mobile-label">{t("更多")}</span>
+                            </Button>
                         </Dropdown>
                         <span className="viewport__toolbar-separator" aria-hidden="true" />
                         <Popover
@@ -283,7 +289,9 @@ export function StageViewport({ onOpenInspector }: { onOpenInspector?: () => voi
                             }
                         >
                             <Tooltip title={t("视图选项")}>
-                                <Button size="small" icon={<EyeIcon />} aria-label={t("视图选项")} />
+                                <Button size="small" icon={<EyeIcon />} aria-label={t("视图选项")}>
+                                    <span className="viewport__mobile-label">{t("视图")}</span>
+                                </Button>
                             </Tooltip>
                         </Popover>
                         <span className="viewport__toolbar-separator" aria-hidden="true" />
@@ -297,7 +305,9 @@ export function StageViewport({ onOpenInspector }: { onOpenInspector?: () => voi
                         aria-label={t("动画时间轴")}
                         aria-pressed={preferences.timelineVisible}
                         onClick={() => editorPreferences.set("timelineVisible", !preferences.timelineVisible)}
-                    />
+                    >
+                        <span className="viewport__mobile-label">{t("时间轴")}</span>
+                    </Button>
                 </Tooltip>
             </div>
         </div>
@@ -355,7 +365,6 @@ function ViewOptions({
                     size="small"
                     value={String(placementSnap)}
                     aria-label={t("网格吸附")}
-                    getPopupContainer={(node) => node.parentElement ?? document.body}
                     onChange={(value) => session.setPlacementSnap(Number(value))}
                     options={[
                         { value: "0", label: t("网格吸附关") },

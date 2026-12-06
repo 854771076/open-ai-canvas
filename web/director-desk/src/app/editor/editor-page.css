@@ -848,6 +848,9 @@
 .viewport__toolbar .viewport__mobile-tools {
     display: none;
 }
+.viewport__mobile-label {
+    display: none;
+}
 
 .viewport__toolbar-separator {
     flex: none;
@@ -910,6 +913,9 @@
     flex-direction: column;
     gap: 10px;
     min-width: 216px;
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .viewport-options > .ant-btn {
@@ -2622,8 +2628,41 @@
     }
     .viewport__toolbar .ant-btn {
         min-width: var(--ed-touch-target);
-        height: var(--ed-touch-target);
+        height: calc(var(--ed-touch-target) + 8px);
         padding: 0;
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+        border-radius: var(--r-md, 8px);
+    }
+    .viewport__mobile-label {
+        display: block;
+        font-size: 12px;
+        line-height: 16px;
+    }
+    .viewport-options__row {
+        min-height: var(--ed-touch-target);
+    }
+    .viewport-options > .ant-btn {
+        min-height: var(--ed-touch-target);
+    }
+    .camera-preview__grip,
+    .camera-preview__chrome .ant-select,
+    .editor .camera-preview__collapse.ant-btn {
+        min-width: var(--ed-touch-target);
+        min-height: var(--ed-touch-target);
+    }
+    :is(.viewport--stage, .viewport--pip) .camera-preview__chrome {
+        height: var(--ed-touch-target);
+        inset: 4px 4px auto;
+    }
+    .camera-preview--collapsed .camera-preview__chrome {
+        position: static;
+    }
+    :is(.viewport--stage, .viewport--pip) .viewport__panel--shot:not(.camera-preview--collapsed) {
+        width: min(280px, calc(100% - 16px));
+        height: clamp(120px, 24dvh, 180px);
+        max-height: calc(100% - var(--ed-touch-target) - 32px);
     }
     .viewport__toolbar .viewport__mobile-tools {
         display: inline-flex;
@@ -2639,6 +2678,18 @@
     }
     .viewport__toolbar-separator {
         display: none;
+    }
+}
+
+@media (max-width: 640px) and (max-height: 480px) {
+    .editor:not(.editor--timeline-closed) :is(.viewport--stage, .viewport--pip) .viewport__panel--shot:not(.camera-preview--collapsed) {
+        top: 8px;
+        max-height: calc(100% - 16px);
+    }
+    .editor:not(.editor--timeline-closed) :is(.viewport--stage, .viewport--pip):has(.viewport__panel--shot:not(.camera-preview--collapsed)) .viewport__toolbar,
+    .editor:not(.editor--timeline-closed) :is(.viewport--stage, .viewport--pip) .camera-preview__split {
+        visibility: hidden;
+        pointer-events: none;
     }
 }
 

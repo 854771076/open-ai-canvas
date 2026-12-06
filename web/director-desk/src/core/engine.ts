@@ -9,6 +9,7 @@ import { SceneRenderCache } from "./editor/scene-render-cache.ts";
 import { WorldEnvironment } from "./world/environment.ts";
 import { PanoramaLibrary } from "./lighting/panorama.ts";
 import { BlockingHelpers } from "./editor/blocking-helpers.ts";
+import { CameraGuide } from "./editor/camera-guide.ts";
 import type { BlockingSelection } from "./blocking.ts";
 import { defaultLighting } from "./lighting/model.ts";
 import { FreehandPathInput } from "./editor/freehand-path-input.ts";
@@ -979,7 +980,7 @@ export class Engine {
                 }
             }
             if (e.kind === "camera") {
-                const helper = new T.CameraHelper(this.cameras.get(e.id)!);
+                const helper = new CameraGuide(this.cameras.get(e.id)!);
                 const tint = new T.Color("#9eafc1");
                 helper.setColors(tint, tint, tint, tint, tint);
                 this.helpers.add(helper);

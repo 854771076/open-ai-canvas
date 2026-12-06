@@ -153,6 +153,13 @@
     }
 }
 
+@media (max-width: 767px) {
+    .canvas-main-toolbar > .canvas-bottom-dock {
+        width: min(100%, 19rem);
+        justify-content: space-evenly;
+    }
+}
+
 @media (pointer: coarse) {
     .canvas-bottom-dock[data-dock-size] {
         --canvas-main-tool-size: max(44px, var(--button-height-lg));

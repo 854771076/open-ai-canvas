@@ -181,11 +181,31 @@
     flex: 0 1 auto;
 }
 
+@media (min-width: 768px) {
+    .canvas-main-with-workspace .canvas-workspace-zoom-controls {
+        left: calc(var(--canvas-workspace-inset) + var(--canvas-inset-x));
+    }
+}
+
+@media (min-width: 992px) {
+    .canvas-main-with-workspace[data-project-sidebar] .canvas-workspace-zoom-controls {
+        left: var(--canvas-inset-x);
+    }
+}
+
 @media (max-width: 767px) {
     .canvas-main-with-workspace .canvas-workspace-zoom-controls {
         left: 50%;
+        width: min(19rem, calc(100% - var(--canvas-inset-x) * 2));
         transform: translateX(-50%);
         justify-content: center;
+    }
+    .canvas-workspace-zoom-controls > .canvas-zoom-controls,
+    .canvas-workspace-zoom-controls .canvas-view-pill {
+        width: 100%;
+    }
+    .canvas-workspace-zoom-controls .canvas-view-pill {
+        justify-content: space-evenly;
     }
     .canvas-view-pill,
     .canvas-view-help {

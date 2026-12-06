@@ -17,6 +17,8 @@
 
 使用远端运行结果验收所有架构和正式 manifest，记录三类镜像的准确 digest；不可把 build job 上传成功当作质量检查或推广成功。
 
+ACR 个人版可能拒绝 BuildKit 构建证明附件，报 `unknown manifest class for application/vnd.oci.empty.v1+json`。当前工作流仅对个人版域名关闭 provenance 上传，其他仓库保留默认行为；镜像本体仍按 digest 校验，不能通过忽略 push 错误或绕过质量检查来发布。
+
 ## 用户要求部署时
 
 检查目标实际 compose、镜像 digest、数据库、卷、配置和更新器状态。保留既有部署拓扑，按仓库 AGENTS.md 选择发布方式；不要因同步代码而重建数据库、替换密钥或覆盖环境文件。

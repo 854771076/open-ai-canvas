@@ -154,6 +154,8 @@ jobs:
           file: ${{ matrix.dockerfile }}
           platforms: ${{ matrix.platforms }}
           push: true
+          # ACR Personal rejects BuildKit's OCI attestation config; keep defaults for other registries.
+          provenance: ${{ endsWith(needs.prepare.outputs.registry, '.personal.cr.aliyuncs.com') && 'false' || '' }}
           build-args: |
             BUILD_VERSION=${{ needs.prepare.outputs.version }}
             BUILD_COMMIT=${{ github.sha }}

@@ -13,6 +13,8 @@
 
 非 GHCR 仓库使用 Actions Secrets `CONTAINER_REGISTRY_USERNAME`、`CONTAINER_REGISTRY_PASSWORD`。通过安全 stdin 设置，不把密码放命令参数、仓库文件、文档或日志。开启 Actions 并检查 workflow 是否 active；若没有自动运行，检查推送凭据的事件触发限制，按需使用 workflow_dispatch。禁止将 PR 不可信代码与发布凭据一起运行。
 
+若 dispatch 返回 `Actions has been disabled for this repository`，即使 permissions API 显示 enabled、workflow 显示 active，也要读取仓库 Actions 网页提示。GitHub 可能因 fork 的 Actions 使用规模暂停运行，需要已登录维护者在网页重新启用；重复调用 workflow enable 或权限 API 不能证明已解除。没有网页登录态时请求用户完成该步骤，然后重新触发并等待真实运行结果。
+
 使用远端运行结果验收所有架构和正式 manifest，记录三类镜像的准确 digest；不可把 build job 上传成功当作质量检查或推广成功。
 
 ## 用户要求部署时

@@ -103,7 +103,6 @@ export function CanvasProjectHeading({
                     menu={{
                         style: { maxHeight: "calc(100dvh - var(--canvas-topbar-h) - var(--space-4))", overflowY: "auto", overscrollBehavior: "contain" },
                         items: [
-                            ...(onImportCanvas ? [{ key: "canvas-zip", icon: <CopyPlus className="size-4" />, label: "导入画布 ZIP", onClick: onImportCanvas }] : []),
                             {
                                 key: "view",
                                 icon: view === "canvas" ? <PanelsLeftBottom className="size-4" /> : <Workflow className="size-4" />,
@@ -292,6 +291,7 @@ export function CanvasTopBar({
                                     onOpenChange={setImportMenuOpen}
                                     menu={{
                                         items: [
+                                            ...(onImportCanvas ? [{ key: "canvas-zip", icon: <CopyPlus className="size-4" />, label: "导入画布 ZIP", onClick: onImportCanvas }] : []),
                                             { key: "libtv", icon: <CopyPlus className="size-4" />, label: "导入 LibTV 画布", onClick: onImportLibTV },
                                             { key: "tapnow", icon: <CloudDownload className="size-4" />, label: "导入 TapNow 画布", onClick: onImportTapNow },
                                             { key: "jimeng", icon: <ImagePlus className="size-4" />, label: "导入即梦画布", onClick: onImportJimeng },

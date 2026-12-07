@@ -359,6 +359,21 @@ func resourceStorageIdentity(resource *model.Resource) string {
 }
 
 func (s *Service) deleteStoredResourceObject(userID string, resource *model.Resource) error {
+	if resource == nil {
+		return errors.New("资源记录为空")
+	}
+	if strings.TrimSpace(resource.ObjectKey) == "" {
+		return fmt.Errorf("资源 %s 的存储路径为空", resource.ID)
+	}
+	// 历史引用必须先于共享引用的短路判断，否则旧 Outbox 会被误判为已完成。
+	// 真正删除文件前仍再次复验，保留历史保护与对象锁各自的边界。
+	protected, err := s.repo.CanvasHistoryReferencesObject(resource)
+	if err != nil {
+		return err
+	}
+	if protected {
+		return errors.New("资源仍被画布历史版本引用")
+	}
 	return s.repo.WithResourceObjectDeletion(resource, func(original *model.Resource) error {
 		if err := s.deleteStoredResourceFiles(userID, original); err != nil {
 			return err

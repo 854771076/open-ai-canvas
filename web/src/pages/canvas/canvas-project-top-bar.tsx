@@ -244,6 +244,7 @@ export function CanvasTopBar({
                                         ...(onAutomaticDrama ? [{ key: "drama", icon: <Clapperboard className="size-4" />, label: "自动制作短剧", disabled: automaticDramaDisabled || automaticDramaBusy, onClick: onAutomaticDrama }] : []),
                                         ...(shortDramaGuide ? [{ key: "guide", icon: <Clapperboard className="size-4" />, label: shortDramaGuide.collapsed ? "展开短剧流程" : "收起短剧流程", onClick: shortDramaGuide.onToggle }] : []),
                                         { type: "divider" },
+                                        ...(onImportCanvas ? [{ key: "canvas-zip", icon: <CopyPlus className="size-4" />, label: "导入画布 ZIP", onClick: onImportCanvas }] : []),
                                         { key: "libtv", icon: <CopyPlus className="size-4" />, label: "导入 LibTV 画布", onClick: onImportLibTV },
                                         { key: "tapnow", icon: <CloudDownload className="size-4" />, label: "导入 TapNow 画布", onClick: onImportTapNow },
                                         { key: "jimeng", icon: <ImagePlus className="size-4" />, label: "导入即梦画布", onClick: onImportJimeng },

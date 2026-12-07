@@ -49,6 +49,7 @@ type CanvasTopBarProps = Pick<CanvasProjectHeadingProps, "view" | "onViewChange"
     onImportLibTV: () => void;
     onImportTapNow: () => void;
     onImportJimeng: () => void;
+    onImportCanvas?: () => void;
     onShare?: () => void;
     shortcutRequestNonce: number;
     onEnterFocusMode: () => void;
@@ -102,6 +103,7 @@ export function CanvasProjectHeading({
                     menu={{
                         style: { maxHeight: "calc(100dvh - var(--canvas-topbar-h) - var(--space-4))", overflowY: "auto", overscrollBehavior: "contain" },
                         items: [
+                            ...(onImportCanvas ? [{ key: "canvas-zip", icon: <CopyPlus className="size-4" />, label: "导入画布 ZIP", onClick: onImportCanvas }] : []),
                             {
                                 key: "view",
                                 icon: view === "canvas" ? <PanelsLeftBottom className="size-4" /> : <Workflow className="size-4" />,
@@ -196,6 +198,7 @@ export function CanvasTopBar({
     onImportLibTV,
     onImportTapNow,
     onImportJimeng,
+    onImportCanvas,
     onShare,
     shortcutRequestNonce,
     onEnterFocusMode,

@@ -5,6 +5,14 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
+## 画布双模式迁移
+
+- `internal/canvastransfer/`：统一清单、依赖闭包、敏感信息清理、身份重写、ZIP 校验与画布合并。
+- `internal/app/canvas_transfer_*.go`：权威快照、领取凭证、会话恢复、文件上传、原子提交及取消；`handler/canvas_transfer.go` 注册个人与团队空间接口，service 保持别名出口。
+- `internal/repository/resource_object.go`、`resource_transfer.go`、`database/resource_objects.go`：平台对象映射、账号副本、保留引用和回收竞争保护；Schema 127、128 登记对象与迁移会话。
+- `web/src/services/canvas-transfer.ts`、`canvas-transfer-drawings.ts`：包识别、旧 ZIP 转换、绘图附件、上传恢复及真实服务端写入；`components/canvas/canvas-transfer-dialogs.tsx` 提供列表和编辑器统一入口。
+- `web/src/lib/canvas/canvas-transfer-history.ts`：合并导入的节点、导演戏段和时间线撤销分组，保留已登记资产。
+
 ## 世界引擎导演工作流
 
 - `cloud_agent_previs_director_actor_travel.go` 将世界人偶的`actor_travel`写入原生路径和位移主数据：按源时间替换区间内源点及重叠姿态，保留路径片段与其他表演；候选副本通过完整校验后提交。`Waypoint.segmentEasing`显式定义直线出段及缓动，公共位置、朝向、步频与路程求值器和Go采样保持一致；连贯曲线允许局部精确闪现，人工走位页可继续编辑或直接清除单段覆盖，切换全局连贯插值也会清除覆盖。`DIRECTOR_ACTOR_TRAVEL=1`浏览器验收覆盖正式存储交接、重复源段、终点续改、撤销、保存重开和资源稳定。

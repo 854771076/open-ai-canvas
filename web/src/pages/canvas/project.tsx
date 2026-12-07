@@ -1,4 +1,5 @@
 import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
+import { useCanvasTransferAccess } from "@/hooks/use-canvas-transfer-access";
 import { CanvasWorkspacePanel } from "@/components/canvas/canvas-workspace-panel";
 import { useAgentPanelDock } from "@/components/canvas/use-agent-panel-dock";
 import { CanvasGestureRenderWindow } from "./canvas-gesture-render-window";
@@ -145,6 +146,8 @@ import { getGenerationCount } from "@/lib/canvas/canvas-project-generation";
 import { canvasReferenceImageDimensions } from "@/lib/canvas/canvas-reference-image-size";
 import { cancelGenerationTask } from "@/services/api/task-center";
 import { CanvasProjectHeading, CanvasTopBar, type CanvasProjectView } from "./canvas-project-top-bar";
+import { useCanvasTransferStore } from "@/stores/canvas/use-canvas-transfer-store";
+import { createCanvasTransferHistory } from "@/lib/canvas/canvas-transfer-history";
 import { selectedProductionText } from "@/lib/canvas/production-selection";
 import { CanvasAssetView } from "@/components/canvas/canvas-asset-view";
 import type { CanvasAssetVersion } from "@/lib/canvas/canvas-asset-catalog";
@@ -256,6 +259,7 @@ export default function CanvasPage() {
 }
 
 function CanvasViewportPage() {
+    const transferAccess = useCanvasTransferAccess();
     // 命令式确认必须走 App.useApp().modal；静态 Modal.confirm 拿不到主题和 App 上下文。
     const { message, modal } = App.useApp();
     const queryClient = useQueryClient();
@@ -430,7 +434,17 @@ function CanvasViewportPage() {
         [backgroundMode, message],
     );
 
-    const { getHistoryCleanupContext, historyPausedRef, historyState, redoCanvas, resetHistory, undoCanvas } = useCanvasHistory({
+    const applyTransferHistory = useMemo(
+        () =>
+            createCanvasTransferHistory(
+                () => (getActiveUserScope() === canvasStorageScope ? useCanvasStore.getState().openProject(projectId) : null),
+                (patch) => useCanvasStore.getState().updateProject(projectId, patch),
+            ),
+        [canvasStorageScope, projectId],
+    );
+    const { getHistoryCleanupContext, historyPausedRef, historyState, redoCanvas, resetHistory, undoCanvas, commitHistoryNow } = useCanvasHistory({
+        onApplyNodeHistory: applyTransferHistory,
+        onRetainNodeHistory: applyTransferHistory.retain,
         projectLoaded,
         nodes,
         connections,
@@ -3139,6 +3153,16 @@ function CanvasViewportPage() {
                                     onImportLibTV={() => setLibTVImportOpen(true)}
                                     onImportTapNow={() => setTapNowImportOpen(true)}
                                     onImportJimeng={() => setJimengImportOpen(true)}
+                                    onImportCanvas={
+                                        !transferAccess.allowed
+                                            ? undefined
+                                            : () => {
+                                                  commitHistoryNow();
+                                                  useCanvasTransferStore
+                                                      .getState()
+                                                      .openImport({ target: { canvasId: projectId, revision: currentProject?.revision, x: (size.width / 2 - viewport.x) / viewport.k, y: (size.height / 2 - viewport.y) / viewport.k } });
+                                              }
+                                    }
                                     onShare={workspaceTeamId ? undefined : () => setShareModalOpen(true)}
                                     shortcutRequestNonce={shortcutRequestNonce}
                                     onOpenSearch={() => setNodeSearchOpen(true)}

@@ -30,6 +30,7 @@ const AssetIDMaxLength = 80
 
 type Resource struct {
 	ID       string         `json:"id" gorm:"primaryKey;size:36"`
+	ObjectID string         `json:"-" gorm:"index;size:64"`
 	UserID   string         `json:"userId" gorm:"index;size:36;index:idx_resources_user_created,priority:1;uniqueIndex:idx_resources_user_upload_key,priority:1"`
 	Kind     string         `json:"kind" gorm:"index;size:24"`
 	Status   ResourceStatus `json:"status" gorm:"index;size:24"`
@@ -71,6 +72,7 @@ type Resource struct {
 // is removed in the same transaction that creates this job.
 type ResourceDeletionJob struct {
 	ID               string                 `json:"id" gorm:"primaryKey;size:36"`
+	ObjectID         string                 `json:"-" gorm:"index;size:64"`
 	UserID           string                 `json:"userId" gorm:"index;size:36"`
 	ResourceID       string                 `json:"resourceId" gorm:"index;size:36"`
 	Provider         string                 `json:"provider" gorm:"size:24"`

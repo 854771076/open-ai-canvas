@@ -3,10 +3,11 @@
     --ed-topbar-height: 48px;
     --ed-timeline-height: var(--timeline-height, clamp(180px, 30vh, 320px));
     --ed-touch-target: 44px;
+    --ed-rail-width: 0px;
     display: grid;
     /* Panel widths come from preferences (drag handles write them); the fallbacks are the
        responsive defaults the desk shipped with. */
-    grid-template-columns: 56px 0 minmax(0, 1fr) var(--inspector-width, 320px);
+    grid-template-columns: var(--ed-rail-width) 0 minmax(0, 1fr) var(--inspector-width, 320px);
     grid-template-rows: var(--ed-topbar-height) minmax(0, 1fr) var(--ed-timeline-height);
     height: 100%;
     background: var(--ed-app-bg);
@@ -15,7 +16,8 @@
 }
 
 .editor--sidebar-open {
-    grid-template-columns: 56px var(--sidebar-width, 296px) minmax(0, 1fr) var(--inspector-width, 320px);
+    --ed-rail-width: 56px;
+    grid-template-columns: var(--ed-rail-width) var(--sidebar-width, 296px) minmax(0, 1fr) var(--inspector-width, 320px);
 }
 
 .editor > .sidebar__rail {
@@ -58,14 +60,15 @@
     grid-column: 3;
     grid-row: 3;
 }
-.editor--sidebar-closed .sidebar {
+.editor--sidebar-closed .sidebar,
+.editor--sidebar-closed > .sidebar__rail {
     display: none;
 }
 .editor--inspector-closed {
-    grid-template-columns: 56px 0 minmax(0, 1fr) 0;
+    grid-template-columns: var(--ed-rail-width) 0 minmax(0, 1fr) 0;
 }
 .editor--sidebar-open.editor--inspector-closed {
-    grid-template-columns: 56px var(--sidebar-width, 296px) minmax(0, 1fr) 0;
+    grid-template-columns: var(--ed-rail-width) var(--sidebar-width, 296px) minmax(0, 1fr) 0;
 }
 .editor--inspector-closed .inspector {
     display: none;
@@ -126,16 +129,16 @@
 
 @media (max-width: 1100px) {
     .editor--sidebar-open {
-        grid-template-columns: 56px var(--sidebar-width, 248px) minmax(0, 1fr) var(--inspector-width, 280px);
+        grid-template-columns: var(--ed-rail-width) var(--sidebar-width, 248px) minmax(0, 1fr) var(--inspector-width, 280px);
     }
     .editor--sidebar-closed {
-        grid-template-columns: 56px 0 minmax(0, 1fr) var(--inspector-width, 280px);
+        grid-template-columns: var(--ed-rail-width) 0 minmax(0, 1fr) var(--inspector-width, 280px);
     }
     .editor--inspector-closed {
-        grid-template-columns: 56px 0 minmax(0, 1fr) 0;
+        grid-template-columns: var(--ed-rail-width) 0 minmax(0, 1fr) 0;
     }
     .editor--sidebar-open.editor--inspector-closed {
-        grid-template-columns: 56px var(--sidebar-width, 248px) minmax(0, 1fr) 0;
+        grid-template-columns: var(--ed-rail-width) var(--sidebar-width, 248px) minmax(0, 1fr) 0;
     }
 }
 
@@ -146,7 +149,16 @@
 .editor--narrow.editor--inspector-closed,
 .editor--narrow.editor--sidebar-open.editor--inspector-closed {
     position: relative;
-    grid-template-columns: 56px 0 minmax(0, 1fr) 0;
+    grid-template-columns: 0 0 minmax(0, 1fr) 0;
+}
+
+.editor--narrow > .sidebar__rail {
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+    position: absolute;
+    top: var(--ed-topbar-height);
+    bottom: 0;
+    left: 0;
 }
 
 .editor--narrow .sidebar,
@@ -273,7 +285,7 @@
 }
 
 /* Sidebar ------------------------------------------------------------ */
-/* Persistent navigation rail and an optional content panel. */
+/* Navigation and content share the sidebar's expanded state. */
 .sidebar {
     display: flex;
     flex-direction: row;

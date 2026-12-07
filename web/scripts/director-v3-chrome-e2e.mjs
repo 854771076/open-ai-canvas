@@ -29,7 +29,13 @@ try {
     });
     await page.goto(url);
     await page.waitForFunction(() => window.__editorDebug?.store.getState().engineReady);
-    check(await page.getByRole("navigation", { name: "侧栏面板" }).isVisible(), "真实 V3 编辑器挂载");
+    check(!(await page.getByRole("navigation", { name: "侧栏面板" }).isVisible()), "真实 V3 编辑器默认收起左侧导航");
+    await page.getByRole("button", { name: "展开侧栏", exact: true }).click();
+    check(await page.getByRole("navigation", { name: "侧栏面板" }).isVisible(), "顶部入口展开侧栏导航");
+    await page.getByRole("button", { name: "收起侧栏", exact: true }).click();
+    check(!(await page.getByRole("navigation", { name: "侧栏面板" }).isVisible()), "收起侧栏同时隐藏导航");
+    await page.locator(".viewport__panel--stage canvas").hover();
+    await page.getByRole("tooltip", { name: "展开侧栏", exact: true }).waitFor({ state: "hidden" });
     for (const [key, mode, label] of [
         ["1", "select", "选择"],
         ["2", "translate", "移动"],
@@ -71,6 +77,7 @@ try {
     await page.keyboard.up("w");
     check(Math.hypot(...unfocused.position.map((value, index) => value - unfocusedLater.position[index])) < 0.001, "焦点离开视口后停止漫游");
     check(await page.getByRole("button", { name: "选择", exact: true }).evaluate((button) => button === document.activeElement), "键盘焦点保留在控件");
+    await page.getByRole("button", { name: "展开侧栏", exact: true }).click();
     await page.getByRole("button", { name: "资产", exact: true }).click();
     await page.locator('.asset-card[title="楼房"]').click();
     const floors = page.getByRole("spinbutton", { name: "层数", exact: true });

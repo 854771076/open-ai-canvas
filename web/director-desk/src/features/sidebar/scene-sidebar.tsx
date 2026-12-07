@@ -48,7 +48,7 @@ function sceneGroup(entity: Entity): (typeof SCENE_GROUPS)[number]["key"] {
     return "prop";
 }
 
-/** The navigation stays reachable when the content panel is collapsed. */
+/** Panel navigation opens and closes together with the sidebar. */
 export function SceneRail({ open, onSelect }: { open: boolean; onSelect: (tab: SidebarTab) => void }) {
     const t = useTranslation();
     const tab = useEditorStore((state) => state.sidebarTab);

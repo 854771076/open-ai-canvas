@@ -28,6 +28,7 @@ const { ProductionInstallPrompt } = await import("../src/pages/settings/producti
 const { ProductionLaunch } = await import("../src/pages/projects/production-launch");
 const { ProductionPane } = await import("../src/pages/settings/production-pane");
 const { ProductionConsent } = await import("../src/pages/settings/production-consent");
+const { ProductionMediaSource } = await import("../src/pages/settings/production-media-source");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { MemoryRouter, useLocation } = await import("react-router");
 const { http } = await import("../src/services/api/request");
@@ -40,6 +41,66 @@ afterAll(() => {
     for (const [key, descriptor] of globals) {
         if (descriptor) Object.defineProperty(globalThis, key, descriptor);
         else Reflect.deleteProperty(globalThis, key);
+    }
+});
+
+test("外部媒体来源必须明确选择，确认后只返回 Agent 继续报价", async () => {
+    const consent = {
+        sourceConfirmationId: "source-1",
+        status: "pending",
+        clientName: "测试客户端",
+        workspaceId: "personal",
+        canvasId: "canvas-1",
+        mode: "video",
+        prompt: "独立车站镜头",
+        choices: [
+            { nodeId: "", label: "独立新建" },
+            { nodeId: "old", label: "已有版本" },
+        ],
+        selectedNodeId: "",
+        expiresAt: "2030-01-01T00:00:00Z",
+    };
+    const get = spyOn(http, "get").mockResolvedValue(consent);
+    const calls: Array<{ url: string; body: unknown }> = [];
+    const post = spyOn(http, "post").mockImplementation((async (url: string, body: unknown) => {
+        calls.push({ url, body });
+        return { ...consent, status: "approved" };
+    }) as typeof http.post);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    try {
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={client}>
+                    <ProductionMediaSource userId="test-user" confirmationId="source-1" />
+                </QueryClientProvider>,
+            ),
+        );
+        await act(async () => void (await Bun.sleep(20)));
+        const confirm = Array.from(host.querySelectorAll("button")).find((button) => button.textContent?.includes("确认来源"))!;
+        expect(confirm.disabled).toBe(true);
+        expect(calls).toHaveLength(0);
+        const independent = host.querySelector<HTMLInputElement>('input[type="radio"][value=""]')!;
+        await act(async () => {
+            independent.click();
+        });
+        expect(confirm.disabled).toBe(false);
+        await act(async () => {
+            confirm.click();
+            await Bun.sleep(20);
+        });
+        expect(calls).toEqual([{ url: "/production/media-source-confirmations/source-1", body: { approve: true, nodeId: "" } }]);
+        expect(host.textContent).toContain("来源已确认，回到 Agent 继续预检报价");
+        expect(host.textContent).toContain("不会报价、扣费或提交生成任务");
+        expect(host.querySelector('input[type="radio"]')).toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        client.clear();
+        host.remove();
+        get.mockRestore();
+        post.mockRestore();
     }
 });
 

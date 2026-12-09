@@ -57,3 +57,13 @@ func migrateProductionOAuth(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+func migrateClientMCPMediaSource(tx *gorm.DB) error {
+	if err := tx.AutoMigrate(&model.ClientMCPMediaSource{}); err != nil {
+		return err
+	}
+	if tx.Dialector.Name() == "postgres" {
+		return tx.Exec(`ALTER TABLE client_mcp_media_sources ENABLE ROW LEVEL SECURITY`).Error
+	}
+	return nil
+}

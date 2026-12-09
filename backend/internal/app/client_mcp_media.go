@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -21,9 +22,48 @@ func (s *Service) clientMCPMedia(p *ProductionPrincipal, tool string, req client
 		run := &model.CloudAgentExecution{ID: "mcp:" + p.CredentialID, UserID: p.UserID}
 		call := cloudAgentCall{ID: id}
 		call.Function.Name = "generate_media"
-		call.Function.Arguments = string(req.Arguments)
+		var arguments map[string]json.RawMessage
+		if err := decodeCloudAgentJSONObject(string(req.Arguments), &arguments); err != nil {
+			return nil, err
+		}
+		var sourceID string
+		if raw, ok := arguments["sourceConfirmationId"]; ok {
+			if err := json.Unmarshal(raw, &sourceID); err != nil || sourceID == "" {
+				return nil, BadAuthRequest("来源确认 ID 无效")
+			}
+			delete(arguments, "sourceConfirmationId")
+		}
+		clean, err := json.Marshal(arguments)
+		if err != nil {
+			return nil, err
+		}
+		call.Function.Arguments = string(clean)
+		if sourceID != "" {
+			row, err := s.repo.ClientMCPSource(sourceID, false)
+			if err != nil || row.CredentialID != p.CredentialID || row.WorkspaceID != req.WorkspaceID || row.CanvasID != req.CanvasID {
+				return nil, NotFound("来源确认不属于当前凭据、空间或画布")
+			}
+			if row.RequestHash != clientMCPSourceRequest(p, req, arguments) {
+				return nil, creationConflict("生成参数已改变，请重新确认来源")
+			}
+			if _, err = s.clientMCPSourcePrincipal(s.repo, p.UserID, row); err != nil {
+				return nil, err
+			}
+			if row.Status == "rejected" {
+				return nil, Forbidden("用户已拒绝本次来源选择")
+			}
+			if row.Status != "approved" {
+				return s.clientMCPSourceView(row)
+			}
+			// 仅信任本人同源页面写入的选择；MCP 参数本身不能批准独立创作。
+			state.MediaSourceBindings = map[string]cloudAgentMediaSourceBinding{cloudAgentMediaSourceBindingKey(state, call): {NodeID: row.SelectedNodeID, TaskID: row.SelectedTaskID}}
+		}
 		taskRequest, plan, err := s.prepareCloudAgentMedia(run, state, call)
 		if err != nil {
+			var required *cloudAgentMediaSourceRequired
+			if errors.As(err, &required) {
+				return s.clientMCPAwaitSource(p, req, arguments, required)
+			}
 			return nil, err
 		}
 		taskRequest.Input["clientMCPPreviewId"] = id

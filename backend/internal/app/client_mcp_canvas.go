@@ -39,6 +39,8 @@ func clientMCPCustomSchema(name string) map[string]any {
 		binding, _ := cloudAgentRegistry().Lookup("generate_media")
 		var schema map[string]any
 		_ = json.Unmarshal(binding.Definition.Parameters, &schema)
+		properties, _ := schema["properties"].(map[string]any)
+		properties["sourceConfirmationId"] = map[string]any{"type": "string", "description": "来源待确认时打开返回的 confirmationUrl 交由用户选择；保持原参数不变，仅加此 ID 重新预检。未确认不得提交生成。"}
 		return schema
 	case "canvas_media_start":
 		properties = map[string]any{"previewId": str, "digest": str}

@@ -124,7 +124,13 @@ func (r *Repository) mcpMeasuredBytes(userID string) (int64, error) {
 			return 0, err
 		}
 	}
-	return configurations + receipts + clientBytes + previewBytes, nil
+	var sourceBytes int64
+	if r.db.Migrator().HasTable(&model.ClientMCPMediaSource{}) && r.db.Migrator().HasTable(&model.ProductionCredential{}) {
+		if err := r.db.Model(&model.ClientMCPMediaSource{}).Where("credential_id IN (?)", r.db.Model(&model.ProductionCredential{}).Select("id").Where("user_id = ?", userID)).Select("COALESCE(SUM(1024 + " + length("request_json") + " + " + length("choices_json") + "), 0)").Scan(&sourceBytes).Error; err != nil {
+			return 0, err
+		}
+	}
+	return configurations + receipts + clientBytes + previewBytes + sourceBytes, nil
 }
 
 // Expired receipts retain the id/fingerprint, so old external effects cannot be

@@ -5,6 +5,8 @@ description: 使用指定 PixelShort 站点的生产 MCP 或 REST 提交故事�
 
 # PixelShort 生产接入
 
+`canvas_media_preview` 返回 `requiresSourceConfirmation=true` 时尚未报价，更没有提交任务。向用户打开真实的 `confirmationUrl`，由用户本人在站点选择原版本或独立创作；Agent 不得代点确认，也不能伪造选择。保持原 `arguments` 不变，仅补充返回的 `sourceConfirmationId` 再次调用预检；待确认时继续等待，被拒绝则停止，参数或画布变化时重新预检。只有收到 `previewId/digest` 才能进入后续收费启动。来源确认与累计权限授权、最终报价是三个不同步骤，不能互相替代。
+
 本 Skill 对应安装清单的站点；从安装目录 `.managed.json` 的 `site` 读取真实站点，不猜测地址。需要 Python 3.9 以上，只使用标准库。安装与更新目前支持 POSIX 宿主的原子符号链接切换；其他宿主须安全导入已校验包。
 
 先使用宿主已配置的同站点 MCP：真实握手、tools/list，再调用 `client_capabilities` 与 `client_workspaces`。有 production 权限时再调用 `production_capabilities`。MCP 不可用时，运行 `scripts/pixelshort_production.py --site <站点> status` 验证 REST。不能把写好配置或 HTTP 健康检查报告成 MCP 已连接。

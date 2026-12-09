@@ -87,7 +87,7 @@ func Models() []any {
 		&model.AdminAuditEvent{},
 		&model.ProductionCredential{}, &model.ProductionPreview{}, &model.ProductionRun{}, &model.ProductionAttempt{}, &model.ProductionInput{}, &model.ProductionEvent{}, &model.ProductionCommand{},
 		&model.ProductionOAuthClient{}, &model.ProductionOAuthCode{}, &model.ProductionOAuthSession{}, &model.ProductionOAuthRefreshUse{},
-		&model.ClientMCPWorkspaceGrant{}, &model.ClientMCPCall{}, &model.ClientMCPMediaPreview{},
+		&model.ClientMCPWorkspaceGrant{}, &model.ClientMCPCall{}, &model.ClientMCPMediaPreview{}, &model.ClientMCPMediaSource{},
 		&model.AssistantCredential{},
 		&model.AssistantOAuthClient{},
 		&model.AssistantOAuthCode{},

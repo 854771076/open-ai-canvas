@@ -477,6 +477,38 @@
 .mcp-authorization-page {
     padding: var(--space-8) var(--space-6);
 }
+.mcp-source-request {
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow-wrap: anywhere;
+}
+
+.mcp-source-request p {
+    margin-block: var(--space-2);
+    white-space: pre-wrap;
+    max-height: 12rem;
+    overflow-y: auto;
+}
+
+.mcp-source-choices {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    width: 100%;
+    margin-top: var(--space-4);
+}
+
+.mcp-source-choices .ant-radio-wrapper {
+    min-height: 44px;
+    align-items: center;
+    padding: var(--space-3);
+    margin-inline-end: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow-wrap: anywhere;
+}
+
 .production-consent {
     width: 100%;
     max-width: 720px;

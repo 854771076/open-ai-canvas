@@ -11,6 +11,7 @@ import { ClientMCPAccessFields, accessWithLimits } from "./client-mcp-access";
 import { ProductionInstallPrompt } from "./production-install-prompt";
 import { ProductionGuide } from "./production-guide";
 import { ProductionConsent } from "./production-consent";
+import { ProductionMediaSource } from "./production-media-source";
 import { ProductionCapabilityMap } from "./production-capability-map";
 import { productionReasonLabel, productionStageLabel, productionStatusLabel } from "@/lib/drama/production-labels";
 import "./production-pane.css";
@@ -22,6 +23,8 @@ export function ProductionPane() {
     const [search] = useSearchParams();
     // 账号切换时销毁一次性凭据及请求状态，凭据不进入任何持久缓存。
     if (!userId) return <Alert type="info" title="请先登录后配置生产接入" />;
+    const source = search.get("mediaSource");
+    if (source) return <ProductionMediaSource key={`${userId}:${source}`} userId={userId} confirmationId={source} />;
     return search.get("authorize") === "1" ? <ProductionConsent key={`${userId}:${search.toString()}`} userId={userId} /> : <ProductionAccountPane key={userId} userId={userId} />;
 }
 

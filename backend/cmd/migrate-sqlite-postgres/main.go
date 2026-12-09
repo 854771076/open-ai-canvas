@@ -442,6 +442,7 @@ func migrations() []tableMigration {
 		migrateTable[model.ClientMCPWorkspaceGrant]("client_mcp_workspace_grants"),
 		migrateTable[model.ClientMCPCall]("client_mcp_calls"),
 		migrateTable[model.ClientMCPMediaPreview]("client_mcp_media_previews"),
+		migrateTable[model.ClientMCPMediaSource]("client_mcp_media_sources"),
 		migrateTable[model.ProductionInput]("production_inputs"),
 		migrateTable[model.ProductionPreview]("production_previews"),
 		migrateTable[model.ProductionRun]("production_runs"),

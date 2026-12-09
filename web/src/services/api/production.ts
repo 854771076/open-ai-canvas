@@ -7,6 +7,27 @@ export type ClientMCPWorkspace = ProductionLimits & { workspaceId: string; read:
 export type ClientMCPAccess = { scopes: ClientMCPScope[]; workspaces: ClientMCPWorkspace[] };
 export type ProductionConsent = { clientName: string; clientId: string; redirectUri: string; resource: string; scope: string; scopeOptions?: ClientMCPScope[]; teams?: Array<{ id: string; name: string; role: string }> };
 
+export interface ClientMCPMediaSourceConsent {
+    sourceConfirmationId: string;
+    status: "pending" | "approved" | "rejected";
+    clientName: string;
+    workspaceId: string;
+    canvasId: string;
+    mode: string;
+    prompt: string;
+    choices: Array<{ nodeId: string; label: string }>;
+    selectedNodeId: string;
+    expiresAt: string;
+}
+
+export function getClientMCPMediaSource(id: string, signal?: AbortSignal) {
+    return http.get<ClientMCPMediaSourceConsent>(`/production/media-source-confirmations/${encodeURIComponent(id)}`, { signal });
+}
+
+export function confirmClientMCPMediaSource(id: string, approve: boolean, nodeId?: string) {
+    return http.post<ClientMCPMediaSourceConsent>(`/production/media-source-confirmations/${encodeURIComponent(id)}`, { approve, nodeId });
+}
+
 export function getProductionConsent(query: string, signal?: AbortSignal) {
     return http.get<ProductionConsent>(`/production/oauth/consent?${query}`, { signal });
 }

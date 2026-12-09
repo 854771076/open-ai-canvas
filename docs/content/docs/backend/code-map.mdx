@@ -522,6 +522,8 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 
 客户端画布目录和分派在 `app/client_mcp.go`，授权边界在 `client_mcp_auth.go`；画布改名、删除及资源绑定位于 `client_mcp_canvas.go`，文本预检位于 `client_mcp_text.go`，媒体预检、单次启动、任务查询与结果回写位于 `client_mcp_media.go`。适配器复用站内 Agent 工具注册表及画布／任务／团队业务，不向外暴露任意服务调用。`repository/client_mcp.go` 将空间额度、任务与回执原子提交，预检和回执复用 MCP 存储账本。任务输出登记会补写原画布，查询可重试补写原结果，不重新调用模型。
 
+外部媒体来源确认在 `app/client_mcp_source.go`，持久化与配额维护在 `repository/client_mcp_source.go`；`handler/production_source.go` 只接受本人浏览器同源确认。设置页 `production-media-source.tsx` 展示候选并显式提交选择，客户端仍使用原 `canvas_media_preview` 继续报价，不新增可供 Agent 自动批准来源的工具。
+
 普通用户生产 HTTP/MCP 位于 `handler/production.go`，通过 service 别名进入 app 的共用生产合同。`app/production.go` 负责有限授权、预览、启动与控制；`production_call.go` / `production_schema.go` 负责工具分派和发现；`production_render.go` / `production_canvas.go` 负责服务端合成及稳定画布回填；`production_skill.go` 嵌入并分发无凭据 Skill 包。持久化及原子准入位于 `repository/production.go`，调度复用短剧任务与现有计费。客户端页面在项目创建页和设置生产接入页，业务请求统一使用 `services/api/production.ts`。使用边界见[自动生产与接入](production-automation.mdx)。
 
 设置接入页由 `web/src/pages/settings/production-pane.tsx` 协调本站配置、授权及运行；`production-install-prompt.tsx` 处理提示词复制与失败后的手动复制；`production-guide.tsx` 在共享 AppDrawer 内提供用户接入文档，`production-pane.css` 使用工作区 token 并按容器宽度适配。

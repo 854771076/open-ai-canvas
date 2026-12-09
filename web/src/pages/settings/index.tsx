@@ -23,6 +23,7 @@ import { FeedbackInboxPane } from "./feedback-inbox-pane";
 import { ArkAssetsPane } from "./ark-assets-pane";
 import { PreferencesPane } from "./preferences-pane";
 import { ProductionPane } from "./production-pane";
+import { isProductionConsentPage } from "@/lib/settings-navigation";
 import { arkPortraitOverviewQueryKey, getArkPortraitOverview } from "@/services/api/ark-portraits";
 import "./settings-page.css";
 
@@ -235,7 +236,7 @@ export default function SettingsPage() {
     };
 
     // 授权确认保留工作区身份，但不混入设置分类，避免在小屏上挤压权限与确认操作。
-    if (requestedSection === "production" && searchParams.get("authorize") === "1") {
+    if (isProductionConsentPage("/settings", searchParams.toString())) {
         return (
             <main className="mcp-authorization-page app-workspace-page app-user-workspace h-full min-h-0 overflow-y-auto">
                 <ProductionPane />

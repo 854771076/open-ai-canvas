@@ -42,6 +42,7 @@ func RegisterProductionRoutes(api *gin.RouterGroup, svc *service.Service) {
 	RegisterProductionSkillRoutes(api, svc)
 	g := api.Group("/production")
 	registerProductionOAuth(g, svc)
+	registerProductionMediaSource(g, svc)
 	g.GET("/canvas-resources/:id", func(c *gin.Context) {
 		p, err := productionPrincipal(c, svc, false)
 		if err != nil {

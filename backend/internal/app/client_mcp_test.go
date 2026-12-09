@@ -7,6 +7,52 @@ import (
 	"yingce/backend/internal/model"
 )
 
+func TestClientMCPPreflightWithoutAgentRunUsesRemainingGrant(t *testing.T) {
+	s, db, _ := agentMediaFixture(t)
+	if err := db.Model(&model.User{}).Where("id = ?", "user").Update("status", model.UserStatusActive).Error; err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.CreateProductionToken("user", ProductionTokenRequest{Name: "外部预检", Days: 1, Scopes: []string{"canvas:read", "canvas:write", "canvas:generate"}, Workspaces: []ClientMCPWorkspaceRequest{{WorkspaceID: "personal", Read: true, Write: true, Generate: true, ProductionLimits: ProductionLimits{BudgetMicrocredits: 1000000, MaxTasks: 1, MaxVideoSeconds: 12}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.AuthenticateProduction(out["token"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(tool, key string, args any) (any, error) {
+		body, _ := json.Marshal(args)
+		raw, _ := json.Marshal(clientMCPRequest{WorkspaceID: "personal", CanvasID: "agent-canvas", IdempotencyKey: key, Arguments: body})
+		return s.CallProduction(p, tool, raw)
+	}
+	state, err := call("canvas_get_state", "", map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = call("canvas_apply_ops", "preflight-placeholder", map[string]any{"snapshotHash": state.(map[string]any)["snapshotHash"], "ops": []any{map[string]any{"type": "add_node", "id": "preflight-video", "nodeType": "video", "content": "晨光照亮车站"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"mode": "video", "items": []any{map[string]any{"nodeId": "preflight-video"}}, "channelId": "channel", "channelModelKey": "seedance-test", "durationSeconds": 12}
+	result, err := call("canvas_preflight", "", args)
+	if err != nil || result.(map[string]any)["ok"] != true {
+		t.Fatalf("外部预检不应依赖站内运行记录: %+v %v", result, err)
+	}
+	for _, entity := range []any{&model.CloudAgentExecution{}, &model.Task{}, &model.BillingOrder{}, &model.ClientMCPMediaPreview{}} {
+		var count int64
+		if err = db.Model(entity).Count(&count).Error; err != nil || count != 0 {
+			t.Fatalf("只读预检写入了执行或收费记录 %T: %d %v", entity, count, err)
+		}
+	}
+	if err = db.Model(&model.ClientMCPWorkspaceGrant{}).Where("credential_id = ?", p.CredentialID).Update("tasks_used", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	result, err = call("canvas_preflight", "", args)
+	if err != nil || result.(map[string]any)["ok"] != false {
+		t.Fatalf("预检未反映已用完的空间授权: %+v %v", result, err)
+	}
+}
+
 func TestClientMCPPersonalCanvasGrantAndIdempotency(t *testing.T) {
 	s, _, user := assistantTestService(t)
 	t.Setenv("CANVAS_PRODUCTION_ENABLED", "false")

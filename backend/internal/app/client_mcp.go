@@ -160,12 +160,28 @@ func (s *Service) CallClientMCP(p *ProductionPrincipal, tool string, raw json.Ra
 	if err != nil {
 		return nil, err
 	}
-	state.Request.Budget.MaxCredits = float64(grant.BudgetMicrocredits) / float64(CreditScale)
+	state.Request.Budget.MaxCredits = float64(grant.BudgetMicrocredits-grant.CommittedMicrocredits) / float64(CreditScale)
 	state.Request.Budget.MaxGenerationTasks = int(grant.MaxTasks)
 	state.Request.Budget.MaxVideoSeconds = int(grant.MaxVideoSeconds)
+	state.Generations = int(grant.TasksUsed)
+	state.VideoSeconds = int(grant.VideoSecondsUsed)
 	call := cloudAgentCall{ID: req.IdempotencyKey}
 	call.Function.Name = tool
 	call.Function.Arguments = string(req.Arguments)
+	if tool == "canvas_preflight" {
+		out, err := cloudAgentCanvasPreflight(s.repo, p.UserID, state, call, s, &model.CloudAgentExecution{ID: "mcp:" + p.CredentialID, UserID: p.UserID})
+		if err != nil {
+			return nil, err
+		}
+		result := out.(map[string]any)
+		if !grant.Generate || grant.TasksUsed >= grant.MaxTasks {
+			result["ok"] = false
+			issues, _ := result["budgetIssues"].([]string)
+			result["budgetIssues"] = append(issues, "当前空间没有可用的生成任务授权")
+		}
+		result["next"] = "修正体检问题后，逐项调用 canvas_media_preview 冻结报价，再用 canvas_media_start 提交；预检不会创建任务或扣费。"
+		return result, nil
+	}
 	if tool == "canvas_model_list" {
 		return s.clientMCPModels(p.UserID, req.Arguments)
 	}

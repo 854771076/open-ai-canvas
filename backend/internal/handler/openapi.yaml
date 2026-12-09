@@ -106,7 +106,94 @@ paths:
       summary: 普通用户短剧生产 Streamable HTTP MCP
       security: [{productionBearer: []}]
       requestBody: {required: true, content: {application/json: {schema: {type: object}}}}
-      responses: {"200": {description: MCP JSON-RPC 响应，业务失败使用 isError}, "401": {description: 生产 Bearer Token 已失效或缺失}}
+      responses: {"200": {description: MCP JSON-RPC 响应，业务失败使用 isError}, "401": {description: 凭据已失效或缺失，WWW-Authenticate 提供生产 OAuth resource_metadata 地址}}
+  /.well-known/oauth-protected-resource/api/production/mcp:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产 MCP OAuth 资源元数据
+      responses: {"200": {description: 标准 OAuth 资源元数据，不使用业务信封}}
+  /.well-known/oauth-authorization-server/api/production/oauth:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产 OAuth 授权服务器元数据
+      responses: {"200": {description: 授权端点、Token 端点、动态注册、S256 和作用域}}
+  /production/oauth/resource-metadata:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产资源元数据的 API 别名
+      responses: {"200": {description: 标准 OAuth 资源元数据}}
+  /production/oauth/metadata:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产授权服务器元数据的 API 别名
+      responses: {"200": {description: 标准 OAuth 授权服务器元数据}}
+  /production/oauth/register:
+    post:
+      tags: [integration]
+      security: []
+      summary: 动态注册独立生产客户端
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_name, redirect_uris]
+              properties:
+                client_name: {type: string, maxLength: 80}
+                redirect_uris: {type: array, minItems: 1, maxItems: 10, items: {type: string}}
+                token_endpoint_auth_method: {type: string, enum: [none]}
+                grant_types: {type: array, items: {type: string, enum: [authorization_code, refresh_token]}}
+                response_types: {type: array, items: {type: string, enum: [code]}}
+                scope: {type: string, enum: [production]}
+      responses: {"201": {description: 标准 OAuth 客户端元数据}, "400": {description: invalid_client_metadata}, "429": {description: 注册限流}}
+  /production/oauth/authorize:
+    get:
+      tags: [integration]
+      security: []
+      summary: 将 S256 授权码请求转向本人生产额度确认页
+      description: 使用标准 client_id、redirect_uri、response_type=code、code_challenge、code_challenge_method=S256、state、scope=production 和可选 resource 查询参数。回调地址在确认时精确校验，用户未登录时先登录再继续。
+      responses: {"302": {description: 跳转 /settings 的生产授权页}, "400": {description: 授权请求过大}}
+  /production/oauth/consent:
+    get:
+      tags: [integration]
+      security: [{sessionCookie: []}]
+      summary: 预览生产客户端、回调和权限，参数同 authorize
+      responses: {"200": {description: 标准信封，客户端名称、回调、生产资源与 scope}, "400": {description: 无效客户端、回调、资源或 PKCE}, "401": {description: 需要本人登录}}
+    post:
+      tags: [integration]
+      security: [{sessionCookie: []}]
+      summary: 本人浏览器确认或拒绝有限生产授权
+      description: 正文包含 authorize 参数及显式 approve。同意时必须提供 budgetMicrocredits、maxTasks、maxVideoSeconds、days；额度和有效期由服务端冻结，拒绝时回传 access_denied。仅允许同源会话，生产 Bearer 不能签发。
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [client_id, redirect_uri, response_type, code_challenge, code_challenge_method, approve]}}}}
+      responses: {"200": {description: 标准信封中的 redirectUrl，只携带授权码和 state}, "400": {description: 请求或额度无效}, "403": {description: 非本人浏览器或跨站操作}}
+  /production/oauth/token:
+    post:
+      tags: [integration]
+      security: []
+      summary: 兑换生产授权码或刷新访问凭据
+      description: 授权码 5 分钟内仅可兑换一次，绑定客户端、精确回调、资源和 S256。访问凭据最长 1 小时，刷新轮换沿用原累计额度和授权到期时间；刷新重放撤销原授权。
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type, client_id]
+              properties:
+                grant_type: {type: string, enum: [authorization_code, refresh_token]}
+                client_id: {type: string}
+                code: {type: string}
+                redirect_uri: {type: string}
+                code_verifier: {type: string}
+                resource: {type: string}
+                refresh_token: {type: string}
+                scope: {type: string, enum: [production]}
+      responses: {"200": {description: 标准 access_token、token_type、expires_in、refresh_token、scope 及 credential_id，不使用业务信封，禁止缓存}, "400": {description: invalid_grant 或 invalid_request}, "429": {description: 兑换限流}}
   /production/runs/{runId}/resources/{resourceId}:
     parameters:
       - {in: path, name: runId, required: true, schema: {type: string}}
@@ -6200,7 +6287,7 @@ components:
     productionBearer:
       type: http
       scheme: bearer
-      description: 普通用户签发的有限生产 Token，与管理员 Token 隔离；当前不提供生产 OAuth
+      description: 有限生产手动 Token 或本服务签发的生产 OAuth access token，与后台管理凭据隔离
     adminAssistantBearer:
       type: http
       scheme: bearer

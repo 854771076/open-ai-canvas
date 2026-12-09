@@ -106,8 +106,17 @@ func ProductionInstallInstructions(site string) string {
 		return ""
 	}
 	site = strings.TrimRight(site, "/")
-	return fmt.Sprintf(`请为当前 Agent 安装本站 pixelshort-production Skill 并配置生产 MCP。站点：%s；MCP：%s/api/production/mcp；Skill 清单：%s/api/production/skill/latest；无凭据安装客户端：%s/api/production/skill/install.py。
-先识别真实宿主与 Skill 目录，复用同站点配置，保留其他连接；同名不同站点使用独立名称。读取清单和安装器并校验 installerSha256，再下载、校验 API 兼容范围、大小和 SHA256 后安装，读取 SKILL.md。安装器只写自身受管目录，不自动改写宿主 MCP 配置；不能自动注册时说明最小手工步骤。
-本期仅支持有限生产 Bearer Token，尚未提供生产 MCP OAuth。使用宿主安全凭据、隐藏输入或 PIXELSHORT_PRODUCTION_TOKEN 环境变量；不要将密码或 Token 放进聊天、URL、命令参数或 Skill。安装只授权接入与只读验证，不授权收费生成、审阅或扩大预算。
-使用真实 MCP 握手、工具发现及 production_capabilities 做只读验证，并用 REST status 检查权限。分别报告包安装、宿主配置、授权、真实连接和当前会话加载结果；需要重启时明确说明。保留独立凭据和运行恢复状态，后续使用 version/update 检查更新。`, site, site, site, site)
+	return fmt.Sprintf(`请为当前 Agent 配置 PixelShort 生产 MCP，并安装配套 pixelshort-production Skill。
+站点：%[1]s
+MCP：%[1]s/api/production/mcp（Streamable HTTP，浏览器 OAuth + PKCE）
+Skill 清单：%[1]s/api/production/skill/latest
+无凭据安装器：%[1]s/api/production/skill/install.py
+授权管理与手动 Token：%[1]s/settings?section=production
+
+1. 先识别实际宿主、MCP 配置和 Skill 目录，复用本站已有连接，保留其他连接；同名不同站点另取名称。此接入用于个人短剧生产，不要连接或借用后台管理 MCP。
+2. 优先浏览器授权。Codex 使用 codex mcp add pixelshort-production --url %[1]s/api/production/mcp 添加连接；若未自动发起授权或仍未登录，再执行 codex mcp login pixelshort-production。其他宿主按自己的远程 HTTP MCP 添加及登录方式处理。添加地址不等于已登录，应检查实际授权状态，必要时主动发起宿主的登录操作，引导我在浏览器登录本站并亲自确认累计额度和有效期。已有手动 Bearer 配置时先说明并由我选择是否切换。不要一开始就要求 PIXELSHORT_PRODUCTION_TOKEN；不能自动打开浏览器时展示真实授权链接，不要声称授权成功。
+3. 从清单下载并核对安装器大小与 installerSha256；用已校验安装器下载、校验包大小、SHA256、API 兼容范围并安装，读取 SKILL.md。安装器只写受管 Skill 目录，不自动改写宿主 MCP 配置。配套 Python 标准库客户端支持独立浏览器登录：python3 <安装路径>/scripts/pixelshort_production.py --site %[1]s login。优先用已登录 MCP；需要 REST 客户端时再单独登录，避免不必要的重复授权。无 Python 或宿主不支持自动安装时，说明准确阻塞点和最小手工步骤。
+4. 仅当宿主不支持 OAuth 或我选择手动方式时，引导我打开 %[1]s/settings?section=production，在「有限生产授权」点击「创建生产 Token」，设置额度和有效期；Token 仅显示一次。使用宿主安全凭据、隐藏输入 token 子命令或 PIXELSHORT_PRODUCTION_TOKEN 环境变量保存。不要让我把密码或 Token 发进聊天，不要放入 URL、命令参数、Skill、Git 或输出。
+5. 用真实 MCP 握手、tools/list 和 production_capabilities 完成只读验收；REST 客户端如已登录再用 status 检查。分别报告 Skill 安装路径与版本、宿主配置、授权、真实工具调用及当前会话加载结果。需要重启时明确说明，不把配置成功当连接成功。
+6. 安装与连接不授权启动收费生成、自动批准审阅或扩大预算。后续可以提交故事、预检费用、按我确认的授权启动后台生产、查进度、处理审阅并下载成片。凭据与恢复记录保存在 Skill 目录外，使用 version/update 检查更新；到期重新登录，停用时在本站撤销。`, site)
 }

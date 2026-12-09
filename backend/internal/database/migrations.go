@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 128
+const CurrentSchemaVersion int64 = 129
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -475,6 +475,7 @@ var schemaMigrations = []migration{
 	}},
 	{version: 127, name: "resource_objects", checksum: "sha256:resource-objects-v127", apply: migrateResourceObjects},
 	{version: 128, name: "canvas_transfer", checksum: "sha256:canvas-transfer-v128", apply: migrateCanvasTransfer},
+	{version: 129, name: "production_oauth", checksum: "sha256:production-oauth-v129", apply: migrateProductionOAuth},
 }
 
 func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {

@@ -2,6 +2,15 @@ import { http } from "./request";
 import type { CreateDramaInput, DramaEstimate } from "./drama";
 
 export type ProductionLimits = { budgetMicrocredits: number; maxTasks: number; maxVideoSeconds: number };
+export type ProductionConsent = { clientName: string; clientId: string; redirectUri: string; resource: string; scope: string };
+
+export function getProductionConsent(query: string, signal?: AbortSignal) {
+    return http.get<ProductionConsent>(`/production/oauth/consent?${query}`, { signal });
+}
+
+export function authorizeProduction(params: Record<string, string>, approve: boolean, limits?: ProductionLimits & { days: number }) {
+    return http.post<{ redirectUrl: string }>("/production/oauth/consent", { ...params, ...limits, approve });
+}
 export type ProductionSetup = { site: string; mcpUrl: string; skillUrl: string; installerUrl: string; installPrompt: string; enabled: boolean; reason?: string; authMethods: string[] };
 export type ProductionCredential = ProductionLimits & { id: string; name: string; expiresAt: string; revokedAt?: string };
 export type ProductionRun = ProductionLimits & {

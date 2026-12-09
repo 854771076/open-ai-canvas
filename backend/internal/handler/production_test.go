@@ -21,6 +21,7 @@ func productionHTTPFixture(t *testing.T) (*gin.Engine, *service.Service, *model.
 	t.Setenv("CANVAS_PRODUCTION_ENABLED", "true")
 	r, svc, admin, _ := assistantHTTPFixture(t)
 	RegisterProductionRoutes(r.Group("/api"), svc)
+	RegisterProductionMetadata(r, svc)
 	return r, svc, admin
 }
 

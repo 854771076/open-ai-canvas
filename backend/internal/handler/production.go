@@ -41,6 +41,7 @@ func productionPrincipal(c *gin.Context, svc *service.Service, write bool) (*ser
 func RegisterProductionRoutes(api *gin.RouterGroup, svc *service.Service) {
 	RegisterProductionSkillRoutes(api, svc)
 	g := api.Group("/production")
+	registerProductionOAuth(g, svc)
 	g.GET("/setup", func(c *gin.Context) {
 		p, err := productionPrincipal(c, svc, false)
 		if err != nil {
@@ -57,7 +58,7 @@ func RegisterProductionRoutes(api *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		ok(c, gin.H{"site": site, "mcpUrl": site + "/api/production/mcp", "skillUrl": site + "/api/production/skill/latest", "installerUrl": site + "/api/production/skill/install.py", "installPrompt": service.ProductionInstallInstructions(site), "enabled": caps["enabled"], "reason": caps["reason"], "authMethods": []string{"bearer"}})
+		ok(c, gin.H{"site": site, "mcpUrl": site + "/api/production/mcp", "skillUrl": site + "/api/production/skill/latest", "installerUrl": site + "/api/production/skill/install.py", "installPrompt": service.ProductionInstallInstructions(site), "enabled": caps["enabled"], "reason": caps["reason"], "authMethods": []string{"oauth", "bearer"}})
 	})
 	g.GET("/tokens", func(c *gin.Context) {
 		if c.GetHeader("Authorization") != "" {
@@ -208,14 +209,22 @@ func productionMCP(svc *service.Service) http.Handler {
 	}
 	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		base, err := service.AssistantBaseURL()
+		if err != nil {
+			http.Error(w, "生产授权入口未配置", 503)
+			return
+		}
+		// 缺少或失效的凭据都给出资源元数据，宿主才能发现浏览器登录入口。
+		challenge := `Bearer resource_metadata="` + base + `/.well-known/oauth-protected-resource/api/production/mcp", scope="production"`
 		fields := strings.Fields(r.Header.Get("Authorization"))
 		if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="pixelshort-production"`)
+			w.Header().Set("WWW-Authenticate", challenge)
 			http.Error(w, "需要生产 Bearer Token", 401)
 			return
 		}
 		p, err := svc.AuthenticateProduction(fields[1])
 		if err != nil {
+			w.Header().Set("WWW-Authenticate", challenge+`, error="invalid_token"`)
 			http.Error(w, "生产授权已失效", 401)
 			return
 		}

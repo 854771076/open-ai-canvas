@@ -13,6 +13,8 @@
 
 ## 设计沉淀
 
+- [客户端 MCP 个人／团队画布与测试环境联调规格](design/client-mcp-canvas-and-staging-spec.md)
+
 - [手机端自适应审计与修复安排](design/mobile-responsive-audit.md)：页面与公共组件的现状、问题确认、分批修复与验收范围；附逐文件核查清单。
 
 - [短剧自动化生产与外部 MCP 规格](design/drama-automation-mcp-spec.md)：有限生产授权、后台合成、外部 Agent 接入及后端托管 Skill。

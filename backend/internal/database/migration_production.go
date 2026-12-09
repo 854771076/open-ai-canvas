@@ -43,3 +43,17 @@ func migrateProductionCommands(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+func migrateProductionOAuth(tx *gorm.DB) error {
+	if err := tx.AutoMigrate(&model.ProductionOAuthClient{}, &model.ProductionOAuthCode{}, &model.ProductionOAuthSession{}, &model.ProductionOAuthRefreshUse{}); err != nil {
+		return err
+	}
+	if tx.Dialector.Name() == "postgres" {
+		for _, table := range []string{"production_oauth_clients", "production_oauth_codes", "production_oauth_sessions", "production_oauth_refresh_uses"} {
+			if err := tx.Exec(`ALTER TABLE "` + table + `" ENABLE ROW LEVEL SECURITY`).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

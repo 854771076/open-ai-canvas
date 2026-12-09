@@ -631,7 +631,7 @@ func (s *Service) ProductionCapabilities(p *ProductionPrincipal) (map[string]any
 		return nil, err
 	}
 	request := CreateDramaRequest{Settings: DramaSettings{Models: catalog.Defaults}.normalized()}
-	return map[string]any{"apiVersion": 1, "enabled": enabled, "reason": reason, "authMethods": []string{"bearer"}, "scope": "personal", "automaticFinal": true, "canvasDelivery": true, "maxChaptersPerRun": 100, "maxTasks": 5000, "maxVideoSeconds": 36000, "renderReady": ready, "inputs": []string{"text", "chapters"}, "output": "mp4", "limitsAccounting": "conservative_submission_quotes", "amend": false, "models": catalog, "defaultRequest": request}, nil
+	return map[string]any{"apiVersion": 1, "enabled": enabled, "reason": reason, "authMethods": []string{"oauth", "bearer"}, "scope": "personal", "automaticFinal": true, "canvasDelivery": true, "maxChaptersPerRun": 100, "maxTasks": 5000, "maxVideoSeconds": 36000, "renderReady": ready, "inputs": []string{"text", "chapters"}, "output": "mp4", "limitsAccounting": "conservative_submission_quotes", "amend": false, "models": catalog, "defaultRequest": request}, nil
 }
 
 // guardProductionEdit 约束已有手工写入口，避免修改冻结输入后仍借原自动运行继续收费。

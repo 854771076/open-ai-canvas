@@ -2,13 +2,15 @@ import { useRef, useState } from "react";
 import { Alert, App, Button, Input, InputNumber, Popconfirm, Skeleton } from "antd";
 import { ArrowUpRight, BookOpen, Cable, ChevronDown, Copy, KeyRound, Plus, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useUserStore } from "@/stores/use-user-store";
 import { AppDrawer } from "@/components/ui/product/app-drawer";
 import { StatusBadge, type StatusBadgeProps } from "@/components/ui/base/badges/status-badge";
 import { controlProduction, createProductionToken, getProductionSetup, listProductionRuns, listProductionTokens, revokeProductionToken, type ProductionCredential, type ProductionLimits } from "@/services/api/production";
 import { ProductionInstallPrompt } from "./production-install-prompt";
 import { ProductionGuide } from "./production-guide";
+import { ProductionConsent } from "./production-consent";
+import { ProductionCapabilityMap } from "./production-capability-map";
 import { productionReasonLabel, productionStageLabel, productionStatusLabel } from "@/lib/drama/production-labels";
 import "./production-pane.css";
 
@@ -16,8 +18,10 @@ const runTones: Record<string, StatusBadgeProps["tone"]> = { completed: "success
 
 export function ProductionPane() {
     const userId = useUserStore((state) => state.user?.id);
+    const [search] = useSearchParams();
     // 账号切换时销毁一次性凭据及请求状态，凭据不进入任何持久缓存。
-    return userId ? <ProductionAccountPane key={userId} userId={userId} /> : <Alert type="info" title="请先登录后配置生产接入" />;
+    if (!userId) return <Alert type="info" title="请先登录后配置生产接入" />;
+    return search.get("authorize") === "1" ? <ProductionConsent key={`${userId}:${search.toString()}`} userId={userId} /> : <ProductionAccountPane key={userId} userId={userId} />;
 }
 
 function ProductionAccountPane({ userId }: { userId: string }) {
@@ -142,17 +146,20 @@ function ProductionAccountPane({ userId }: { userId: string }) {
                         </div>
                         <div className="production-connection-meta">
                             <span>Streamable HTTP</span>
-                            <span>{setup.data.authMethods.map((method) => (method === "bearer" ? "Bearer Token" : method)).join("、")}</span>
+                            <span>{setup.data.authMethods.map((method) => (method === "oauth" ? "浏览器授权" : method === "bearer" ? "手动 Token" : method)).join("、")}</span>
                             <span>个人空间</span>
                         </div>
                         <ProductionInstallPrompt prompt={setup.data.installPrompt} />
+                        <Alert type="info" title="优先使用浏览器授权，无需手动输入 Token" description="把安装提示词交给 Agent，完成添加后执行客户端的登录操作，在浏览器确认额度。客户端不支持 OAuth 时，再使用下方「创建生产 Token」。" />
                         <p className="production-security">
                             <ShieldCheck size={15} aria-hidden />
-                            安装仅连接服务，不会启动收费任务。生产前请单独创建有限授权。
+                            安装不会启动收费任务。浏览器授权时由你设置生产额度，之后可在下方管理和撤销。
                         </p>
                     </>
                 )}
             </section>
+
+            <ProductionCapabilityMap />
 
             <section className="production-section" aria-labelledby="production-authorization-title">
                 <div className="production-section-heading">
@@ -160,10 +167,10 @@ function ProductionAccountPane({ userId }: { userId: string }) {
                         <h3 id="production-authorization-title">
                             有限生产授权 <span className="production-count">{activeTokens.length}</span>
                         </h3>
-                        <p>为每个 Agent 设置独立额度，随时撤销。</p>
+                        <p>浏览器授权与手动 Token 都在这里管理，为每个 Agent 设置独立额度，随时撤销。</p>
                     </div>
                     <Button icon={<Plus size={15} aria-hidden />} disabled={!setup.data?.enabled} onClick={() => setAuthorizationOpen(true)}>
-                        新建授权
+                        创建生产 Token
                     </Button>
                 </div>
                 {tokens.isError && <Alert type="error" title={tokens.error.message} action={<Button onClick={() => void tokens.refetch()}>重试</Button>} />}
@@ -174,7 +181,7 @@ function ProductionAccountPane({ userId }: { userId: string }) {
                         <KeyRound aria-hidden />
                         <div>
                             <strong>还没有有效授权</strong>
-                            <p>完成安装后，新建授权并将 Token 保存在 Agent 的安全凭据配置中。</p>
+                            <p>让 Agent 发起浏览器授权即可连接。不支持浏览器授权时，点击「创建生产 Token」，将凭据保存在客户端安全配置中。</p>
                         </div>
                     </div>
                 ) : (

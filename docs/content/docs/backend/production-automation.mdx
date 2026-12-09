@@ -10,15 +10,30 @@ title: 短剧自动生产与外部 Agent 接入
 
 `CANVAS_PRODUCTION_ENABLED` 默认关闭。启用前须提供可执行的 FFmpeg、ffprobe，配置准确的 `CANVAS_PUBLIC_BASE_URL`、HTTPS 入口和 CORS 来源，开放短剧功能并配置可报价的模型。能力查询会返回实际渲染就绪状态、模型目录和预设请求。本期只支持个人归属及可核验金额的计费方式；公司 MemHub 凭据拒绝自动生产。
 
+生产 OAuth 的两条根路径 `.well-known` 元数据必须转发到后端。仓库 Nginx 已将精确匹配范围扩展到生产 MCP，Vite 已按元数据路径前缀代理；自定义网关也须保留此转发，不能返回前端 SPA。公开站点地址只从 `CANVAS_PUBLIC_BASE_URL` 读取，不信任请求 Host 推导授权地址。
+
 ## 页面与接入
 
-设置 → Agent 生产接入提供服务器生成的完整安装提示词、有限生产 Token 管理和后台运行列表。Token 仅创建时展示一次，服务端只存摘要。只能使用本人浏览器登录创建或撤销 Token，不能使用生产 Token 再签发凭据。
+设置 → Agent 生产接入（`/settings?section=production`）提供服务器生成的完整安装提示词、功能流程图、配套 Skill 说明、有限授权管理和后台运行列表。优先使用浏览器 OAuth + PKCE：客户端添加 MCP 后发起登录，浏览器登录本站并确认累计积分、任务数、视频秒数及有效期，授权码回传客户端后自动兑换凭据，无需用户复制 Token。授权确认仅对本人登录会话开放，签发和撤销要求同源请求，生产 Bearer 不能再签发凭据。
 
-连接卡片提供 MCP 地址独立复制和 Agent 安装提示词复制，完整提示词默认收起，剪贴板不可用时自动展开供手动复制。「接入文档」侧栏包含三步接入、本站地址、Skill 清单与安装器、10 个工具分组以及预算和恢复说明。有限授权通过「新建授权」侧栏填写，过期及已撤销授权默认折叠；后台运行直接展示实际费用、任务和视频用量，报价承诺及冻结金额在明细中展开。页面的开放状态只表示服务端功能可用，不表示外部 Agent 已完成 MCP 握手。
+连接卡片提供 MCP 地址独立复制和 Agent 安装提示词复制，完整提示词默认收起，剪贴板不可用时自动展开供手动复制。「接入文档」侧栏包含三步接入、本站地址、Skill 清单与安装器、10 个工具分组以及预算和恢复说明。不支持 OAuth 或用户选择手动方式时，点击「有限生产授权 → 创建生产 Token」填写额度，Token 只展示一次。OAuth 和手动凭据共用授权列表，过期及已撤销授权默认折叠；后台运行直接展示实际费用、任务和视频用量，报价承诺及冻结金额在明细中展开。页面的开放状态只表示服务端功能可用，不表示外部 Agent 已完成 MCP 握手。
 
 点击“复制 Agent 安装提示词”，交给外部 Agent。提示词包含本站 MCP、Skill 清单及安装器地址，要求先识别宿主，再校验包并配置连接。安装器负责受管 Skill 文件的原子安装和更新；宿主 MCP 注册由 Agent 按实际宿主处理，无法自动注册时提供最小手工步骤。安装本身不授权收费生产或自动批准审阅。
 
-Skill 与恢复状态、凭据分开保存。使用隐藏输入或宿主秘密管理配置 Token，不要把凭据发到聊天、写入安装提示词、URL、Skill 或 Git。卸载、退出本地配置不等于撤销服务端授权。
+配套 `pixelshort-production` Skill 已包含生产流程、预算与恢复规则、Python 标准库客户端及安装更新能力。MCP 是远程工具连接，下载的是 Skill ZIP，不需要在本机启动生产服务器。Skill 与恢复状态、凭据分开保存；MCP 登录与脚本凭据独立，优先使用已登录的 MCP，需要 REST 时再运行 `python3 <安装路径>/scripts/pixelshort_production.py --site <本站地址> login`。脚本只监听本机回环回调，以随机 state 和 PKCE 校验授权，凭据通过权限为 0600 的文件保存在 Skill 目录外，并在访问凭据到期前自动刷新。手动方式使用隐藏输入或宿主秘密管理；不要把凭据发到聊天、写入安装提示词、URL、Skill 或 Git。卸载、退出本地配置不等于撤销服务端授权。
+
+OAuth 提供独立的生产资源元数据与动态客户端注册。授权码有效 5 分钟且只能使用一次；Access Token 最长有效 1 小时，Refresh Token 轮换但始终指向原有限授权，不重置累计用量或延长用户确认的有效期。刷新凭据重放会撤销原授权，用户撤销或账号停用后也不能继续访问或刷新。授权到期后需重新登录确认额度。浏览器能否自动打开取决于宿主的登录操作；仅添加地址不保证弹窗，无法自动打开时应展示实际授权链接。
+
+```mermaid
+flowchart LR
+    A[复制安装提示词] --> B[添加远程 MCP + 安装 Skill]
+    B --> C[客户端发起浏览器登录]
+    C --> D[本人确认累计额度与有效期]
+    D --> E[凭据自动回传客户端]
+    E --> F[提交故事 → 预检 → 按授权开工]
+    F --> G[后台持续生产]
+    G --> H[查询进度 / 审阅 / 下载成片]
+```
 
 ## HTTP 与 MCP
 
@@ -31,6 +46,12 @@ Skill 与恢复状态、凭据分开保存。使用隐藏输入或宿主秘密�
 | `DELETE /api/production/tokens/:id` | 本人浏览器撤销凭据 |
 | `POST /api/production/call` | REST 工具调用，正文为 tool 与 arguments |
 | `/api/production/mcp` | Bearer 认证的无状态 Streamable HTTP MCP |
+| `GET /.well-known/oauth-protected-resource/api/production/mcp` | 生产资源元数据，MCP 的 401 响应指向此地址 |
+| `GET /.well-known/oauth-authorization-server/api/production/oauth` | 生产授权服务器元数据 |
+| `POST /api/production/oauth/register` | 公开动态注册，限定 HTTPS 或本机回环回调 |
+| `GET /api/production/oauth/authorize` | 转向本人生产授权页面，登录后继续原请求 |
+| `GET/POST /api/production/oauth/consent` | 本人浏览器预览请求并确认或拒绝有限授权 |
+| `POST /api/production/oauth/token` | 标准 form 授权码兑换或刷新轮换，不返回业务信封 |
 | `GET /api/production/runs/:runId/resources/:resourceId` | 校验运行归属后交付成片 |
 | `GET /api/production/skill/latest` | 无凭据发布清单，含大小、SHA256、API 兼容范围 |
 | `GET /api/production/skill/install.py` | 无凭据安装器 |
@@ -56,4 +77,4 @@ Skill 与恢复状态、凭据分开保存。使用隐藏输入或宿主秘密�
 
 无模型费用验收使用受控模型结果和真实 FFmpeg，覆盖两集有效 MP4、持久仓库恢复、幂等启动、下载及画布回填；模型任务费用准入另用事务测试核对任务与计费预留。真实 MCP SDK 握手及调用、实际后端托管包安装、页面复制与授权交互分别验证。它们不等于真实模型艺术质量、生产 HTTPS、多副本协调或真实付费供应商验收。
 
-当前不提供生产 MCP OAuth、Webhook、团队生产、运行中 amend 或通用画布 DAG 执行。CLI 下载拒绝重定向；云存储签名跳转部署需要通过页面下载。启用对外服务前须逐项完成相应环境验收，不能仅凭健康检查宣称生产链通过。
+当前不提供 Webhook、团队生产、运行中 amend 或通用画布 DAG 执行。CLI 下载拒绝重定向；云存储签名跳转部署需要通过页面下载。OAuth 专项覆盖真实 MCP 握手、PKCE、资源和客户端绑定、授权码重放、刷新额度不重置及撤销；仍需在部署后使用实际 Agent 验收浏览器拉起、登录返回和凭据持久化。启用对外服务前须逐项完成相应环境验收，不能仅凭健康检查宣称生产链通过。

@@ -8,6 +8,7 @@ package repository
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,6 +38,21 @@ func (r *Repository) TaskForUser(userID string, id string) (*model.Task, error) 
 		return nil, err
 	}
 	return &task, nil
+}
+
+func (r *Repository) TaskStatusesForUser(userID string, ids []string) (map[string]model.Task, error) {
+	tasksByID := make(map[string]model.Task, len(ids))
+	for batch := range slices.Chunk(ids, 500) {
+		var tasks []model.Task
+		if err := r.db.Select("id", "project_id", "type", "status").
+			Where("user_id = ? AND id IN ?", userID, batch).Find(&tasks).Error; err != nil {
+			return nil, err
+		}
+		for _, task := range tasks {
+			tasksByID[task.ID] = task
+		}
+	}
+	return tasksByID, nil
 }
 
 func (r *Repository) ActiveTaskCountForUser(userID string) (int64, error) {

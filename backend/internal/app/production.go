@@ -597,13 +597,28 @@ func retryProductionFailedTextTasks(repo *repository.Repository, userID, project
 	if err != nil {
 		return err
 	}
+	taskIDs := make([]string, 0, len(jobs))
+	seen := make(map[string]struct{}, len(jobs))
 	for _, job := range jobs {
 		if job.TaskID == "" {
 			continue
 		}
-		task, err := repo.TaskForUser(userID, job.TaskID)
-		if err != nil {
-			return err
+		if _, exists := seen[job.TaskID]; !exists {
+			seen[job.TaskID] = struct{}{}
+			taskIDs = append(taskIDs, job.TaskID)
+		}
+	}
+	tasks, err := repo.TaskStatusesForUser(userID, taskIDs)
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		if job.TaskID == "" {
+			continue
+		}
+		task, exists := tasks[job.TaskID]
+		if !exists {
+			return gorm.ErrRecordNotFound
 		}
 		if task.ProjectID != projectID || task.Type != "canvas_text" || (task.Status != model.TaskStatusFailed && task.Status != model.TaskStatusCancelled) {
 			continue

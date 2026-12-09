@@ -6,6 +6,8 @@ import (
 	"testing"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 func TestProductionAutomaticDraftSavesAndStartsOriginalProject(t *testing.T) {
@@ -182,6 +184,78 @@ func TestProductionRetryRequeuesFailedTextWithoutRepeatingSuccessfulOutputOrVide
 			}
 		} else if job.TaskID != id {
 			t.Fatalf("成功文本或视频被重新提交：%+v", job)
+		}
+	}
+}
+
+func TestProductionRetryBatchesTaskReadsAndPreservesOwnership(t *testing.T) {
+	service, fixture := newDramaTestService(t)
+	const userID, projectID = "usr-drama", "batch-retry-project"
+	for _, task := range []model.Task{
+		{ID: "retry", UserID: userID, ProjectID: projectID, Type: "canvas_text", Status: model.TaskStatusFailed},
+		{ID: "other-project", UserID: userID, ProjectID: "another-project", Type: "canvas_text", Status: model.TaskStatusFailed},
+		{ID: "other-user", UserID: "another-user", ProjectID: projectID, Type: "canvas_text", Status: model.TaskStatusFailed},
+	} {
+		if err := fixture.db.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	createJob := func(id, taskID string) {
+		t.Helper()
+		job := model.DramaJob{ID: id, ProjectID: projectID, TaskID: taskID, Status: model.DramaJobFailed, AttemptsJSON: "[]"}
+		if err := fixture.db.Create(&job).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	createJob("retry-a", "retry")
+	createJob("retry-b", "retry")
+	createJob("project-mismatch", "other-project")
+	createJob("unbound", "")
+	taskReads := 0
+	const callbackName = "test:production-retry-task-reads"
+	query := fixture.db.Callback().Query()
+	if err := query.After("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table == "tasks" {
+			taskReads++
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = query.Remove(callbackName) })
+	retry := func() error {
+		return service.repo.Transaction(func(repo *repository.Repository) error {
+			return retryProductionFailedTextTasks(repo, userID, projectID)
+		})
+	}
+	createJob("ownership-mismatch", "other-user")
+	if err := retry(); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("cross-user task: got %v, want record not found", err)
+	}
+	job, err := service.repo.DramaJob(projectID, "retry-a")
+	if err != nil || job.Status != model.DramaJobFailed {
+		t.Fatalf("retry should roll back: job=%+v err=%v", job, err)
+	}
+	if err := fixture.db.Delete(&model.DramaJob{}, "id = ?", "ownership-mismatch").Error; err != nil {
+		t.Fatal(err)
+	}
+	taskReads = 0
+	if err := retry(); err != nil {
+		t.Fatal(err)
+	}
+	if taskReads != 1 {
+		t.Fatalf("read tasks %d times, want 1", taskReads)
+	}
+	for _, id := range []string{"retry-a", "retry-b", "project-mismatch", "unbound"} {
+		job, err := service.repo.DramaJob(projectID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id == "retry-a" || id == "retry-b" {
+			if job.Status != model.DramaJobQueued || job.TaskID != "" {
+				t.Fatalf("job was not requeued: %+v", job)
+			}
+		} else if job.Status != model.DramaJobFailed {
+			t.Fatalf("unrelated job was requeued: %+v", job)
 		}
 	}
 }

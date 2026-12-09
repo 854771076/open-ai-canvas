@@ -126,3 +126,62 @@ func TestProductionPreviewStartIsIdempotentAndOwnerScoped(t *testing.T) {
 		t.Fatal("运行应可序列化")
 	}
 }
+
+func TestProductionRetryRequeuesFailedTextWithoutRepeatingSuccessfulOutputOrVideo(t *testing.T) {
+	t.Setenv("CANVAS_PRODUCTION_ENABLED", "true")
+	s, fake := newDramaTestService(t)
+	if err := fake.db.Model(&model.User{}).Where("id = ?", "usr-drama").Update("status", model.UserStatusActive).Error; err != nil {
+		t.Fatal(err)
+	}
+	p := &ProductionPrincipal{UserID: "usr-drama"}
+	preview, err := s.PreviewProduction(p, ProductionPreviewRequest{Request: CreateDramaRequest{Name: "恢复失败文本", Chapters: []DramaChapterInput{{Text: "清晨车站。"}}, Settings: DramaSettings{Models: fakeDramaModels}}, Limits: ProductionLimits{BudgetMicrocredits: 1000000, MaxTasks: 100, MaxVideoSeconds: 300}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.StartProduction(p, ProductionStartRequest{PreviewID: preview.ID, Digest: preview.Digest, IdempotencyKey: "retry-failed-text-start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		id, kind, taskType string
+		status             model.TaskStatus
+	}{
+		{"failed-text", model.DramaJobBible, "canvas_text", model.TaskStatusFailed},
+		{"cancelled-text", model.DramaJobPlan, "canvas_text", model.TaskStatusCancelled},
+		{"paid-text", model.DramaJobCastExtract, "canvas_text", model.TaskStatusSucceeded},
+		{"failed-video", model.DramaJobSegmentVideo, "canvas_video", model.TaskStatusFailed},
+	} {
+		if err := fake.db.Create(&model.Task{ID: row.id, UserID: p.UserID, ProjectID: run.ProjectID, Type: row.taskType, Status: row.status}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := fake.db.Create(&model.DramaJob{ID: row.id, ProjectID: run.ProjectID, Kind: row.kind, TaskID: row.id, Status: model.DramaJobFailed, PayloadJSON: "{}", AttemptsJSON: "[]", Error: "上游失败"}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	view, err := s.GetProduction(p, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = s.ControlProduction(p, run.ID, "pause", view.Revision, "retry-failed-text-pause")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for repeat := 0; repeat < 2; repeat++ {
+		if _, err = s.ControlProduction(p, run.ID, "retry", view.Revision, "retry-failed-text-once"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"failed-text", "cancelled-text", "paid-text", "failed-video"} {
+		var job model.DramaJob
+		if err := fake.db.First(&job, "id = ?", id).Error; err != nil {
+			t.Fatal(err)
+		}
+		if id == "failed-text" || id == "cancelled-text" {
+			if job.Status != model.DramaJobQueued || job.TaskID != "" || job.AttemptsJSON != "[]" {
+				t.Fatalf("失败文本未安全重排：%+v", job)
+			}
+		} else if job.TaskID != id {
+			t.Fatalf("成功文本或视频被重新提交：%+v", job)
+		}
+	}
+}

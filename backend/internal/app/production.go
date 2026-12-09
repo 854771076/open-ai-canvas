@@ -574,6 +574,9 @@ func (s *Service) ControlProduction(p *ProductionPrincipal, id, action string, r
 			return err
 		}
 		if action == "retry" {
+			if err := retryProductionFailedTextTasks(repo, run.UserID, run.ProjectID); err != nil {
+				return err
+			}
 			// 复用本站现有重试策略；运行状态与控制回执仍与重试同事务提交。
 			txService := &Service{repo: repo, dataDir: s.dataDir}
 			_, err := txService.RetryFailedDrama(p.UserID, run.ProjectID, "all")
@@ -586,6 +589,30 @@ func (s *Service) ControlProduction(p *ProductionPrincipal, id, action string, r
 	}
 	s.wakeDramaScheduler()
 	return s.GetProduction(p, id)
+}
+
+// 显式重试才为终态失败的文本任务重新排队；成功产物继续复用，视频不在此处重提。
+func retryProductionFailedTextTasks(repo *repository.Repository, userID, projectID string) error {
+	jobs, err := repo.DramaJobsByStatus(projectID, model.DramaJobFailed)
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		if job.TaskID == "" {
+			continue
+		}
+		task, err := repo.TaskForUser(userID, job.TaskID)
+		if err != nil {
+			return err
+		}
+		if task.ProjectID != projectID || task.Type != "canvas_text" || (task.Status != model.TaskStatusFailed && task.Status != model.TaskStatusCancelled) {
+			continue
+		}
+		if _, err = repo.RequeueDramaJobForNewTask(projectID, job.ID, job.TaskID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) CreateProductionInput(p *ProductionPrincipal, name, text string) (map[string]any, error) {

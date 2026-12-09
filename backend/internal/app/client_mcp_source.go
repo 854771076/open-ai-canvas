@@ -12,22 +12,18 @@ func clientMCPSourceRequest(p *ProductionPrincipal, req clientMCPRequest, args m
 }
 
 func (s *Service) clientMCPSourceView(row *model.ClientMCPMediaSource) (map[string]any, error) {
-	base, err := AssistantBaseURL()
-	if err != nil {
-		return nil, err
-	}
 	var choices []cloudAgentMediaSourceChoice
-	if err = json.Unmarshal([]byte(row.ChoicesJSON), &choices); err != nil {
+	if err := json.Unmarshal([]byte(row.ChoicesJSON), &choices); err != nil {
 		return nil, err
 	}
 	var args struct {
 		Mode   string `json:"mode"`
 		Prompt string `json:"prompt"`
 	}
-	if err = json.Unmarshal([]byte(row.RequestJSON), &args); err != nil {
+	if err := json.Unmarshal([]byte(row.RequestJSON), &args); err != nil {
 		return nil, err
 	}
-	return map[string]any{"status": row.Status, "requiresSourceConfirmation": row.Status == "pending", "sourceConfirmationId": row.ID, "confirmationUrl": base + "/settings?section=production&mediaSource=" + row.ID, "choices": choices, "workspaceId": row.WorkspaceID, "canvasId": row.CanvasID, "mode": args.Mode, "prompt": args.Prompt, "selectedNodeId": row.SelectedNodeID, "expiresAt": row.ExpiresAt, "requiresStart": false, "next": "由用户本人打开 confirmationUrl 确认版本来源；使用原 arguments 加 sourceConfirmationId 重试 canvas_media_preview。来源确认不报价、不提交任务；收到 previewId/digest 后才能启动生成。"}, nil
+	return map[string]any{"status": row.Status, "requiresSourceConfirmation": row.Status == "pending", "sourceConfirmationId": row.ID, "choices": choices, "workspaceId": row.WorkspaceID, "canvasId": row.CanvasID, "mode": args.Mode, "prompt": args.Prompt, "selectedNodeId": row.SelectedNodeID, "expiresAt": row.ExpiresAt, "requiresStart": false, "next": "在对话中根据用户已有明确指令选择来源；有歧义时询问用户，勿打开浏览器。保持原 arguments 不变，追加 sourceConfirmationId 和 sourceDecision={approve:true,nodeId:候选节点ID} 重试 canvas_media_preview；独立创作的 nodeId 为空字符串，拒绝用 approve:false。不得虚构用户选择。收到 previewId/digest 后才能启动生成。"}, nil
 }
 
 func (s *Service) clientMCPSourcePrincipal(repo *repository.Repository, userID string, row *model.ClientMCPMediaSource) (*ProductionPrincipal, error) {

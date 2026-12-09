@@ -27,11 +27,24 @@ func (s *Service) clientMCPMedia(p *ProductionPrincipal, tool string, req client
 			return nil, err
 		}
 		var sourceID string
+		var decision *struct {
+			Approve *bool   `json:"approve"`
+			NodeID  *string `json:"nodeId"`
+		}
+		if raw, ok := arguments["sourceDecision"]; ok {
+			if err := decodeCloudAgentJSONObject(string(raw), &decision); err != nil || decision == nil || decision.Approve == nil {
+				return nil, BadAuthRequest("来源选择必须明确提供 approve")
+			}
+			delete(arguments, "sourceDecision")
+		}
 		if raw, ok := arguments["sourceConfirmationId"]; ok {
 			if err := json.Unmarshal(raw, &sourceID); err != nil || sourceID == "" {
 				return nil, BadAuthRequest("来源确认 ID 无效")
 			}
 			delete(arguments, "sourceConfirmationId")
+		}
+		if decision != nil && sourceID == "" {
+			return nil, BadAuthRequest("提交来源选择必须提供 sourceConfirmationId")
 		}
 		clean, err := json.Marshal(arguments)
 		if err != nil {
@@ -49,13 +62,23 @@ func (s *Service) clientMCPMedia(p *ProductionPrincipal, tool string, req client
 			if _, err = s.clientMCPSourcePrincipal(s.repo, p.UserID, row); err != nil {
 				return nil, err
 			}
+			if decision != nil {
+				// 对话中的选择由已授权客户端传入；先核验凭据、请求和快照，再复用原子确认及不可改写约束。
+				if _, err = s.ConfirmClientMCPMediaSource(p.UserID, sourceID, decision.NodeID, *decision.Approve); err != nil {
+					return nil, err
+				}
+				row, err = s.repo.ClientMCPSource(sourceID, false)
+				if err != nil {
+					return nil, err
+				}
+			}
 			if row.Status == "rejected" {
 				return nil, Forbidden("用户已拒绝本次来源选择")
 			}
 			if row.Status != "approved" {
 				return s.clientMCPSourceView(row)
 			}
-			// 仅信任本人同源页面写入的选择；MCP 参数本身不能批准独立创作。
+			// 仅使用经过候选列表与作用域校验的已确认来源，不直接信任任意节点参数。
 			state.MediaSourceBindings = map[string]cloudAgentMediaSourceBinding{cloudAgentMediaSourceBindingKey(state, call): {NodeID: row.SelectedNodeID, TaskID: row.SelectedTaskID}}
 		}
 		taskRequest, plan, err := s.prepareCloudAgentMedia(run, state, call)

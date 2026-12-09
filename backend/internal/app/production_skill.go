@@ -113,7 +113,7 @@ Skill 清单：%[1]s/api/production/skill/latest
 无凭据安装器：%[1]s/api/production/skill/install.py
 授权管理与手动 Token：%[1]s/settings?section=production
 
-来源确认：canvas_media_preview 返回 requiresSourceConfirmation=true 时，向我打开真实 confirmationUrl，由我本人选择已有版本或独立创作。Agent 不得代点确认。保持原 arguments 不变，仅补充 sourceConfirmationId 再次预检；没有 previewId/digest 就不能调用 canvas_media_start，被拒绝则停止。本步骤不报价、不扣费。
+来源选择：canvas_media_preview 返回 requiresSourceConfirmation=true 时，根据我已有明确指令选择来源；有歧义就在对话中询问我，不打开浏览器审批单次操作，不得虚构我的选择。保持原 arguments 不变，追加 sourceConfirmationId 和 sourceDecision={approve:true,nodeId:候选节点ID} 再次预检；独立创作 nodeId 为空字符串，拒绝 approve=false。没有 previewId/digest 就不能调用 canvas_media_start，被拒绝则停止。安装连接时仍需 OAuth 账号授权。
 
 1. 先识别实际宿主、MCP 配置和 Skill 目录，复用本站已有连接，保留其他连接；同名不同站点另取名称。此接入用于个人短剧生产，不要连接或借用后台管理 MCP。
 2. 优先浏览器授权。Codex 使用 codex mcp add pixelshort-production --url %[1]s/api/production/mcp 添加连接；若仍未登录，再执行 codex mcp login pixelshort-production --scopes production,canvas:read,canvas:write,canvas:generate。其他宿主按自己的远程 HTTP MCP 添加及登录方式处理，请求所需作用域。检查实际授权状态，引导我在浏览器亲自选择个人或团队空间、读取/编辑/生成权限、有效期与累计额度。只读无需收费预算；每个生成空间分别计量，团队使用真实成员的团队账户。已有生产凭据不会自动扩权。已有手动 Bearer 配置时先说明并由我选择是否切换。不要一开始就要求 PIXELSHORT_PRODUCTION_TOKEN；不能自动打开浏览器时展示真实授权链接，不要声称授权成功。

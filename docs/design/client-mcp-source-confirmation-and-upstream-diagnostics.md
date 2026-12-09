@@ -2,9 +2,9 @@
 
 外部 `canvas_media_preview` 在已有生成版本时，原先将站内 Agent 的来源确认异常作为 500 返回，外部客户端没有本人确认的可用入口。
 
-现在预检返回结构化的 `requiresSourceConfirmation=true`、`sourceConfirmationId`、`confirmationUrl` 及候选版本，不返回 `previewId`，不创建任务或扣费。用户在设置页独立确认界面选择已有版本或独立创作，Agent 保持原参数不变，仅补充确认 ID 再次预检。完成来源确认后仍需取得冻结报价与摘要，才可执行后续生成启动。
+预检返回结构化的 `requiresSourceConfirmation=true`、`sourceConfirmationId` 及候选版本，不返回浏览器链接或 `previewId`，不创建任务或扣费。Agent 根据用户明确指令选择已有版本或独立创作，有歧义则在对话中询问。保持原参数不变，补充确认 ID 和 `sourceDecision: {approve:true,nodeId:"候选节点 ID"}` 再次预检；独立创作使用空字符串节点 ID，拒绝使用 `approve:false`。完成来源选择后仍需取得冻结报价与摘要，才可执行后续生成启动。安装连接的 OAuth 授权仍在浏览器完成。
 
-确认入口为 `GET/POST /api/production/media-source-confirmations/:id`。读取和提交都要求本人浏览器 Cookie，提交还校验同源 Origin；Bearer 不能代批。确认状态绑定原凭据、空间、画布、参数摘要和画布快照，选择只允许来自服务端候选列表。拒绝与确认不可相互覆盖，重复相同确认幂等；画布变化、凭据撤销、离队或到期后失效。数据库迁移为 134，候选占用纳入既有 MCP 存储限额。
+MCP 通过原 `canvas_media_preview` 工具提交对话选择，无需增加工具。现有 `GET/POST /api/production/media-source-confirmations/:id` 浏览器接口仍保留，但 MCP 不再引导使用；该 HTTP 接口的 Cookie 与 Origin 校验保持不变。确认状态绑定原凭据、空间、画布、参数摘要和画布快照，选择只允许来自服务端候选列表。拒绝与确认不可相互覆盖，重复相同确认幂等；画布变化、凭据撤销、离队或到期后失效。数据库迁移为 134，候选占用纳入既有 MCP 存储限额。服务端不能验证对话是否真的发生，客户端与配套 Skill 必须遵守用户指令，不得虚构同意。
 
 ## 验证边界
 

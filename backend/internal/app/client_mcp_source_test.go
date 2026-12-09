@@ -7,7 +7,7 @@ import (
 	"yingce/backend/internal/model"
 )
 
-func TestClientMCPSourceRequiresBrowserDecisionBeforeQuote(t *testing.T) {
+func TestClientMCPSourceAcceptsConversationDecisionBeforeQuote(t *testing.T) {
 	t.Setenv("CANVAS_PUBLIC_BASE_URL", "https://canvas.example.test")
 	s, db, _ := agentMediaFixture(t)
 	seedAgentMediaVersion(t, s, db)
@@ -41,6 +41,9 @@ func TestClientMCPSourceRequiresBrowserDecisionBeforeQuote(t *testing.T) {
 	if pending["requiresSourceConfirmation"] != true || pending["previewId"] != nil {
 		t.Fatal("未确认就产生了报价", pending)
 	}
+	if pending["confirmationUrl"] != nil {
+		t.Fatal("单次来源选择不应引导用户打开浏览器")
+	}
 	again, err := preview(p, args)
 	if err != nil || again["sourceConfirmationId"] != id {
 		t.Fatal("重复预检没有复用待确认请求", err)
@@ -70,15 +73,30 @@ func TestClientMCPSourceRequiresBrowserDecisionBeforeQuote(t *testing.T) {
 		t.Fatal(err)
 	}
 	otherPrincipal, _ := s.AuthenticateProduction(otherToken["token"].(string))
+	args["sourceDecision"] = map[string]any{"approve": true, "nodeId": ""}
 	if _, err = preview(otherPrincipal, args); err == nil {
 		t.Fatal("确认请求被另一个凭据使用")
 	}
+	args["sourceDecision"] = map[string]any{"nodeId": ""}
+	if _, err = preview(p, args); err == nil {
+		t.Fatal("缺少明确决定时批准了来源")
+	}
+	args["sourceDecision"] = map[string]any{"approve": true}
+	if _, err = preview(p, args); err == nil {
+		t.Fatal("缺少节点选择时默认独立创作")
+	}
+	args["sourceDecision"] = map[string]any{"approve": true, "nodeId": "missing"}
+	if _, err = preview(p, args); err == nil {
+		t.Fatal("MCP 接受了候选列表外的来源")
+	}
 	independent := ""
 	for i := 0; i < 2; i++ {
-		if _, err = s.ConfirmClientMCPMediaSource("user", id, &independent, true); err != nil {
-			t.Fatal("本人独立创作确认失败", err)
+		args["sourceDecision"] = map[string]any{"approve": true, "nodeId": independent}
+		if result, err := preview(p, args); err != nil || result["previewId"] == nil {
+			t.Fatal("对话选择未通过 MCP 完成报价", err)
 		}
 	}
+	delete(args, "sourceDecision")
 	original := "original"
 	if _, err = s.ConfirmClientMCPMediaSource("user", id, &original, true); err == nil {
 		t.Fatal("已确认来源被改写")
@@ -121,11 +139,10 @@ func TestClientMCPSourceRequiresBrowserDecisionBeforeQuote(t *testing.T) {
 		t.Fatal(err)
 	}
 	nextID := next["sourceConfirmationId"].(string)
-	if _, err = s.ConfirmClientMCPMediaSource("user", nextID, &original, true); err != nil {
-		t.Fatal(err)
-	}
 	args["sourceConfirmationId"] = nextID
+	args["sourceDecision"] = map[string]any{"approve": true, "nodeId": original}
 	quoted, err = preview(p, args)
+	delete(args, "sourceDecision")
 	if err != nil {
 		t.Fatal("已有版本无法报价", err)
 	}
@@ -143,12 +160,15 @@ func TestClientMCPSourceRequiresBrowserDecisionBeforeQuote(t *testing.T) {
 		t.Fatal(err)
 	}
 	rejectedID := reject["sourceConfirmationId"].(string)
-	if _, err = s.ConfirmClientMCPMediaSource("user", rejectedID, nil, false); err != nil {
-		t.Fatal(err)
-	}
 	args["sourceConfirmationId"] = rejectedID
+	args["sourceDecision"] = map[string]any{"approve": false}
 	if _, err = preview(p, args); err == nil {
 		t.Fatal("拒绝后继续报价")
+	}
+	delete(args, "sourceDecision")
+	rejectedRow, err := s.repo.ClientMCPSource(rejectedID, false)
+	if err != nil || rejectedRow.Status != "rejected" {
+		t.Fatal("对话拒绝未持久化", err)
 	}
 	if _, err = s.ConfirmClientMCPMediaSource("user", rejectedID, &independent, true); err == nil {
 		t.Fatal("拒绝后重新批准了原请求")

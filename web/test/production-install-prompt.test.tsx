@@ -127,11 +127,10 @@ test("生产浏览器授权必须填写额度，确认和拒绝使用真实 API 
         expect(requests[0]).not.toHaveProperty("maxTasks");
         expect(requests[0]).not.toHaveProperty("budgetMicrocredits");
         const input = host.querySelector<HTMLInputElement>('input[placeholder="填写允许此 Agent 使用的积分"]')!;
-        const setter = Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!;
+        const increase = input.closest(".ant-input-number")!.querySelector<HTMLElement>('[aria-label="Increase Value"]')!;
         await act(async () => {
-            setter.call(input, "25");
-            input.dispatchEvent(new dom.Event("input", { bubbles: true }));
-            input.dispatchEvent(new dom.Event("change", { bubbles: true }));
+            increase.dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true }));
+            increase.dispatchEvent(new dom.MouseEvent("mouseup", { bubbles: true }));
         });
         expect(button("同意授权并连接").disabled).toBe(false);
         await act(async () => {
@@ -139,7 +138,7 @@ test("生产浏览器授权必须填写额度，确认和拒绝使用真实 API 
             await Bun.sleep(20);
         });
         expect(requests).toHaveLength(2);
-        expect(requests[1]).toMatchObject({ approve: true, budgetMicrocredits: 25000000, maxTasks: 100, maxVideoSeconds: 600, days: 30 });
+        expect(requests[1]).toMatchObject({ approve: true, budgetMicrocredits: 1000000, maxTasks: 100, maxVideoSeconds: 600, days: 30 });
         expect(host.textContent).toContain("测试返回：请重新连接");
         expect(host.querySelector("textarea")).toBeNull();
     } finally {

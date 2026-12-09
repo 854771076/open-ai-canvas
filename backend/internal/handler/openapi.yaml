@@ -53,7 +53,7 @@ paths:
     get:
       tags: [integration]
       summary: 普通用户生产接入地址、安装提示词及能力
-      responses: {"200": {description: data 包含 site、mcpUrl、skillUrl、installerUrl、installPrompt、enabled、reason、authMethods}}
+      responses: {"200": {description: data 包含 site、mcpUrl、skillUrl、installerUrl、installPrompt、enabled、reason、authMethods、scopeOptions 和本人有效 teams；enabled 只表示短剧生产}}
   /production/tokens:
     get:
       tags: [integration]
@@ -68,10 +68,26 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name, days, budgetMicrocredits, maxTasks, maxVideoSeconds]
+              required: [name, days]
               properties:
                 name: {type: string, maxLength: 80}
                 days: {type: integer, minimum: 1, maximum: 365}
+                scopes: {type: array, items: {type: string, enum: [production, 'canvas:read', 'canvas:write', 'canvas:generate']}, description: 缺省仅 production；编辑需要读取，生成还需要编辑}
+                workspaces:
+                  type: array
+                  maxItems: 30
+                  description: 显式空间授权，读取画布至少选择一项；各生成空间独立累计预算
+                  items:
+                    type: object
+                    required: [workspaceId, read]
+                    properties:
+                      workspaceId: {type: string, description: personal 或本人有权访问的团队 ID}
+                      read: {type: boolean}
+                      write: {type: boolean}
+                      generate: {type: boolean}
+                      budgetMicrocredits: {type: integer, format: int64, minimum: 1}
+                      maxTasks: {type: integer, minimum: 1, maximum: 5000}
+                      maxVideoSeconds: {type: integer, minimum: 0, maximum: 36000}
                 budgetMicrocredits: {type: integer, format: int64, minimum: 1, maximum: 1000000000000}
                 maxTasks: {type: integer, minimum: 1, maximum: 5000}
                 maxVideoSeconds: {type: integer, minimum: 0, maximum: 36000}
@@ -86,7 +102,7 @@ paths:
     post:
       tags: [integration]
       summary: 页面和 Skill 共用生产工具入口
-      description: 业务参数以生产 MCP 工具 Schema 为准。预检可传 draftProjectId，在服务端冻结版本后于原草稿项目启动；启动使用 previewId、digest、idempotencyKey；控制使用 runId、action、expectedRevision、idempotencyKey。Token 身份和额度由服务端解析。
+      description: 业务参数以真实 tools/list 为准。画布工具的 arguments 为 workspaceId、canvasId、arguments、idempotencyKey 信封，写操作需要稳定幂等键，生成先预检再冻结提交。短剧预检可传 draftProjectId；启动使用 previewId、digest、idempotencyKey；控制使用 runId、action、expectedRevision、idempotencyKey。身份、空间和额度由服务端校验。
       security: [{sessionCookie: []}, {productionBearer: []}]
       requestBody:
         required: true
@@ -103,7 +119,7 @@ paths:
   /production/mcp:
     post:
       tags: [integration]
-      summary: 普通用户短剧生产 Streamable HTTP MCP
+      summary: 普通用户个人及团队画布与短剧生产 Streamable HTTP MCP
       security: [{productionBearer: []}]
       requestBody: {required: true, content: {application/json: {schema: {type: object}}}}
       responses: {"200": {description: MCP JSON-RPC 响应，业务失败使用 isError}, "401": {description: 凭据已失效或缺失，WWW-Authenticate 提供生产 OAuth resource_metadata 地址}}
@@ -168,7 +184,7 @@ paths:
       tags: [integration]
       security: [{sessionCookie: []}]
       summary: 本人浏览器确认或拒绝有限生产授权
-      description: 正文包含 authorize 参数及显式 approve。同意时必须提供 budgetMicrocredits、maxTasks、maxVideoSeconds、days；额度和有效期由服务端冻结，拒绝时回传 access_denied。仅允许同源会话，生产 Bearer 不能签发。
+      description: 正文包含 authorize 参数及显式 approve。同意时提供 days、scopes 和显式 workspaces；production 需要顶层预算，各允许生成的空间需要独立预算，只读无需预算。额度和有效期由服务端冻结，拒绝时回传 access_denied。仅允许同源会话，Bearer 不能签发。
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [client_id, redirect_uri, response_type, code_challenge, code_challenge_method, approve]}}}}
       responses: {"200": {description: 标准信封中的 redirectUrl，只携带授权码和 state}, "400": {description: 请求或额度无效}, "403": {description: 非本人浏览器或跨站操作}}
   /production/oauth/token:
@@ -194,6 +210,15 @@ paths:
                 refresh_token: {type: string}
                 scope: {type: string, enum: [production]}
       responses: {"200": {description: 标准 access_token、token_type、expires_in、refresh_token、scope 及 credential_id，不使用业务信封，禁止缓存}, "400": {description: invalid_grant 或 invalid_request}, "429": {description: 兑换限流}}
+  /production/canvas-resources/{id}:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: string}}
+      - {in: query, name: workspaceId, required: true, schema: {type: string}}
+    get:
+      tags: [integration]
+      summary: 下载明确授权空间的画布资源，支持 Range
+      security: [{productionBearer: []}]
+      responses: {"200": {description: 媒体文件或受权交付}, "206": {description: 部分内容}, "403": {description: 无该空间读取权限}, "404": {description: 资源不存在或不属于此空间}}
   /production/runs/{runId}/resources/{resourceId}:
     parameters:
       - {in: path, name: runId, required: true, schema: {type: string}}

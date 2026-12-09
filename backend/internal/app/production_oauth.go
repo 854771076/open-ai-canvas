@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -67,7 +68,10 @@ func (s *Service) validateProductionAuthorization(req *ProductionOAuthRequest) (
 		return nil, err
 	}
 	req.Resource = resource
-	if req.ResponseType != "code" || req.ChallengeMethod != "S256" || !assistantPKCE.MatchString(req.Challenge) || len(req.State) > 2048 || (req.Scope != "" && req.Scope != ProductionOAuthScope) {
+	if req.Scope == "" {
+		req.Scope = ProductionOAuthScope
+	}
+	if req.ResponseType != "code" || req.ChallengeMethod != "S256" || !assistantPKCE.MatchString(req.Challenge) || len(req.State) > 2048 || validateClientMCPScopes(strings.Fields(req.Scope)) != nil {
 		return nil, BadAuthRequest("无效的生产 OAuth 授权参数")
 	}
 	client, err := s.repo.ProductionOAuthClient(req.ClientID)
@@ -83,14 +87,23 @@ func (s *Service) validateProductionAuthorization(req *ProductionOAuthRequest) (
 }
 
 func (s *Service) PreviewProductionAuthorization(userID string, req ProductionOAuthRequest) (map[string]any, error) {
-	if _, err := s.productionUser(&ProductionPrincipal{UserID: userID}, true); err != nil {
+	if _, err := s.productionUser(&ProductionPrincipal{UserID: userID}, false); err != nil {
 		return nil, err
 	}
 	client, err := s.validateProductionAuthorization(&req)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"clientName": client.Name, "clientId": client.ID, "redirectUri": req.RedirectURI, "resource": req.Resource, "scope": ProductionOAuthScope}, nil
+	var teams any
+	if enabled, featureErr := s.FeatureEnabled(FeatureTeams); featureErr != nil {
+		return nil, featureErr
+	} else if enabled {
+		teams, err = s.ListMyTeams(userID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return map[string]any{"clientName": client.Name, "clientId": client.ID, "redirectUri": req.RedirectURI, "resource": req.Resource, "scope": req.Scope, "scopeOptions": strings.Fields(req.Scope), "teams": teams}, nil
 }
 
 func (s *Service) AuthorizeProduction(userID string, req ProductionOAuthRequest, limits ProductionTokenRequest, approve bool) (string, error) {
@@ -109,10 +122,15 @@ func (s *Service) AuthorizeProduction(userID string, req ProductionOAuthRequest,
 	if !approve {
 		query.Set("error", "access_denied")
 	} else {
-		if _, err = s.productionUser(&ProductionPrincipal{UserID: userID}, true); err != nil {
-			return "", err
+		if len(limits.Scopes) == 0 {
+			limits.Scopes = strings.Fields(req.Scope)
 		}
-		if err = validateProductionLimits(limits.ProductionLimits); err != nil {
+		for _, scope := range limits.Scopes {
+			if !slices.Contains(strings.Fields(req.Scope), scope) {
+				return "", Forbidden("不能扩大客户端请求的权限")
+			}
+		}
+		if err = s.validateClientMCPAuthorization(userID, &limits); err != nil {
 			return "", err
 		}
 		if limits.Days < 1 || limits.Days > 365 {
@@ -137,7 +155,7 @@ func (s *Service) ExchangeProductionToken(req AssistantOAuthTokenRequest) (*Prod
 	if err != nil {
 		return nil, err
 	}
-	if req.Scope != "" && req.Scope != ProductionOAuthScope {
+	if req.Scope != "" && validateClientMCPScopes(strings.Fields(req.Scope)) != nil {
 		return nil, BadAuthRequest("生产授权范围不匹配")
 	}
 	if req.GrantType == "refresh_token" {
@@ -154,17 +172,18 @@ func (s *Service) ExchangeProductionToken(req AssistantOAuthTokenRequest) (*Prod
 	if base64.RawURLEncoding.EncodeToString(h[:]) != code.Challenge {
 		return nil, BadAuthRequest("PKCE 校验失败")
 	}
-	if _, err = s.productionUser(&ProductionPrincipal{UserID: code.UserID}, true); err != nil {
-		return nil, err
-	}
 	var limits ProductionTokenRequest
 	if err = json.Unmarshal([]byte(code.AuthorizationJSON), &limits); err != nil {
+		return nil, err
+	}
+	if err = s.validateClientMCPAuthorization(code.UserID, &limits); err != nil {
 		return nil, err
 	}
 	now := time.Now()
 	// OAuth 与手动 Token 共用累计额度记录，刷新凭据不能重置已确认的授权用量。
 	credential := &model.ProductionCredential{ID: newID(), UserID: code.UserID, Name: limits.Name, TokenHash: assistantHash(assistantSecret()), BudgetMicrocredits: limits.BudgetMicrocredits, MaxTasks: limits.MaxTasks, MaxVideoSeconds: limits.MaxVideoSeconds, ExpiresAt: code.CredentialExpiresAt, CreatedAt: now, UpdatedAt: now}
-	tokens, session := productionOAuthTokens(credential.ID, code.ClientID, credential.ExpiresAt)
+	credential.ScopesJSON = assistantJSON(limits.Scopes)
+	tokens, session := productionOAuthTokens(credential.ID, code.ClientID, credential.ExpiresAt, strings.Join(limits.Scopes, " "))
 	err = s.repo.Transaction(func(tx *repository.Repository) error {
 		if err := tx.LockProductionOwner(code.UserID); err != nil {
 			return err
@@ -182,6 +201,9 @@ func (s *Service) ExchangeProductionToken(req AssistantOAuthTokenRequest) (*Prod
 		if err = tx.CreateProductionCredential(credential); err != nil {
 			return err
 		}
+		if err = createClientMCPGrants(tx, credential.ID, limits.Workspaces); err != nil {
+			return err
+		}
 		return tx.CreateProductionOAuthSession(session)
 	})
 	if err != nil {
@@ -190,13 +212,13 @@ func (s *Service) ExchangeProductionToken(req AssistantOAuthTokenRequest) (*Prod
 	return tokens, nil
 }
 
-func productionOAuthTokens(credentialID, clientID string, expiry time.Time) (*ProductionOAuthTokenResponse, *model.ProductionOAuthSession) {
+func productionOAuthTokens(credentialID, clientID string, expiry time.Time, scope string) (*ProductionOAuthTokenResponse, *model.ProductionOAuthSession) {
 	access, refresh := "pspa_"+assistantSecret(), "pspr_"+assistantSecret()
 	accessExpiry := time.Now().Add(time.Hour)
 	if expiry.Before(accessExpiry) {
 		accessExpiry = expiry
 	}
-	return &ProductionOAuthTokenResponse{AccessToken: access, TokenType: "Bearer", ExpiresIn: int(time.Until(accessExpiry).Seconds()), Scope: ProductionOAuthScope, RefreshToken: refresh, CredentialID: credentialID}, &model.ProductionOAuthSession{CredentialID: credentialID, ClientID: clientID, AccessHash: assistantHash(access), RefreshHash: assistantHash(refresh), AccessExpiresAt: accessExpiry}
+	return &ProductionOAuthTokenResponse{AccessToken: access, TokenType: "Bearer", ExpiresIn: int(time.Until(accessExpiry).Seconds()), Scope: scope, RefreshToken: refresh, CredentialID: credentialID}, &model.ProductionOAuthSession{CredentialID: credentialID, ClientID: clientID, AccessHash: assistantHash(access), RefreshHash: assistantHash(refresh), AccessExpiresAt: accessExpiry}
 }
 
 func (s *Service) authenticateProductionOAuth(token string) (*ProductionPrincipal, error) {
@@ -253,7 +275,14 @@ func (s *Service) refreshProductionToken(req AssistantOAuthTokenRequest) (*Produ
 			return Unauthorized("账号不可用")
 		}
 		var next *model.ProductionOAuthSession
-		tokens, next = productionOAuthTokens(credential.ID, session.ClientID, credential.ExpiresAt)
+		if req.Scope != "" {
+			for _, scope := range strings.Fields(req.Scope) {
+				if !slices.Contains(productionCredentialScopes(credential), scope) {
+					return Forbidden("不能刷新未授权范围")
+				}
+			}
+		}
+		tokens, next = productionOAuthTokens(credential.ID, session.ClientID, credential.ExpiresAt, strings.Join(productionCredentialScopes(credential), " "))
 		return tx.RotateProductionOAuthSession(next, old)
 	})
 	if err != nil || replayed {

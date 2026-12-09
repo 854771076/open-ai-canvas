@@ -7,7 +7,11 @@ description: 使用指定 PixelShort 站点的生产 MCP 或 REST 提交故事�
 
 本 Skill 对应安装清单的站点；从安装目录 `.managed.json` 的 `site` 读取真实站点，不猜测地址。需要 Python 3.9 以上，只使用标准库。安装与更新目前支持 POSIX 宿主的原子符号链接切换；其他宿主须安全导入已校验包。
 
-先使用宿主已配置的同站点生产 MCP：真实握手、tools/list，然后调用 `production_capabilities`。MCP 不可用时，运行 `scripts/pixelshort_production.py --site <站点> status` 验证 REST。不能把写好配置或 HTTP 健康检查报告成 MCP 已连接。
+先使用宿主已配置的同站点 MCP：真实握手、tools/list，再调用 `client_capabilities` 与 `client_workspaces`。有 production 权限时再调用 `production_capabilities`。MCP 不可用时，运行 `scripts/pixelshort_production.py --site <站点> status` 验证 REST。不能把写好配置或 HTTP 健康检查报告成 MCP 已连接。
+
+个人和团队画布工具共用 `{workspaceId,canvasId,arguments,idempotencyKey?}` 信封。workspaceId 必须为 `personal` 或已授权且仍有成员资格的团队 ID，不猜用户／成员身份。先发现模型、节点能力并读取最新快照，再通过专用画布工具修改；写入保留原幂等键，冲突先重读。`canvas_media_preview` 支持图片／视频／音频，`canvas_text_preview` 支持有输出上限的文本，两者只报价；`canvas_media_start` 只接收已冻结 previewId 与 digest，创建持久任务。通过 `canvas_task_get/events/cancel` 跟进，结果回写原空间。恢复原任务不等于再次生成；要新增收费请求必须重新预检并确认剩余额度。导演预演、绘图渲染等依赖浏览器的功能按能力返回交接，不伪造执行结果。
+
+配套脚本可用 `call <真实工具名> --json <文件或->` 调用画布工具，参数文件使用相同信封；由客户端持久化稳定请求键与任务／空间身份。素材先按 `canvas_assets_list` 查找有权资源，使用 `canvas_resource_get` 查询受权文件和 `canvas_resource_attach` 绑定新节点，不能将个人私有资源硬塞到团队空间。画布授权与短剧生产权限分开，旧生产 Token 不自动获得画布权限。
 
 优先通过生产 MCP 的浏览器 OAuth + PKCE 登录，由用户本人在本站确认累计积分、任务数、视频秒数和有效期，凭据自动回传宿主。浏览器打开由宿主登录操作触发，不是仅添加地址就保证自动弹窗。短期访问凭据可在原授权有效期内刷新，刷新不重置累计额度；刷新凭据重放会撤销授权。授权到期后重新登录。不要复用后台管理 MCP 的凭据。
 

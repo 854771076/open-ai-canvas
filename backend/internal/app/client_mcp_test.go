@@ -1,0 +1,218 @@
+package app
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"yingce/backend/internal/model"
+)
+
+func TestClientMCPPersonalCanvasGrantAndIdempotency(t *testing.T) {
+	s, _, user := assistantTestService(t)
+	t.Setenv("CANVAS_PRODUCTION_ENABLED", "false")
+	out, err := s.CreateProductionToken(user.ID, ProductionTokenRequest{Name: "只编辑个人画布", Days: 1, Scopes: []string{"canvas:read", "canvas:write"}, Workspaces: []ClientMCPWorkspaceRequest{{WorkspaceID: "personal", Read: true, Write: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.AuthenticateProduction(out["token"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := json.RawMessage(`{"workspaceId":"personal","canvasId":"external-canvas","idempotencyKey":"create-once","arguments":{"title":"外部画布"}}`)
+	for i := 0; i < 2; i++ {
+		if _, err = s.CallProduction(p, "canvas_create", create); err != nil {
+			t.Fatal("无法通过外部工具创建画布", err)
+		}
+	}
+	meta, err := s.UserCanvasProjectMetadata(user.ID, "external-canvas")
+	if err != nil || meta.Title != "外部画布" || meta.Revision != 1 {
+		t.Fatalf("画布未幂等保存: %+v %v", meta, err)
+	}
+	if _, err = s.CallProduction(p, "canvas_list", json.RawMessage(`{"workspaceId":"another-team"}`)); err == nil {
+		t.Fatal("凭据跨空间读取")
+	}
+	if _, err = s.CallProduction(p, "production_capabilities", nil); err == nil {
+		t.Fatal("画布凭据获得生产权限")
+	}
+	credentials, err := s.ProductionTokens(user.ID)
+	if err != nil || len(credentials) != 1 {
+		t.Fatal(err)
+	}
+	if err = s.RevokeProductionToken(user.ID, credentials[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CallProduction(p, "canvas_list", json.RawMessage(`{"workspaceId":"personal"}`)); err == nil {
+		t.Fatal("已撤销凭据仍可读取")
+	}
+}
+
+func TestClientMCPTeamScopeReadOnlyAndMemberRevocation(t *testing.T) {
+	s, db := newTeamTextTestService(t)
+	out, err := s.CreateProductionToken("worker", ProductionTokenRequest{Name: "团队画布编辑", Days: 1, Scopes: []string{"canvas:read", "canvas:write"}, Workspaces: []ClientMCPWorkspaceRequest{{WorkspaceID: "team", Read: true, Write: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.AuthenticateProduction(out["token"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(tool, key, arguments string) (any, error) {
+		raw, _ := json.Marshal(clientMCPRequest{WorkspaceID: "team", CanvasID: "team-mcp", IdempotencyKey: key, Arguments: json.RawMessage(arguments)})
+		return s.CallProduction(p, tool, raw)
+	}
+	if _, err = call("canvas_create", "create-team", "{\"title\":\"团队外部画布\"}"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UserCanvasProjectMetadata("worker", "team-mcp"); err == nil {
+		t.Fatal("团队内容落入个人空间")
+	}
+	state, err := call("canvas_get_state", "", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := state.(map[string]any)["snapshotHash"].(string)
+	args, _ := json.Marshal(map[string]any{"snapshotHash": hash, "ops": []any{map[string]any{"type": "add_node", "id": "text-one", "nodeType": "text", "content": "团队故事"}}})
+	if _, err = call("canvas_apply_ops", "edit-team-1", string(args)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CallProduction(p, "canvas_get_state", json.RawMessage(`{"workspaceId":"personal","canvasId":"team-mcp"}`)); err == nil {
+		t.Fatal("空间参数未限制内容")
+	}
+	readOnly, err := s.CreateProductionToken("worker", ProductionTokenRequest{Name: "只读团队", Days: 1, Scopes: []string{"canvas:read"}, Workspaces: []ClientMCPWorkspaceRequest{{WorkspaceID: "team", Read: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, _ := s.AuthenticateProduction(readOnly["token"].(string))
+	if _, err = s.CallProduction(reader, "canvas_create", json.RawMessage(`{"workspaceId":"team","canvasId":"forbidden","idempotencyKey":"no-write","arguments":{"title":"越权"}}`)); err == nil {
+		t.Fatal("只读授权写入画布")
+	}
+	if err = db.Model(&model.TeamMembership{}).Where("id = ?", "worker-member").Update("status", "removed").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err = call("canvas_get_state", "", "{}"); err == nil {
+		t.Fatal("离队成员凭旧授权继续访问")
+	}
+}
+
+func TestClientMCPMediaPreviewStartReplaysOneTask(t *testing.T) {
+	s, db, media := agentMediaFixture(t)
+	if err := db.Model(&model.User{}).Where("id = ?", "user").Update("status", model.UserStatusActive).Error; err != nil {
+		t.Fatal(err)
+	}
+	limits := ProductionLimits{BudgetMicrocredits: 1000000, MaxTasks: 1, MaxVideoSeconds: 12}
+	out, err := s.CreateProductionToken("user", ProductionTokenRequest{Name: "一次生成", Days: 1, Scopes: []string{"canvas:read", "canvas:write", "canvas:generate"}, Workspaces: []ClientMCPWorkspaceRequest{{WorkspaceID: "personal", Read: true, Write: true, Generate: true, ProductionLimits: limits}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.AuthenticateProduction(out["token"].(string))
+	rawArgs, _ := json.Marshal(media)
+	raw, _ := json.Marshal(clientMCPRequest{WorkspaceID: "personal", CanvasID: "agent-canvas", Arguments: rawArgs})
+	preview, err := s.CallProduction(p, "canvas_media_preview", raw)
+	if err != nil {
+		t.Fatal("生成预检失败", err)
+	}
+	view := preview.(map[string]any)
+	startArgs, _ := json.Marshal(map[string]any{"previewId": view["previewId"], "digest": view["digest"]})
+	start, _ := json.Marshal(clientMCPRequest{WorkspaceID: "personal", CanvasID: "agent-canvas", IdempotencyKey: "submit-once", Arguments: startArgs})
+	var taskID string
+	for i := 0; i < 2; i++ {
+		result, e := s.CallProduction(p, "canvas_media_start", start)
+		if e != nil {
+			t.Fatal("提交失败", e)
+		}
+		id := result.(map[string]any)["taskId"].(string)
+		if taskID != "" && taskID != id {
+			t.Fatal("重复创建任务")
+		}
+		taskID = id
+	}
+	grants, err := s.CallProduction(p, "client_capabilities", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspaces := grants.(map[string]any)["workspaces"].([]map[string]any)
+	grant := workspaces[0]["grant"].(model.ClientMCPWorkspaceGrant)
+	if grant.TasksUsed != 1 || grant.VideoSecondsUsed != 12 || grant.CommittedMicrocredits <= 0 {
+		t.Fatalf("授权未按一次提交累计: %+v", grant)
+	}
+	get, _ := json.Marshal(clientMCPRequest{WorkspaceID: "personal", CanvasID: "agent-canvas", Arguments: json.RawMessage(`{"taskId":"` + taskID + `"}`)})
+	if _, err = s.CallProduction(p, "canvas_task_get", get); err != nil {
+		t.Fatal(err)
+	}
+	invalidReplay, _ := json.Marshal(clientMCPRequest{WorkspaceID: "personal", CanvasID: "agent-canvas", Arguments: startArgs})
+	if _, err = s.CallProduction(p, "canvas_media_start", invalidReplay); err == nil {
+		t.Fatal("已有任务重放仍必须校验稳定幂等键")
+	}
+}
+
+func TestClientMCPTeamTextQuotePayerAndWriteback(t *testing.T) {
+	s, db := newTeamTextTestService(t)
+	if err := db.Create(&model.CanvasProject{ID: "team-mcp-text", UserID: model.TeamContentKey("team"), PayloadJSON: `{"nodes":[],"connections":[]}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.CreateProductionToken("worker", ProductionTokenRequest{Name: "团队生成", Days: 1, Scopes: []string{"canvas:read", "canvas:write", "canvas:generate"}, Workspaces: []ClientMCPWorkspaceRequest{{WorkspaceID: "team", Read: true, Write: true, Generate: true, ProductionLimits: ProductionLimits{BudgetMicrocredits: 1000000, MaxTasks: 1, MaxVideoSeconds: 0}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.AuthenticateProduction(out["token"].(string))
+	call := func(tool, key string, args any) (any, error) {
+		body, _ := json.Marshal(args)
+		raw, _ := json.Marshal(clientMCPRequest{WorkspaceID: "team", CanvasID: "team-mcp-text", IdempotencyKey: key, Arguments: body})
+		return s.CallProduction(p, tool, raw)
+	}
+	state, err := call("canvas_get_state", "", map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := call("canvas_text_preview", "", map[string]any{"prompt": "写一段重逢", "title": "重逢", "snapshotHash": state.(map[string]any)["snapshotHash"], "channelId": "channel", "channelModelKey": "text-test", "maxOutputTokens": 128})
+	if err != nil {
+		t.Fatal("团队文本预检", err)
+	}
+	view := preview.(map[string]any)
+	start := map[string]any{"previewId": view["previewId"], "digest": view["digest"]}
+	result, err := call("canvas_media_start", "team-text-start", start)
+	if err != nil {
+		t.Fatal("团队文本启动", err)
+	}
+	taskID := result.(map[string]any)["taskId"].(string)
+	task, err := s.repo.TaskForUser("worker", taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := s.repo.BillingOrder(task.BillingOrderID)
+	if err != nil || order.TeamID != "team" || order.BillingAccountID != model.TeamMemberCreditAccountID("worker-member") {
+		t.Fatal("团队文本付款账户错误", err)
+	}
+	if task.UserID != "worker" {
+		t.Fatal("任务执行身份不是原成员")
+	}
+	if err = db.Model(task).Updates(map[string]any{"status": model.TaskStatusSucceeded, "result_json": `{"text":"车站重逢。"}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err = call("canvas_task_get", "", map[string]any{"taskId": taskID}); err != nil {
+		t.Fatal(err)
+	}
+	text, err := call("canvas_read_text", "", map[string]any{"nodeId": view["nodeId"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(text)
+	if !strings.Contains(string(body), "车站重逢。") {
+		t.Fatalf("结果未回写团队画布: %s", body)
+	}
+	before, err := s.repo.CanvasProjectMetadataForUser(model.TeamContentKey("team"), "team-mcp-text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = call("canvas_task_get", "", map[string]any{"taskId": taskID}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.repo.CanvasProjectMetadataForUser(model.TeamContentKey("team"), "team-mcp-text")
+	if err != nil || after.Revision != before.Revision {
+		t.Fatal("重复查询不能再次改写已完成的文本节点", err)
+	}
+	var personal model.CreditAccount
+	if err = db.First(&personal, "user_id = ?", "worker").Error; err != nil || personal.AvailableMicrocredits != 1234 || personal.ReservedMicrocredits != 0 {
+		t.Fatal("团队生成占用了个人积分", err)
+	}
+}

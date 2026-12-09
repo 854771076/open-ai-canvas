@@ -518,7 +518,9 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 `backend/internal/app/media_transport.go` 管理渠道策略的事务保存、配置继承和请求兼容校验；`provider_media_hydration.go` 按图片、视频、音频分别准备归属校验后的签名 URL 或 Base64。`web/src/pages/admin/components/media-transport-fields.tsx` 提供渠道默认及模型覆盖的共同设置控件。
 ## 短剧自动生产
 
-生产 OAuth 入口在 `handler/production_oauth.go`，与 `cmd/server/main.go` 注册的生产 `.well-known` 元数据配合；`app/production_oauth.go` 校验客户端、PKCE、资源与本人有限授权，兑换和刷新始终关联同一 `ProductionCredential`。`repository/production_oauth.go` 持久化独立客户端、授权码和轮换凭据，Schema 131 及迁移工具包含四张生产 OAuth 表。前端 `pages/settings/production-consent.tsx` 提供本人额度确认，`production-capability-map.tsx` 说明远程 MCP、配套 Skill 与后台生产流程。配套脚本 `production_skill/scripts/pixelshort_production.py` 提供 login 与自动刷新。
+生产 OAuth 入口在 `handler/production_oauth.go`，与 `cmd/server/main.go` 注册的生产 `.well-known` 元数据配合；`app/production_oauth.go` 校验客户端、PKCE、资源与本人有限授权，兑换和刷新始终关联同一 `ProductionCredential`。`repository/production_oauth.go` 持久化独立客户端、授权码和轮换凭据，Schema 133 及迁移工具登记新增表。前端 `pages/settings/production-consent.tsx` 与 `client-mcp-access.tsx` 提供权限、空间和额度确认，`production-capability-map.tsx` 说明 MCP、配套 Skill 与创作流程。配套脚本 `production_skill/scripts/pixelshort_production.py` 提供 login、画布 call 与自动刷新。
+
+客户端画布目录和分派在 `app/client_mcp.go`，授权边界在 `client_mcp_auth.go`；画布改名、删除及资源绑定位于 `client_mcp_canvas.go`，文本预检位于 `client_mcp_text.go`，媒体预检、单次启动、任务查询与结果回写位于 `client_mcp_media.go`。适配器复用站内 Agent 工具注册表及画布／任务／团队业务，不向外暴露任意服务调用。`repository/client_mcp.go` 将空间额度、任务与回执原子提交，预检和回执复用 MCP 存储账本。任务输出登记会补写原画布，查询可重试补写原结果，不重新调用模型。
 
 普通用户生产 HTTP/MCP 位于 `handler/production.go`，通过 service 别名进入 app 的共用生产合同。`app/production.go` 负责有限授权、预览、启动与控制；`production_call.go` / `production_schema.go` 负责工具分派和发现；`production_render.go` / `production_canvas.go` 负责服务端合成及稳定画布回填；`production_skill.go` 嵌入并分发无凭据 Skill 包。持久化及原子准入位于 `repository/production.go`，调度复用短剧任务与现有计费。客户端页面在项目创建页和设置生产接入页，业务请求统一使用 `services/api/production.ts`。使用边界见[自动生产与接入](production-automation.mdx)。
 

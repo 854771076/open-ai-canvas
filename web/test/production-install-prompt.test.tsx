@@ -43,6 +43,54 @@ afterAll(() => {
     }
 });
 
+test("只读画布授权无需积分预算，团队空间需要显式选择", async () => {
+    const get = spyOn(http, "get").mockResolvedValue({
+        clientName: "只读助手",
+        clientId: "reader",
+        redirectUri: "http://127.0.0.1/callback",
+        resource: "https://production.example.com/api/production/mcp",
+        scope: "canvas:read",
+        scopeOptions: ["canvas:read"],
+        teams: [{ id: "team-a", name: "团队甲" }],
+    });
+    const calls: Array<Record<string, unknown>> = [];
+    const post = spyOn(http, "post").mockImplementation((async (_url: string, body: Record<string, unknown>) => {
+        calls.push(body);
+        throw new Error("测试完成");
+    }) as typeof http.post);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    try {
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={client}>
+                    <MemoryRouter initialEntries={["/settings?scope=canvas%3Aread&client_id=reader"]}>
+                        <ProductionConsent userId="reader-user" />
+                    </MemoryRouter>
+                </QueryClientProvider>,
+            ),
+        );
+        await act(async () => void (await Bun.sleep(20)));
+        const approve = Array.from(host.querySelectorAll("button")).find((button) => button.textContent?.includes("同意授权并连接"))!;
+        expect(approve.disabled).toBe(false);
+        expect(host.querySelector('input[placeholder="填写允许此 Agent 使用的积分"]')).toBeNull();
+        await act(async () => {
+            approve.click();
+            await Bun.sleep(20);
+        });
+        expect(calls[0]).toMatchObject({ scopes: ["canvas:read"], workspaces: [{ workspaceId: "personal", read: true, write: false, generate: false, budgetMicrocredits: 0, maxTasks: 0, maxVideoSeconds: 0 }], days: 30 });
+        expect(JSON.stringify(calls[0])).not.toContain("team-a");
+    } finally {
+        await act(async () => root.unmount());
+        client.clear();
+        host.remove();
+        get.mockRestore();
+        post.mockRestore();
+    }
+});
+
 test("生产浏览器授权必须填写额度，确认和拒绝使用真实 API 且只提交 OAuth 白名单参数", async () => {
     const get = spyOn(http, "get").mockResolvedValue({ clientName: "测试客户端", clientId: "test-client", redirectUri: "http://127.0.0.1/callback", resource: "https://production.example.com/api/production/mcp", scope: "production" });
     const requests: Array<Record<string, unknown>> = [];

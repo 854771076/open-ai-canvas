@@ -45,11 +45,11 @@ func migrateProductionCommands(tx *gorm.DB) error {
 }
 
 func migrateProductionOAuth(tx *gorm.DB) error {
-	if err := tx.AutoMigrate(&model.ProductionOAuthClient{}, &model.ProductionOAuthCode{}, &model.ProductionOAuthSession{}, &model.ProductionOAuthRefreshUse{}); err != nil {
+	if err := tx.AutoMigrate(&model.ProductionCredential{}, &model.ProductionOAuthClient{}, &model.ProductionOAuthCode{}, &model.ProductionOAuthSession{}, &model.ProductionOAuthRefreshUse{}, &model.ClientMCPWorkspaceGrant{}, &model.ClientMCPCall{}, &model.ClientMCPMediaPreview{}); err != nil {
 		return err
 	}
 	if tx.Dialector.Name() == "postgres" {
-		for _, table := range []string{"production_oauth_clients", "production_oauth_codes", "production_oauth_sessions", "production_oauth_refresh_uses"} {
+		for _, table := range []string{"production_oauth_clients", "production_oauth_codes", "production_oauth_sessions", "production_oauth_refresh_uses", "client_mcp_workspace_grants", "client_mcp_calls", "client_mcp_media_previews"} {
 			if err := tx.Exec(`ALTER TABLE "` + table + `" ENABLE ROW LEVEL SECURITY`).Error; err != nil {
 				return err
 			}

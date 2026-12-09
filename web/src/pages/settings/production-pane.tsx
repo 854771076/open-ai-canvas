@@ -6,7 +6,8 @@ import { Link, useSearchParams } from "react-router";
 import { useUserStore } from "@/stores/use-user-store";
 import { AppDrawer } from "@/components/ui/product/app-drawer";
 import { StatusBadge, type StatusBadgeProps } from "@/components/ui/base/badges/status-badge";
-import { controlProduction, createProductionToken, getProductionSetup, listProductionRuns, listProductionTokens, revokeProductionToken, type ProductionCredential, type ProductionLimits } from "@/services/api/production";
+import { controlProduction, createProductionToken, getProductionSetup, listProductionRuns, listProductionTokens, revokeProductionToken, type ProductionCredential, type ProductionLimits, type ClientMCPAccess } from "@/services/api/production";
+import { ClientMCPAccessFields, accessWithLimits } from "./client-mcp-access";
 import { ProductionInstallPrompt } from "./production-install-prompt";
 import { ProductionGuide } from "./production-guide";
 import { ProductionConsent } from "./production-consent";
@@ -33,6 +34,7 @@ function ProductionAccountPane({ userId }: { userId: string }) {
     const [maxTasks, setMaxTasks] = useState<number | null>(100);
     const [maxVideoSeconds, setMaxVideoSeconds] = useState<number | null>(600);
     const [token, setToken] = useState("");
+    const [access, setAccess] = useState<ClientMCPAccess>({ scopes: ["production"], workspaces: [] });
     const [guideOpen, setGuideOpen] = useState(false);
     const [authorizationOpen, setAuthorizationOpen] = useState(false);
     const controlKeys = useRef(new Map<string, string>());
@@ -67,7 +69,13 @@ function ProductionAccountPane({ userId }: { userId: string }) {
             void runs.refetch();
         },
     });
-    const valid = name.trim() && days && credits && maxTasks && maxVideoSeconds && [days, credits * 1000000, maxTasks, maxVideoSeconds].every((value) => Number.isSafeInteger(value) && value > 0);
+    const needsBudget = access.scopes.includes("production") || access.workspaces.some((space) => space.generate && access.scopes.includes("canvas:generate"));
+    const valid =
+        name.trim() &&
+        days &&
+        access.scopes.length > 0 &&
+        (!access.scopes.includes("canvas:read") || access.workspaces.length > 0) &&
+        (!needsBudget || (credits && maxTasks && maxVideoSeconds !== null && [days, credits * 1000000, maxTasks].every((value) => Number.isSafeInteger(value) && value > 0) && Number.isSafeInteger(maxVideoSeconds) && maxVideoSeconds >= 0));
     const now = Date.now();
     const activeTokens = (tokens.data?.items || []).filter((item) => !item.revokedAt && new Date(item.expiresAt).getTime() > now);
     const inactiveTokens = (tokens.data?.items || []).filter((item) => !activeTokens.includes(item));
@@ -81,7 +89,13 @@ function ProductionAccountPane({ userId }: { userId: string }) {
             <div className="production-credential-copy">
                 <strong>{item.name}</strong>
                 <p>
-                    {formatLimits(item)}
+                    {(item.scopes || ["production"]).includes("production") ? `短剧 ${formatLimits(item)}` : "画布访问"}
+                    {item.workspaces?.map((space) => (
+                        <span key={space.workspaceId}>
+                            {" "}
+                            · {space.workspaceId === "personal" ? "个人空间" : setup.data?.teams?.find((team) => team.id === space.workspaceId)?.name || "团队空间"}：{space.generate ? formatLimits(space) : space.write ? "可编辑" : "只读"}
+                        </span>
+                    ))}
                     <span className="production-separator">·</span>到期 {formatProductionDate(item.expiresAt)}
                 </p>
             </div>
@@ -111,8 +125,8 @@ function ProductionAccountPane({ userId }: { userId: string }) {
         <div className="production-pane">
             <header className="production-heading">
                 <div>
-                    <h2>Agent 生产接入</h2>
-                    <p>把短剧生产连接到外部 Agent，让创作在后台持续进行。</p>
+                    <h2>Agent 与 MCP 接入</h2>
+                    <p>连接个人和团队画布，委托 Agent 编辑、生成，或完成个人短剧生产。</p>
                 </div>
                 <Button icon={<BookOpen size={15} aria-hidden />} onClick={() => setGuideOpen(true)}>
                     接入文档
@@ -167,9 +181,9 @@ function ProductionAccountPane({ userId }: { userId: string }) {
                         <h3 id="production-authorization-title">
                             有限生产授权 <span className="production-count">{activeTokens.length}</span>
                         </h3>
-                        <p>浏览器授权与手动 Token 都在这里管理，为每个 Agent 设置独立额度，随时撤销。</p>
+                        <p>浏览器授权与手动 Token 都在这里管理，空间、读写和生成权限分别确认，随时撤销。</p>
                     </div>
-                    <Button icon={<Plus size={15} aria-hidden />} disabled={!setup.data?.enabled} onClick={() => setAuthorizationOpen(true)}>
+                    <Button icon={<Plus size={15} aria-hidden />} disabled={!setup.data} onClick={() => setAuthorizationOpen(true)}>
                         创建生产 Token
                     </Button>
                 </div>
@@ -315,24 +329,30 @@ function ProductionAccountPane({ userId }: { userId: string }) {
                     ) : (
                         <>
                             <p className="production-muted">授权限定累计用量，不会立即扣费。每个 Agent 使用独立 Token，便于管理和撤销。</p>
+                            <ClientMCPAccessFields requested={setup.data?.scopeOptions || ["production"]} teams={setup.data?.teams || []} access={access} onChange={setAccess} />
                             <label>
                                 授权名称
                                 <Input value={name} placeholder="例如：Codex 短剧助手" maxLength={80} onChange={(event) => setName(event.target.value)} />
                             </label>
-                            <label>
-                                累计积分上限
-                                <InputNumber className="!w-full" min={1} precision={0} value={credits} placeholder="填写本次可用的积分额度" onChange={setCredits} />
-                            </label>
-                            <div className="production-form-grid">
-                                <label>
-                                    累计任务上限
-                                    <InputNumber className="!w-full" min={1} max={5000} precision={0} value={maxTasks} onChange={setMaxTasks} />
-                                </label>
-                                <label>
-                                    累计视频秒数上限
-                                    <InputNumber className="!w-full" min={1} max={36000} precision={0} value={maxVideoSeconds} onChange={setMaxVideoSeconds} />
-                                </label>
-                            </div>
+                            {needsBudget && (
+                                <>
+                                    <p className="production-muted">以下额度分别适用于短剧生产和每个允许生成的空间；各自累计，不跨空间借用。</p>
+                                    <label>
+                                        累计积分上限
+                                        <InputNumber className="!w-full" min={1} precision={0} value={credits} placeholder="填写本次可用的积分额度" onChange={setCredits} />
+                                    </label>
+                                    <div className="production-form-grid">
+                                        <label>
+                                            累计任务上限
+                                            <InputNumber className="!w-full" min={1} max={5000} precision={0} value={maxTasks} onChange={setMaxTasks} />
+                                        </label>
+                                        <label>
+                                            累计视频秒数上限
+                                            <InputNumber className="!w-full" min={1} max={36000} precision={0} value={maxVideoSeconds} onChange={setMaxVideoSeconds} />
+                                        </label>
+                                    </div>
+                                </>
+                            )}
                             <label>
                                 有效天数
                                 <InputNumber className="!w-full" min={1} max={365} precision={0} value={days} onChange={setDays} />
@@ -345,8 +365,11 @@ function ProductionAccountPane({ userId }: { userId: string }) {
                                 <Button
                                     type="primary"
                                     loading={create.isPending}
-                                    disabled={!valid || !setup.data?.enabled}
-                                    onClick={() => create.mutate({ name: name.trim(), days: days!, budgetMicrocredits: credits! * 1000000, maxTasks: maxTasks!, maxVideoSeconds: maxVideoSeconds! })}
+                                    disabled={!valid || !setup.data}
+                                    onClick={() => {
+                                        const limits = { budgetMicrocredits: (credits || 0) * 1000000, maxTasks: maxTasks || 0, maxVideoSeconds: maxVideoSeconds || 0 };
+                                        create.mutate({ name: name.trim(), days: days!, ...(needsBudget ? limits : {}), ...accessWithLimits(access, limits) });
+                                    }}
                                 >
                                     创建生产 Token
                                 </Button>

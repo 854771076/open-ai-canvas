@@ -12,3 +12,7 @@ type ProductionOAuthRequest = app.ProductionOAuthRequest
 
 var ProductionToolNames = app.ProductionToolNames
 var ProductionToolSchema = app.ProductionToolSchema
+var ClientMCPTools = app.ClientMCPTools
+var ClientMCPScopes = app.ClientMCPScopes
+
+type ClientMCPTool = app.ClientMCPTool

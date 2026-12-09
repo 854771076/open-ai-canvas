@@ -3,7 +3,8 @@ import { Alert, Button, InputNumber, Skeleton } from "antd";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { ShieldCheck } from "lucide-react";
-import { authorizeProduction, getProductionConsent } from "@/services/api/production";
+import { authorizeProduction, getProductionConsent, type ClientMCPAccess, type ClientMCPScope } from "@/services/api/production";
+import { ClientMCPAccessFields, accessWithLimits } from "./client-mcp-access";
 
 const oauthParams = ["client_id", "redirect_uri", "response_type", "resource", "scope", "state", "code_challenge", "code_challenge_method"];
 
@@ -15,13 +16,20 @@ export function ProductionConsent({ userId }: { userId: string }) {
     const [tasks, setTasks] = useState<number | null>(100);
     const [seconds, setSeconds] = useState<number | null>(600);
     const [days, setDays] = useState<number | null>(30);
+    const requested = (search.get("scope") || "production").split(/\s+/).filter(Boolean) as ClientMCPScope[];
+    const [access, setAccess] = useState<ClientMCPAccess>({
+        scopes: requested.includes("production") ? ["production"] : ["canvas:read"],
+        workspaces: requested.includes("production") ? [] : [{ workspaceId: "personal", read: true, write: false, generate: false, budgetMicrocredits: 0, maxTasks: 0, maxVideoSeconds: 0 }],
+    });
+    const needsBudget = access.scopes.includes("production") || access.workspaces.some((space) => space.generate && access.scopes.includes("canvas:generate"));
+    const limits = { budgetMicrocredits: (credits || 0) * 1000000, maxTasks: tasks || 0, maxVideoSeconds: seconds || 0 };
     const consent = useQuery({ queryKey: ["production-consent", userId, query], queryFn: ({ signal }) => getProductionConsent(query, signal), retry: false, gcTime: 0 });
     const authorize = useMutation({
-        mutationFn: (approve: boolean) => authorizeProduction(params, approve, approve ? { budgetMicrocredits: credits! * 1000000, maxTasks: tasks!, maxVideoSeconds: seconds!, days: days! } : undefined),
+        mutationFn: (approve: boolean) => authorizeProduction(params, approve, approve ? { ...(needsBudget ? limits : {}), days: days!, ...accessWithLimits(access, limits) } : undefined),
         onSuccess: ({ redirectUrl }) => window.location.assign(redirectUrl),
         gcTime: 0,
     });
-    const valid =
+    const budgetValid =
         credits !== null &&
         tasks !== null &&
         seconds !== null &&
@@ -38,6 +46,7 @@ export function ProductionConsent({ userId }: { userId: string }) {
         Number.isInteger(days) &&
         days >= 1 &&
         days <= 365;
+    const valid = access.scopes.length > 0 && (!access.scopes.includes("canvas:read") || access.workspaces.length > 0) && days !== null && Number.isInteger(days) && days >= 1 && days <= 365 && (!needsBudget || budgetValid);
     return (
         <section className="production-connect production-consent" aria-labelledby="production-consent-title">
             <ShieldCheck aria-hidden />
@@ -48,24 +57,30 @@ export function ProductionConsent({ userId }: { userId: string }) {
             {consent.data && (
                 <>
                     <p>
-                        <strong>{consent.data.clientName}</strong> 请求连接你的个人生产空间。请设置它可使用的累计额度，确认后凭据将自动回传客户端。
+                        <strong>{consent.data.clientName}</strong> 请求连接 PixelShort。请选择允许的能力、空间和有效期，确认后凭据将自动回传客户端。
                     </p>
                     <Alert type="info" title="授权不会立即扣费" description="连接后可提交故事、预检、启动及跟进后台生产、处理审阅和下载成片。后续任务受以下累计额度约束，可随时在「Agent 生产接入」撤销。" />
                     <div className="production-authorization-form">
-                        <label>
-                            累计积分上限
-                            <InputNumber className="!w-full" min={1} max={1000000} precision={0} value={credits} placeholder="填写允许此 Agent 使用的积分" onChange={setCredits} />
-                        </label>
-                        <div className="production-form-grid">
-                            <label>
-                                累计任务上限
-                                <InputNumber className="!w-full" min={1} max={5000} precision={0} value={tasks} onChange={setTasks} />
-                            </label>
-                            <label>
-                                累计视频秒数上限
-                                <InputNumber className="!w-full" min={0} max={36000} precision={0} value={seconds} onChange={setSeconds} />
-                            </label>
-                        </div>
+                        <ClientMCPAccessFields requested={consent.data.scopeOptions || requested} teams={consent.data.teams || []} access={access} onChange={setAccess} />
+                        {needsBudget && (
+                            <>
+                                <p className="production-muted">以下上限分别适用于个人短剧生产，以及每个允许生成的空间；各自累计，不跨空间借用。授权不会立即扣费。</p>
+                                <label>
+                                    累计积分上限
+                                    <InputNumber className="!w-full" min={1} max={1000000} precision={0} value={credits} placeholder="填写允许此 Agent 使用的积分" onChange={setCredits} />
+                                </label>
+                                <div className="production-form-grid">
+                                    <label>
+                                        累计任务上限
+                                        <InputNumber className="!w-full" min={1} max={5000} precision={0} value={tasks} onChange={setTasks} />
+                                    </label>
+                                    <label>
+                                        累计视频秒数上限
+                                        <InputNumber className="!w-full" min={0} max={36000} precision={0} value={seconds} onChange={setSeconds} />
+                                    </label>
+                                </div>
+                            </>
+                        )}
                         <label>
                             有效天数
                             <InputNumber className="!w-full" min={1} max={365} precision={0} value={days} onChange={setDays} />

@@ -93,6 +93,9 @@ func TestProductionMCPRealSDKTransportAndRevocation(t *testing.T) {
 	for _, name := range service.ProductionToolNames {
 		wanted[name] = false
 	}
+	for _, definition := range service.ClientMCPTools() {
+		wanted[definition.Name] = false
+	}
 	for _, tool := range tools.Tools {
 		if _, exists := wanted[tool.Name]; !exists || strings.HasPrefix(tool.Name, "admin_") {
 			t.Fatalf("暴露了目录外工具 %s", tool.Name)

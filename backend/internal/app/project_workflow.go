@@ -419,6 +419,9 @@ func workflowArtifactType(stepKey string) string {
 }
 
 func (s *Service) RegisterTaskOutputFromTask(task model.Task) error {
+	if err := s.completeClientMCPTask(task); err != nil {
+		return err
+	}
 	if strings.TrimSpace(task.ProjectID) == "" || task.Status != model.TaskStatusSucceeded {
 		return nil
 	}

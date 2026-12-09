@@ -3,6 +3,8 @@ package handler
 import (
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -21,7 +23,7 @@ func productionResourceMetadata(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(200, gin.H{"resource": base + "/api/production/mcp", "authorization_servers": []string{base + "/api/production/oauth"}, "scopes_supported": []string{"production"}, "bearer_methods_supported": []string{"header"}})
+	c.JSON(200, gin.H{"resource": base + "/api/production/mcp", "authorization_servers": []string{base + "/api/production/oauth"}, "scopes_supported": service.ClientMCPScopes, "bearer_methods_supported": []string{"header"}})
 }
 
 func productionAuthorizationMetadata(c *gin.Context) {
@@ -32,7 +34,7 @@ func productionAuthorizationMetadata(c *gin.Context) {
 	}
 	prefix := base + "/api/production/oauth"
 	c.Header("Cache-Control", "no-store")
-	c.JSON(200, gin.H{"issuer": prefix, "authorization_endpoint": prefix + "/authorize", "token_endpoint": prefix + "/token", "registration_endpoint": prefix + "/register", "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{"production"}})
+	c.JSON(200, gin.H{"issuer": prefix, "authorization_endpoint": prefix + "/authorize", "token_endpoint": prefix + "/token", "registration_endpoint": prefix + "/register", "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": service.ClientMCPScopes})
 }
 
 func productionAuthRequest(q url.Values) service.ProductionOAuthRequest {
@@ -66,7 +68,10 @@ func registerProductionOAuth(g *gin.RouterGroup, svc *service.Service) {
 		if !assistantDecodeObject(c, &req, true) {
 			return
 		}
-		valid := (req.AuthMethod == "" || req.AuthMethod == "none") && (req.Scope == "" || req.Scope == "production")
+		valid := req.AuthMethod == "" || req.AuthMethod == "none"
+		for _, scope := range strings.Fields(req.Scope) {
+			valid = valid && slices.Contains(service.ClientMCPScopes, scope)
+		}
 		for _, v := range req.GrantTypes {
 			valid = valid && (v == "authorization_code" || v == "refresh_token")
 		}
@@ -82,7 +87,7 @@ func registerProductionOAuth(g *gin.RouterGroup, svc *service.Service) {
 			c.JSON(400, gin.H{"error": "invalid_client_metadata"})
 			return
 		}
-		c.JSON(201, gin.H{"client_id": row.ID, "client_name": row.Name, "redirect_uris": req.Redirects, "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "token_endpoint_auth_method": "none", "scope": "production"})
+		c.JSON(201, gin.H{"client_id": row.ID, "client_name": row.Name, "redirect_uris": req.Redirects, "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "token_endpoint_auth_method": "none", "scope": strings.Join(service.ClientMCPScopes, " ")})
 	})
 	g.GET("/oauth/authorize", func(c *gin.Context) {
 		base, err := service.AssistantBaseURL()

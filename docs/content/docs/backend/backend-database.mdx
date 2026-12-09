@@ -930,6 +930,8 @@ Schema 32 为 `channel_models` 新增 `tags`（TEXT、NOT NULL、默认 `'[]'`�
 
 Schema 129 `production_oauth` 新增独立于后台管理授权的 `production_oauth_clients`（客户端及精确回调白名单）、`production_oauth_codes`（授权码摘要、S256 挑战、用户确认的额度与有效期、消费时间）、`production_oauth_sessions`（原生产授权 ID、客户端 ID、短期访问及刷新凭据摘要、访问到期时间）、`production_oauth_refresh_uses`（已消费刷新摘要与原授权 ID）。授权码在 5 分钟内单次兑换；访问凭据最长 1 小时，刷新不超过原 `production_credentials.expires_at`，不重置额度。刷新轮换与已消费摘要同事务保存，重放撤销原生产授权。凭据明文不落库；四张表在 PostgreSQL 启用 RLS，并纳入数据库迁移工具。
 
+同一迁移为 `production_credentials` 增加 `scopes_json`。空值只代表原有 production 权限，不自动获得画布权限。新增 `client_mcp_workspace_grants`（凭据与空间联合主键、读取／编辑／生成权限、该空间的预算和累计任务用量）、`client_mcp_calls`（凭据与幂等键联合主键、调用摘要与回执）、`client_mcp_media_previews`（凭据及空间、画布、冻结请求与依赖／报价摘要、UTC 有效期及唯一消费任务）。任务、节点绑定、预检消费、空间额度与调用回执同事务提交；预检和回执纳入现有账号 MCP 64 MiB 存储账本，记录不得删除后重新执行。三个新增表同样启用 PostgreSQL RLS，并纳入迁库工具。
+
 Schema 124 `production_automation` 新增 `production_credentials`（仅令牌摘要、累计有限委托及撤销时间）、`production_previews`（不可变预览请求、摘要与有效期）、`production_runs`（所有者、唯一请求键及预览、冻结配置、版本与累计准入消耗）、`production_attempts`（任务与计费订单的单次准入事实）、`production_inputs`（个人归属正文）、`production_events`（递增事件游标）。Schema 125 `production_command_receipts` 新增 `production_commands`，以运行和幂等键为联合主键，保存控制及审阅参数摘要；状态变更与回执同事务写入。
 
 任务、生产尝试和计费预留必须在同一事务提交。运行、凭据消耗均按任务提交报价保守累计，实际实收与冻结读取现有计费事实，不能混用。个人输入与预览正文总大小限制为 64 MiB；过期且未绑定运行的预览在正文写入事务中清理。上述表在 PostgreSQL 启用 RLS，业务访问仍须显式按所有者过滤。迁移工具已包含这些表，不能遗漏命令回执导致迁库后重复操作。

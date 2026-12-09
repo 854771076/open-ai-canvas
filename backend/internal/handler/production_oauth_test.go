@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"yingce/backend/internal/service"
 )
 
 func productionExchange(r http.Handler, params url.Values) *httptest.ResponseRecorder {
@@ -46,7 +47,7 @@ func TestProductionOAuthBrowserToMCPAndRefresh(t *testing.T) {
 	}
 	verifier := strings.Repeat("v", 64)
 	hash := sha256.Sum256([]byte(verifier))
-	params := map[string]any{"client_id": registered.ClientID, "redirect_uri": "http://127.0.0.1:12345/callback", "response_type": "code", "resource": "https://canvas.example.test/api/production/mcp", "scope": "production", "state": "production-test-state", "code_challenge": base64.RawURLEncoding.EncodeToString(hash[:]), "code_challenge_method": "S256"}
+	params := map[string]any{"client_id": registered.ClientID, "redirect_uri": "http://127.0.0.1:12345/callback", "response_type": "code", "resource": "https://canvas.example.test/api/production/mcp", "scope": "production canvas:read canvas:write", "state": "production-test-state", "code_challenge": base64.RawURLEncoding.EncodeToString(hash[:]), "code_challenge_method": "S256"}
 	query := url.Values{}
 	for key, value := range params {
 		query.Set(key, value.(string))
@@ -68,6 +69,7 @@ func TestProductionOAuthBrowserToMCPAndRefresh(t *testing.T) {
 	params["budgetMicrocredits"] = 9000000
 	params["maxTasks"] = 12
 	params["maxVideoSeconds"] = 180
+	params["workspaces"] = []map[string]any{{"workspaceId": "personal", "read": true, "write": true}}
 	w = assistantHTTPRequest(r, "POST", "/api/production/oauth/consent", "session-user.test-token", "", "https://evil.example", params)
 	if w.Code != 403 {
 		t.Fatal("跨站请求可签发授权")
@@ -138,7 +140,7 @@ func TestProductionOAuthBrowserToMCPAndRefresh(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(ctx, &mcp.ListToolsParams{})
-	if err != nil || len(tools.Tools) != 10 {
+	if err != nil || len(tools.Tools) != len(service.ProductionToolNames)+len(service.ClientMCPTools()) {
 		t.Fatal("OAuth 无法发现完整生产工具")
 	}
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "production_capabilities", Arguments: map[string]any{}})
@@ -147,6 +149,25 @@ func TestProductionOAuthBrowserToMCPAndRefresh(t *testing.T) {
 	}
 	if productionToolData(t, result)["scope"] != "personal" {
 		t.Fatal("OAuth 超出个人空间")
+	}
+	created, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "canvas_create", Arguments: map[string]any{"workspaceId": "personal", "canvasId": "oauth-canvas", "idempotencyKey": "oauth-create-canvas", "arguments": map[string]any{"title": "OAuth 画布"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	productionToolData(t, created)
+	read, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "canvas_get_state", Arguments: map[string]any{"workspaceId": "personal", "canvasId": "oauth-canvas", "arguments": map[string]any{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := productionToolData(t, read)
+	edited, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "canvas_apply_ops", Arguments: map[string]any{"workspaceId": "personal", "canvasId": "oauth-canvas", "idempotencyKey": "oauth-edit-canvas", "arguments": map[string]any{"snapshotHash": state["snapshotHash"], "ops": []any{map[string]any{"type": "add_node", "id": "oauth-text", "nodeType": "text", "content": "OAuth 写入"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	productionToolData(t, edited)
+	canvas, err := svc.UserCanvasProject("user", "oauth-canvas")
+	if err != nil || !strings.Contains(string(canvas), "OAuth 写入") {
+		t.Fatal("MCP 编辑未被真实画布接口读到", err)
 	}
 	refresh := url.Values{"grant_type": {"refresh_token"}, "client_id": {registered.ClientID}, "refresh_token": {tokens.Refresh}, "resource": {params["resource"].(string)}}
 	w = productionExchange(r, refresh)

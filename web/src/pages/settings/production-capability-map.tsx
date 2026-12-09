@@ -13,12 +13,12 @@ export function ProductionCapabilityMap() {
                 <li>
                     <ShieldCheck aria-hidden />
                     <strong>浏览器登录授权</strong>
-                    <span>确认额度，自动回传凭据</span>
+                    <span>选择个人／团队空间、权限与额度</span>
                 </li>
                 <li>
                     <Clapperboard aria-hidden />
-                    <strong>Agent 发起后台生产</strong>
-                    <span>关闭聊天后，服务端继续执行</span>
+                    <strong>编辑画布、预检与生成</strong>
+                    <span>文本／图片／视频／音频沿用平台任务</span>
                 </li>
                 <li>
                     <Film aria-hidden />
@@ -29,13 +29,13 @@ export function ProductionCapabilityMap() {
             <div className="production-capability-grid">
                 <article>
                     <FileText aria-hidden />
-                    <strong>MCP：10 个生产工具</strong>
-                    <p>发现模型、提交故事、预检费用、启动生产、查询运行与事件、控制运行、审阅、获取成片。</p>
+                    <strong>MCP：画布创作＋10 项短剧生产</strong>
+                    <p>个人与团队画布的创建、节点与连线、分镜和看板、素材绑定、生成任务与下载；另提供个人短剧的预检、开工、审阅和自动成片。</p>
                 </article>
                 <article>
                     <BookOpen aria-hidden />
                     <strong>配套 Skill：pixelshort-production</strong>
-                    <p>包含生产流程、预算与恢复规则，以及 Python 客户端。支持浏览器登录、REST 调用、下载和安装更新。</p>
+                    <p>包含空间选择、画布操作、生产流程、预算与恢复规则，以及 Python 客户端。支持浏览器登录、REST 调用、下载和安装更新。</p>
                 </article>
                 <article>
                     <ListChecks aria-hidden />

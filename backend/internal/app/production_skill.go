@@ -114,9 +114,9 @@ Skill 清单：%[1]s/api/production/skill/latest
 授权管理与手动 Token：%[1]s/settings?section=production
 
 1. 先识别实际宿主、MCP 配置和 Skill 目录，复用本站已有连接，保留其他连接；同名不同站点另取名称。此接入用于个人短剧生产，不要连接或借用后台管理 MCP。
-2. 优先浏览器授权。Codex 使用 codex mcp add pixelshort-production --url %[1]s/api/production/mcp 添加连接；若未自动发起授权或仍未登录，再执行 codex mcp login pixelshort-production。其他宿主按自己的远程 HTTP MCP 添加及登录方式处理。添加地址不等于已登录，应检查实际授权状态，必要时主动发起宿主的登录操作，引导我在浏览器登录本站并亲自确认累计额度和有效期。已有手动 Bearer 配置时先说明并由我选择是否切换。不要一开始就要求 PIXELSHORT_PRODUCTION_TOKEN；不能自动打开浏览器时展示真实授权链接，不要声称授权成功。
+2. 优先浏览器授权。Codex 使用 codex mcp add pixelshort-production --url %[1]s/api/production/mcp 添加连接；若仍未登录，再执行 codex mcp login pixelshort-production --scopes production,canvas:read,canvas:write,canvas:generate。其他宿主按自己的远程 HTTP MCP 添加及登录方式处理，请求所需作用域。检查实际授权状态，引导我在浏览器亲自选择个人或团队空间、读取/编辑/生成权限、有效期与累计额度。只读无需收费预算；每个生成空间分别计量，团队使用真实成员的团队账户。已有生产凭据不会自动扩权。已有手动 Bearer 配置时先说明并由我选择是否切换。不要一开始就要求 PIXELSHORT_PRODUCTION_TOKEN；不能自动打开浏览器时展示真实授权链接，不要声称授权成功。
 3. 从清单下载并核对安装器大小与 installerSha256；用已校验安装器下载、校验包大小、SHA256、API 兼容范围并安装，读取 SKILL.md。安装器只写受管 Skill 目录，不自动改写宿主 MCP 配置。配套 Python 标准库客户端支持独立浏览器登录：python3 <安装路径>/scripts/pixelshort_production.py --site %[1]s login。优先用已登录 MCP；需要 REST 客户端时再单独登录，避免不必要的重复授权。无 Python 或宿主不支持自动安装时，说明准确阻塞点和最小手工步骤。
 4. 仅当宿主不支持 OAuth 或我选择手动方式时，引导我打开 %[1]s/settings?section=production，在「有限生产授权」点击「创建生产 Token」，设置额度和有效期；Token 仅显示一次。使用宿主安全凭据、隐藏输入 token 子命令或 PIXELSHORT_PRODUCTION_TOKEN 环境变量保存。不要让我把密码或 Token 发进聊天，不要放入 URL、命令参数、Skill、Git 或输出。
-5. 用真实 MCP 握手、tools/list 和 production_capabilities 完成只读验收；REST 客户端如已登录再用 status 检查。分别报告 Skill 安装路径与版本、宿主配置、授权、真实工具调用及当前会话加载结果。需要重启时明确说明，不把配置成功当连接成功。
+5. 用真实 MCP 握手、tools/list、client_capabilities 和 client_workspaces 完成只读验收；有 production 权限时再调用 production_capabilities。画布工具必须明确 workspaceId（personal 或团队 ID）及 canvasId，业务参数放 arguments；先读真实 Schema。编辑复用最新快照和稳定幂等键；生成先 canvas_media_preview 或 canvas_text_preview，再用返回的 previewId/digest 调 canvas_media_start。REST 如已登录再用 status 检查。分别报告 Skill 安装路径与版本、宿主配置、空间及权限、授权、真实工具调用和当前会话加载结果。需要重启时明确说明，不把配置成功当连接成功。
 6. 安装与连接不授权启动收费生成、自动批准审阅或扩大预算。后续可以提交故事、预检费用、按我确认的授权启动后台生产、查进度、处理审阅并下载成片。凭据与恢复记录保存在 Skill 目录外，使用 version/update 检查更新；到期重新登录，停用时在本站撤销。`, site)
 }

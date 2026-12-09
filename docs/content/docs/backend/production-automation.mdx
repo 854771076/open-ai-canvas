@@ -37,6 +37,28 @@ flowchart LR
 
 ## HTTP 与 MCP
 
+### 客户端画布能力
+
+同一 MCP 入口除原有 10 个个人短剧生产工具外，还提供个人和团队画布能力。授权作用域为 `production`、`canvas:read`、`canvas:write`、`canvas:generate`；编辑需同时请求读取，生成需同时请求读取与编辑。旧凭据的空 scopes 只按 production 处理。只读画布不要求预算，也不依赖自动短剧生产开关。
+
+先调用 `client_capabilities` 和 `client_workspaces` 查询实际权限与仍可访问的空间。画布工具使用 `{workspaceId, canvasId, arguments, idempotencyKey?}`，空间必须为 `personal` 或已授权的团队 ID，业务参数放入 arguments。团队成员资格每次复验，离队后旧凭据不能继续访问。每个空间有独立委托上限；团队任务的模型身份和付款账户仍来自真实成员，不扣个人钱包。
+
+| 工具组 | 功能 |
+| --- | --- |
+| canvas_list / create / rename | 分页列出、创建及按版本改名 |
+| canvas_delete_preview / delete / nodes_delete | 预览及确认删除画布，或按快照删除节点及连线；不直接删除物理资源 |
+| canvas_get_state / read_text / read_storyboard / read_batch_table | 分页状态和结构化精读 |
+| canvas_apply_ops / arrange_nodes / defaults_read / defaults_update | 节点与连线编辑、排列、默认设置 |
+| canvas_create_storyboard / edit_storyboard / create_character / edit_batch_table / build_board | 共用站内业务工具的分镜、角色卡、批量表和看板 |
+| canvas_assets_list / resource_get / resource_attach | 当前空间素材、受权资源信息和下载、绑定媒体为新节点 |
+| canvas_model_list / model_list / preflight | 文本及媒体系统模型目录、媒体输入约束和批量前置检查 |
+| canvas_text_preview / media_preview / media_start | 有限输出的文本预检，或图片／视频／音频预检，按冻结 previewId/digest 单次启动 |
+| canvas_task_get / task_events / task_cancel | 原授权下的任务、文本增量及游标、取消；查询可补写已有结果，不重新生成 |
+
+上述组中的简写均带 `canvas_` 前缀，`model_list` 是独立工具名；精确名称及 Schema 以 tools/list 为准。复合操作仍受节点能力、快照冲突、素材归属、系统模型准入和存储配额约束。生成使用稳定幂等键；提交成功但响应丢失时查询原预检或任务，不换键重开。要新增收费请求需重新预检，所有消耗仍累计在原空间授权中。
+
+资源下载通过 `GET /api/production/canvas-resources/:id?workspaceId=...`，凭据只在请求头传递，先校验空间和资源归属。云存储重定向继续遵循既有分发合同，不能向外域转发 Bearer。导演实时预演、绘图渲染和浏览器导出需要浏览器交接；个人短剧生产不会自动升级为团队短剧生产。
+
 全部业务方法共用身份、资源归属、有限授权和调度服务。
 
 | 接口 | 用途 |
@@ -45,6 +67,7 @@ flowchart LR
 | `GET/POST /api/production/tokens` | 本人浏览器列出或签发委托凭据 |
 | `DELETE /api/production/tokens/:id` | 本人浏览器撤销凭据 |
 | `POST /api/production/call` | REST 工具调用，正文为 tool 与 arguments |
+| `GET /api/production/canvas-resources/:id?workspaceId=...` | 当前委托空间内的受权资源下载 |
 | `/api/production/mcp` | Bearer 认证的无状态 Streamable HTTP MCP |
 | `GET /.well-known/oauth-protected-resource/api/production/mcp` | 生产资源元数据，MCP 的 401 响应指向此地址 |
 | `GET /.well-known/oauth-authorization-server/api/production/oauth` | 生产授权服务器元数据 |

@@ -256,7 +256,7 @@ class Client:
             if not isinstance(client_id, str) or not client_id:
                 raise RuntimeError("客户端注册结果无效")
             params = {"client_id": client_id, "redirect_uri": redirect, "response_type": "code",
-                      "resource": self.site + API + "/mcp", "scope": "production", "state": state,
+                      "resource": self.site + API + "/mcp", "scope": "production canvas:read canvas:write canvas:generate", "state": state,
                       "code_challenge": challenge, "code_challenge_method": "S256"}
             target = self.site + API + "/oauth/authorize?" + urllib.parse.urlencode(params)
             print("请在浏览器登录并确认生产额度：\n" + target, file=sys.stderr)
@@ -301,8 +301,9 @@ class Client:
 
     def _call_locked(self, tool, arguments):
         tool = tool.removeprefix("production_")
-        if tool not in TOOLS or not isinstance(arguments, dict):
-            raise ValueError("仅支持生产工具和 JSON 对象参数")
+        client_tool = bool(re.fullmatch(r"canvas_[a-z_]+", tool) or tool in ("client_capabilities", "client_workspaces", "model_list"))
+        if (tool not in TOOLS and not client_tool) or not isinstance(arguments, dict):
+            raise ValueError("仅支持本站生产或画布工具和 JSON 对象参数")
         # 启动仅引用已冻结预览，不能继续发送旧合同的 request/limits 造成静默忽略。
         if tool == "start" and (set(arguments) - {"previewId", "digest", "idempotencyKey"}
                 or not all(isinstance(arguments.get(k), str) and arguments[k] for k in ("previewId", "digest"))):
@@ -313,7 +314,7 @@ class Client:
             raise RuntimeError("当前 list 仅接受空对象，尚不支持分页或筛选参数")
         if tool == "events" and set(arguments) - {"runId", "after"}:
             raise RuntimeError("当前 events 仅接受 runId/after，每次最多返回 100 条")
-        writable = tool in {"start", "control", "review"}
+        writable = tool in {"start", "control", "review"} or client_tool
         state = read_json(self.state_path())
         if writable:
             intent = digest(json.dumps([tool, {k: v for k, v in arguments.items() if k != "idempotencyKey"}],
@@ -326,11 +327,13 @@ class Client:
             arguments = {**arguments, "idempotencyKey": key}
             state["requests"][intent] = {"key": key, "tool": tool, "status": "unknown"}
             atomic_json(self.state_path(), state)
-        result = self.request(API + "/call", "POST", {"tool": "production_" + tool, "arguments": arguments})
+        result = self.request(API + "/call", "POST", {"tool": tool if client_tool else "production_" + tool, "arguments": arguments})
         if writable:
             state["requests"][intent]["status"] = "returned"
             if isinstance(result, dict):
                 state["requests"][intent]["runId"] = result.get("runId") or result.get("id")
+                if client_tool:
+                    state["requests"][intent].update(taskId=result.get("taskId"), canvasId=arguments.get("canvasId"), workspaceId=arguments.get("workspaceId"))
         if isinstance(result, dict):
             run_id = arguments.get("runId") or result.get("runId") or (result.get("run") or {}).get("id")
             if run_id:
@@ -452,7 +455,7 @@ def main():
     elif args.command == "recovery":
         result = read_json(client.state_path())
     elif args.command == "status":
-        result = {"manifest": client.manifest(), "capabilities": client.call("capabilities", {})}
+        result = {"manifest": client.manifest(), "capabilities": client.call("client_capabilities", {})}
     elif args.command == "input":
         path = Path(args.file)
         if path.stat().st_size > MAX_RESPONSE:

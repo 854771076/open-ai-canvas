@@ -91,6 +91,16 @@ export function ProductionGuide({ open, onClose, setup }: { open: boolean; onClo
                         </div>
                     ))}
                 </section>
+                <section>
+                    <h3>个人和团队画布</h3>
+                    <p>先调用 client_capabilities 与 client_workspaces 发现有效授权。画布工具明确传 workspaceId（personal 或团队 ID）和 canvasId，将业务字段放在 arguments。旧生产 Token 不会自动获得画布权限。</p>
+                    <p>支持画布列表、创建、改名、删除预览和确认；节点读取、结构化编辑、连线、排列、分镜、角色卡、批量表和看板；当前空间素材、资源信息、下载和资源节点绑定。</p>
+                    <p>
+                        用 canvas_model_list 查询文本／图片／视频／音频系统模型；canvas_text_preview 或 canvas_media_preview 只预检报价，canvas_media_start 按冻结身份开工。通过 canvas_task_get/events/cancel
+                        跟进；重复提交不会创建第二条任务。每个空间分别累计额度，团队任务仍由真实成员的团队账户付款。
+                    </p>
+                    <p>导演实时预演、绘图渲染与浏览器导出仍需浏览器交接。团队自动短剧生产尚未开放，不能将个人生产请求指向团队空间。</p>
+                </section>
                 <section className="production-guide-note">
                     <BookOpen aria-hidden />
                     <div>

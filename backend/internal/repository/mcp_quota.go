@@ -112,7 +112,19 @@ func (r *Repository) mcpMeasuredBytes(userID string) (int64, error) {
 	if err := r.db.Model(&model.MCPToolExecution{}).Where("user_id = ?", userID).Select("COALESCE(SUM(" + expression + "), 0)").Scan(&receipts).Error; err != nil {
 		return 0, err
 	}
-	return configurations + receipts, nil
+	var clientBytes int64
+	if r.db.Migrator().HasTable(&model.ClientMCPCall{}) && r.db.Migrator().HasTable(&model.ProductionCredential{}) {
+		if err := r.db.Model(&model.ClientMCPCall{}).Where("credential_id IN (?)", r.db.Model(&model.ProductionCredential{}).Select("id").Where("user_id = ?", userID)).Select("COALESCE(SUM(1024 + " + length("result_json") + "), 0)").Scan(&clientBytes).Error; err != nil {
+			return 0, err
+		}
+	}
+	var previewBytes int64
+	if r.db.Migrator().HasTable(&model.ClientMCPMediaPreview{}) && r.db.Migrator().HasTable(&model.ProductionCredential{}) {
+		if err := r.db.Model(&model.ClientMCPMediaPreview{}).Where("credential_id IN (?)", r.db.Model(&model.ProductionCredential{}).Select("id").Where("user_id = ?", userID)).Select("COALESCE(SUM(1024 + " + length("request_json") + " + " + length("plan_json") + "), 0)").Scan(&previewBytes).Error; err != nil {
+			return 0, err
+		}
+	}
+	return configurations + receipts + clientBytes + previewBytes, nil
 }
 
 // Expired receipts retain the id/fingerprint, so old external effects cannot be

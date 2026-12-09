@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,8 +63,10 @@ type ProductionRunView struct {
 }
 type ProductionTokenRequest struct {
 	ProductionLimits
-	Name string `json:"name"`
-	Days int    `json:"days"`
+	Name       string                      `json:"name"`
+	Days       int                         `json:"days"`
+	Scopes     []string                    `json:"scopes,omitempty"`
+	Workspaces []ClientMCPWorkspaceRequest `json:"workspaces,omitempty"`
 }
 
 func productionError(status int, reason, message string) error {
@@ -90,6 +93,9 @@ func (s *Service) productionUser(p *ProductionPrincipal, write bool) (*model.Use
 		if e != nil || c.UserID != u.ID || c.RevokedAt != nil || !c.ExpiresAt.After(time.Now()) {
 			return nil, Unauthorized("生产授权已失效")
 		}
+		if write && !slices.Contains(productionCredentialScopes(c), "production") {
+			return nil, Forbidden("凭据未授权短剧生产")
+		}
 	}
 	if write {
 		if !productionEnabled() {
@@ -108,10 +114,7 @@ func validateProductionLimits(l ProductionLimits) error {
 	return nil
 }
 func (s *Service) CreateProductionToken(userID string, req ProductionTokenRequest) (map[string]any, error) {
-	if _, err := s.productionUser(&ProductionPrincipal{UserID: userID}, true); err != nil {
-		return nil, err
-	}
-	if err := validateProductionLimits(req.ProductionLimits); err != nil {
+	if err := s.validateClientMCPAuthorization(userID, &req); err != nil {
 		return nil, err
 	}
 	req.Name = strings.TrimSpace(req.Name)
@@ -133,7 +136,23 @@ func (s *Service) CreateProductionToken(userID string, req ProductionTokenReques
 	hash := sha256.Sum256([]byte(token))
 	now := time.Now()
 	c := model.ProductionCredential{ID: newID(), UserID: userID, Name: req.Name, TokenHash: hex.EncodeToString(hash[:]), BudgetMicrocredits: req.BudgetMicrocredits, MaxTasks: req.MaxTasks, MaxVideoSeconds: req.MaxVideoSeconds, ExpiresAt: now.Add(time.Duration(req.Days) * 24 * time.Hour), CreatedAt: now, UpdatedAt: now}
-	if err = s.repo.CreateProductionCredential(&c); err != nil {
+	c.ScopesJSON = assistantJSON(req.Scopes)
+	if err = s.repo.Transaction(func(repo *repository.Repository) error {
+		if err := repo.LockProductionOwner(userID); err != nil {
+			return err
+		}
+		items, err := repo.ProductionCredentials(userID)
+		if err != nil {
+			return err
+		}
+		if len(items) >= 50 {
+			return BadAuthRequest("生产凭据已达到 50 条上限")
+		}
+		if err := repo.CreateProductionCredential(&c); err != nil {
+			return err
+		}
+		return createClientMCPGrants(repo, c.ID, req.Workspaces)
+	}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"credential": c, "token": token}, nil
@@ -155,7 +174,18 @@ func (s *Service) ProductionTokens(userID string) ([]model.ProductionCredential,
 	if _, err := s.productionUser(&ProductionPrincipal{UserID: userID}, false); err != nil {
 		return nil, err
 	}
-	return s.repo.ProductionCredentials(userID)
+	items, err := s.repo.ProductionCredentials(userID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Scopes = productionCredentialScopes(&items[i])
+		items[i].Workspaces, err = s.repo.ClientMCPGrants(items[i].ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
 }
 func (s *Service) RevokeProductionToken(userID, id string) error {
 	if _, err := s.productionUser(&ProductionPrincipal{UserID: userID}, false); err != nil {

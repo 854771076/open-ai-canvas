@@ -1386,6 +1386,7 @@ func completeCloudAgentMediaNode(repo *repository.Repository, userID, canvasID, 
 	if err != nil {
 		return "", err
 	}
+	beforeHash := cloudAgentCanvasHash(doc)
 	for _, node := range creationMaps(doc["nodes"]) {
 		if stringValue(node["id"]) != targetNodeID {
 			continue
@@ -1424,6 +1425,9 @@ func completeCloudAgentMediaNode(repo *repository.Repository, userID, canvasID, 
 				}
 			}
 			delete(meta, "errorDetails")
+		}
+		if cloudAgentCanvasHash(doc) == beforeHash {
+			return stringValue(node["id"]), nil
 		}
 		return stringValue(node["id"]), saveCloudAgentDocument(repo, canvas, doc, policy)
 	}

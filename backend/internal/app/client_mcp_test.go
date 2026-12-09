@@ -53,6 +53,65 @@ func TestClientMCPPreflightWithoutAgentRunUsesRemainingGrant(t *testing.T) {
 	}
 }
 
+func TestClientMCPResourceAttachPersistsAssetsInSelectedWorkspace(t *testing.T) {
+	s, db := newTeamTextTestService(t)
+	out, err := s.CreateProductionToken("worker", ProductionTokenRequest{Name: "绑定素材", Days: 1, Scopes: []string{"canvas:read", "canvas:write"}, Workspaces: []ClientMCPWorkspaceRequest{{WorkspaceID: "personal", Read: true, Write: true}, {WorkspaceID: "team", Read: true, Write: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.AuthenticateProduction(out["token"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, space := range []string{"personal", "team"} {
+		owner := "worker"
+		if space == "team" {
+			owner = model.TeamContentKey("team")
+		}
+		call := func(tool, key string, args any) (any, error) {
+			body, _ := json.Marshal(args)
+			raw, _ := json.Marshal(clientMCPRequest{WorkspaceID: space, CanvasID: "asset-canvas-" + space, IdempotencyKey: key, Arguments: body})
+			return s.CallProduction(p, tool, raw)
+		}
+		if _, err = call("canvas_create", "asset-create-"+space, map[string]any{"title": "绑定资源"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{"image", "video", "audio"} {
+			resourceID := "resource-" + space + "-" + kind
+			mime := map[string]string{"image": "image/png", "video": "video/mp4", "audio": "audio/wav"}[kind]
+			if err = db.Create(&model.Resource{ID: resourceID, UserID: owner, Kind: kind, MimeType: mime, Status: model.ResourceStatusReady, Width: 640, Height: 360, DurationMs: 3000, Size: 100}).Error; err != nil {
+				t.Fatal(err)
+			}
+			state, e := call("canvas_get_state", "", map[string]any{})
+			if e != nil {
+				t.Fatal(e)
+			}
+			args := map[string]any{"resourceId": resourceID, "nodeId": "import-" + kind, "snapshotHash": state.(map[string]any)["snapshotHash"]}
+			for repeat := 0; repeat < 2; repeat++ {
+				result, e := call("canvas_resource_attach", "asset-attach-"+space+"-"+kind, args)
+				if e != nil {
+					t.Fatal(space, kind, e)
+				}
+				asset, e := s.repo.AssetForUser(owner, result.(map[string]any)["assetId"].(string))
+				if e != nil || asset.Kind != kind || !strings.Contains(asset.PayloadJSON, resourceID) {
+					t.Fatal("素材未按归属保存", e)
+				}
+			}
+		}
+		state, e := call("canvas_get_state", "", map[string]any{})
+		if e != nil {
+			t.Fatal(e)
+		}
+		foreign := "resource-team-image"
+		if space == "team" {
+			foreign = "resource-personal-image"
+		}
+		if _, e = call("canvas_resource_attach", "asset-cross-"+space, map[string]any{"resourceId": foreign, "nodeId": "foreign", "snapshotHash": state.(map[string]any)["snapshotHash"]}); e == nil {
+			t.Fatal("允许绑定其他空间的资源")
+		}
+	}
+}
+
 func TestClientMCPPersonalCanvasGrantAndIdempotency(t *testing.T) {
 	s, _, user := assistantTestService(t)
 	t.Setenv("CANVAS_PRODUCTION_ENABLED", "false")
@@ -184,6 +243,42 @@ func TestClientMCPMediaPreviewStartReplaysOneTask(t *testing.T) {
 	get, _ := json.Marshal(clientMCPRequest{WorkspaceID: "personal", CanvasID: "agent-canvas", Arguments: json.RawMessage(`{"taskId":"` + taskID + `"}`)})
 	if _, err = s.CallProduction(p, "canvas_task_get", get); err != nil {
 		t.Fatal(err)
+	}
+	task, err := s.repo.TaskForUser("user", taskID)
+	if err != nil || !strings.Contains(task.InputJSON, "clientMCPPreviewId") {
+		t.Fatal("持久任务丢失完成回写来源", err)
+	}
+	resource := model.Resource{ID: "mcp-output-video", UserID: "user", Kind: "video", MimeType: "video/mp4", Status: model.ResourceStatusReady, Width: 640, Height: 360, Size: 100}
+	if err = db.Create(&resource).Error; err != nil {
+		t.Fatal(err)
+	}
+	var input map[string]any
+	if err = json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
+		t.Fatal(err)
+	}
+	delete(input, "clientMCPPreviewId")
+	legacyInput, _ := json.Marshal(input)
+	if err = db.Model(task).Updates(map[string]any{"status": model.TaskStatusSucceeded, "input_json": string(legacyInput), "result_json": `{"video":{"resourceId":"mcp-output-video","storageKey":"resource:mcp-output-video"}}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.CallProduction(p, "canvas_task_get", get)
+	if err != nil || result.(map[string]any)["writebackError"] != nil {
+		t.Fatal("原产物补写失败", result, err)
+	}
+	canvas, err := s.repo.CanvasProjectForUser("user", "agent-canvas")
+	if err != nil || !strings.Contains(canvas.PayloadJSON, "resource:mcp-output-video") {
+		t.Fatal("生成结果未回写原节点", err)
+	}
+	if _, err = s.CallProduction(p, "canvas_task_get", get); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.repo.CanvasProjectForUser("user", "agent-canvas")
+	if err != nil || again.Revision != canvas.Revision {
+		t.Fatal("重复查询不能再次改写已完成的媒体节点", err)
+	}
+	var tasks int64
+	if err = db.Model(&model.Task{}).Count(&tasks).Error; err != nil || tasks != 1 {
+		t.Fatal("补写不得创建新生成任务", tasks, err)
 	}
 	invalidReplay, _ := json.Marshal(clientMCPRequest{WorkspaceID: "personal", CanvasID: "agent-canvas", Arguments: startArgs})
 	if _, err = s.CallProduction(p, "canvas_media_start", invalidReplay); err == nil {

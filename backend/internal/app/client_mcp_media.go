@@ -162,6 +162,13 @@ func (s *Service) clientMCPMedia(p *ProductionPrincipal, tool string, req client
 		} else if err = validateCloudAgentPreparedAdmission(repo, p.UserID, saved.Prepared, task, prepare.Order, doc, saved.Plan.Args); err != nil {
 			return nil, err
 		}
+		// 媒体规格规范化会移除扩展字段；冻结校验后再写入回写标记，既不改变报价摘要，也不丢失任务来源。
+		protectedInput["clientMCPPreviewId"] = preview.ID
+		persistedInput, err := json.Marshal(protectedInput)
+		if err != nil {
+			return nil, err
+		}
+		task.InputJSON = string(persistedInput)
 		if err = repo.ReserveClientMCPGrant(p.CredentialID, req.WorkspaceID, preview.QuoteMicrocredits, preview.VideoSeconds); err != nil {
 			return nil, productionError(409, "mcp_limit_exceeded", "剩余授权额度不足")
 		}
@@ -220,7 +227,7 @@ func (s *Service) clientMCPTask(p *ProductionPrincipal, tool string, req clientM
 		}
 		return map[string]any{"items": items, "taskId": task.ID, "status": task.Status, "nextCursor": next}, err
 	}
-	writebackErr := s.completeClientMCPTask(*task)
+	writebackErr := s.completeClientMCPPreviewTask(*task, preview)
 	response := map[string]any{"task": taskForOutput(*task), "workspaceId": req.WorkspaceID, "canvasId": req.CanvasID}
 	if writebackErr != nil {
 		response["writebackError"] = cloudAgentSafeToolError(writebackErr)
@@ -235,6 +242,17 @@ func (s *Service) completeClientMCPTask(task model.Task) error {
 	preview, err := s.repo.ClientMCPPreviewByTask(task.ID)
 	if err != nil {
 		return err
+	}
+	return s.completeClientMCPPreviewTask(task, preview)
+}
+
+// 已通过任务查询取得的预检可直接补写原产物，不依赖上游输入中是否保留了内部标记。
+func (s *Service) completeClientMCPPreviewTask(task model.Task, preview *model.ClientMCPMediaPreview) error {
+	if task.Status != model.TaskStatusSucceeded {
+		return nil
+	}
+	if preview == nil || preview.TaskID != task.ID {
+		return Forbidden("任务与预检记录不匹配")
 	}
 	credential, err := s.repo.ProductionCredentialByID(preview.CredentialID)
 	if err != nil {

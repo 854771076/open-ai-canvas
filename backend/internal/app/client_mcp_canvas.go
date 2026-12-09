@@ -208,7 +208,7 @@ func (s *Service) clientMCPResourceAttach(p *ProductionPrincipal, req clientMCPR
 			} else {
 				data["url"] = resourceFileURL(resource.ID)
 			}
-			body, _ := json.Marshal(map[string]any{"id": assetID, "kind": resource.Kind, "title": args.Title, "category": "unclassified", "status": "confirmed", "source": "外部画布", "data": data, "tags": []string{}, "createdAt": now, "updatedAt": now})
+			body, _ := json.Marshal(map[string]any{"id": assetID, "kind": resource.Kind, "title": args.Title, "coverUrl": resourceFileURL(resource.ID), "category": model.AssetCategoryMaterial, "status": model.AssetVersionStatusConfirmed, "source": "外部画布", "data": data, "tags": []string{}, "createdAt": now, "updatedAt": now})
 			teamID := req.WorkspaceID
 			if teamID == "personal" {
 				teamID = ""

@@ -161,7 +161,7 @@ function ProductionAccountPane({ userId }: { userId: string }) {
                         <div className="production-connection-meta">
                             <span>Streamable HTTP</span>
                             <span>{setup.data.authMethods.map((method) => (method === "oauth" ? "浏览器授权" : method === "bearer" ? "手动 Token" : method)).join("、")}</span>
-                            <span>个人空间</span>
+                            <span>个人与团队空间</span>
                         </div>
                         <ProductionInstallPrompt prompt={setup.data.installPrompt} />
                         <Alert type="info" title="优先使用浏览器授权，无需手动输入 Token" description="把安装提示词交给 Agent，完成添加后执行客户端的登录操作，在浏览器确认额度。客户端不支持 OAuth 时，再使用下方「创建生产 Token」。" />

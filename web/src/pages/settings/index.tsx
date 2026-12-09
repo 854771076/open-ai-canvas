@@ -234,6 +234,15 @@ export default function SettingsPage() {
         ),
     };
 
+    // 授权确认保留工作区身份，但不混入设置分类，避免在小屏上挤压权限与确认操作。
+    if (requestedSection === "production" && searchParams.get("authorize") === "1") {
+        return (
+            <main className="mcp-authorization-page app-workspace-page app-user-workspace h-full min-h-0 overflow-y-auto">
+                <ProductionPane />
+            </main>
+        );
+    }
+
     return (
         <main className="settings-page app-workspace-page app-user-workspace flex h-full min-h-0 flex-col text-foreground">
             {shouldPromptContinue ? (

@@ -56,7 +56,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     approvalPending,
     reducedMotion,
     status,
-    hidden = false,
+    hidden: externallyHidden = false,
     onOpen,
 }: {
     theme: CanvasTheme;
@@ -136,7 +136,11 @@ export const AgentLauncher = memo(function AgentLauncher({
     const showBuiltinPoster = appearanceResolved && !collapsed && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && (bundleManifestLoading || media);
     const aspectRatio = live ? 0.75 : bundleManifest ? bundleManifest.width / bundleManifest.height : appearance.avatarType === "bundle" ? 480 / 432 : 1;
     const largeAvatar = live || media || bundleManifestLoading;
-    const pathname = workspacePagePath(useLocation().pathname);
+    const location = useLocation();
+    const pathname = workspacePagePath(location.pathname);
+    const authorizationQuery = new URLSearchParams(location.search);
+    // 授权页只隐藏悬浮入口，不卸载 Agent 面板或中断已有运行，避免形象遮住权限与确认按钮。
+    const hidden = externallyHidden || (pathname === "/settings" && authorizationQuery.get("section") === "production" && authorizationQuery.get("authorize") === "1");
     const inCanvasEditor = Boolean(matchPath("/canvas/:id", pathname));
     // 正文距右边缘 20px，额外留出滚动条和拖动热区。
     const capsule = themeCapsule && !inCanvasEditor && !collapsed && viewport.width >= 640;

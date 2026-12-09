@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Alert, Button, InputNumber, Skeleton } from "antd";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
-import { ShieldCheck } from "lucide-react";
+import { ArrowRight, Cable, ChevronDown, PanelsTopLeft, ShieldCheck } from "lucide-react";
 import { authorizeProduction, getProductionConsent, type ClientMCPAccess, type ClientMCPScope } from "@/services/api/production";
 import { ClientMCPAccessFields, accessWithLimits } from "./client-mcp-access";
 
@@ -48,23 +48,42 @@ export function ProductionConsent({ userId }: { userId: string }) {
         days <= 365;
     const valid = access.scopes.length > 0 && (!access.scopes.includes("canvas:read") || access.workspaces.length > 0) && days !== null && Number.isInteger(days) && days >= 1 && days <= 365 && (!needsBudget || budgetValid);
     return (
-        <section className="production-connect production-consent" aria-labelledby="production-consent-title">
-            <ShieldCheck aria-hidden />
-            <h2 id="production-consent-title">授权连接 PixelShort</h2>
+        <section className="production-consent" aria-labelledby="production-consent-title">
+            <header className="mcp-consent-header">
+                <div className="mcp-consent-connection" aria-hidden>
+                    <span>
+                        <Cable />
+                    </span>
+                    <ArrowRight />
+                    <span>
+                        <PanelsTopLeft />
+                    </span>
+                </div>
+                <span className="mcp-consent-eyebrow">PIXELSHORT · AGENT 连接</span>
+                <h2 id="production-consent-title">连接你的创作空间</h2>
+                <p>由你决定 Agent 可以访问什么。</p>
+            </header>
             {consent.isPending && <Skeleton active />}
             {consent.isError && <Alert type="error" title={consent.error.message} description="授权请求无法验证，请返回客户端重新发起登录。" />}
             {authorize.isError && <Alert type="error" title={authorize.error.message} />}
             {consent.data && (
                 <>
-                    <p>
-                        <strong>{consent.data.clientName}</strong> 请求连接 PixelShort。请选择允许的能力、空间和有效期，确认后凭据将自动回传客户端。
-                    </p>
-                    <Alert type="info" title="授权不会立即扣费" description="连接后可提交故事、预检、启动及跟进后台生产、处理审阅和下载成片。后续任务受以下累计额度约束，可随时在「Agent 生产接入」撤销。" />
-                    <div className="production-authorization-form">
+                    <div className="mcp-consent-client">
+                        <Cable aria-hidden />
+                        <div>
+                            <span>正在请求连接</span>
+                            <strong>{consent.data.clientName}</strong>
+                        </div>
+                        <span className="mcp-consent-protocol">MCP</span>
+                    </div>
+                    <div className="production-authorization-form mcp-consent-form">
                         <ClientMCPAccessFields requested={consent.data.scopeOptions || requested} teams={consent.data.teams || []} access={access} onChange={setAccess} />
                         {needsBudget && (
                             <>
-                                <p className="production-muted">以下上限分别适用于个人短剧生产，以及每个允许生成的空间；各自累计，不跨空间借用。授权不会立即扣费。</p>
+                                <div className="mcp-budget-heading">
+                                    <strong>生成额度</strong>
+                                    <p className="production-muted">以下上限分别适用于短剧生产及每个生成空间，授权不会立即扣费。</p>
+                                </div>
                                 <label>
                                     累计积分上限
                                     <InputNumber className="!w-full" min={1} max={1000000} precision={0} value={credits} placeholder="填写允许此 Agent 使用的积分" onChange={setCredits} />
@@ -81,26 +100,35 @@ export function ProductionConsent({ userId }: { userId: string }) {
                                 </div>
                             </>
                         )}
-                        <label>
+                        <label className="mcp-consent-expiry">
                             有效天数
                             <InputNumber className="!w-full" min={1} max={365} precision={0} value={days} onChange={setDays} />
+                            <small className="production-muted">到期后自动失效，也可以随时在接入页撤销。</small>
                         </label>
                     </div>
-                    <details>
-                        <summary>查看客户端与回传地址</summary>
+                    <details className="mcp-consent-details">
+                        <summary>
+                            查看客户端与回传地址
+                            <ChevronDown aria-hidden />
+                        </summary>
                         <p className="production-muted">客户端：{consent.data.clientId}</p>
                         <p className="production-muted">回传地址：{consent.data.redirectUri}</p>
                         <p className="production-muted">服务：{consent.data.resource}</p>
                     </details>
-                    <div className="production-actions">
-                        <Button type="primary" disabled={!valid || authorize.isPending} loading={authorize.isPending && authorize.variables === true} onClick={() => authorize.mutate(true)}>
-                            同意授权并连接
-                        </Button>
-                        <Button disabled={authorize.isPending} onClick={() => authorize.mutate(false)}>
-                            拒绝并返回客户端
-                        </Button>
-                    </div>
-                    <p className="production-muted">无需复制 Token 或发送到聊天。到期后需重新登录并确认授权。</p>
+                    <footer className="mcp-consent-footer">
+                        <p>
+                            <ShieldCheck aria-hidden />
+                            凭据安全回传客户端，无需复制 Token。
+                        </p>
+                        <div className="mcp-consent-actions">
+                            <Button disabled={authorize.isPending} onClick={() => authorize.mutate(false)}>
+                                拒绝并返回客户端
+                            </Button>
+                            <Button type="primary" disabled={!valid || authorize.isPending} loading={authorize.isPending && authorize.variables === true} onClick={() => authorize.mutate(true)}>
+                                同意授权并连接
+                            </Button>
+                        </div>
+                    </footer>
                 </>
             )}
         </section>

@@ -29,9 +29,14 @@ func cloudAgentResolveCharacter(repo *repository.Repository, userID, projectID s
 		return nil, BadAuthRequest("角色卡未关联角色资产")
 	}
 	_ = projectID
-	asset, err := repo.UserCharacterAsset(userID, assetID)
+	asset, err := repo.CharacterAssetForAgent(userID, assetID)
 	if err != nil {
 		return nil, BadAuthRequest("角色卡不存在或不可访问")
+	}
+	if _, team := model.TeamIDFromContentKey(asset.UserID); team {
+		if err := (&Service{repo: repo}).RequireFeature(FeatureTeams); err != nil {
+			return nil, err
+		}
 	}
 	policy := stringValue(meta["characterVersionPolicy"])
 	versionID := asset.PrimaryVersionID
@@ -49,7 +54,7 @@ func cloudAgentResolveCharacter(repo *repository.Repository, userID, projectID s
 	if err != nil || version.AssetID != asset.ID {
 		return nil, BadAuthRequest("角色卡版本不存在或不属于当前角色")
 	}
-	card, err := (&Service{repo: repo}).characterCardVersion(userID, version)
+	card, err := (&Service{repo: repo}).characterCardVersion(asset.UserID, version)
 	if err != nil {
 		return nil, err
 	}

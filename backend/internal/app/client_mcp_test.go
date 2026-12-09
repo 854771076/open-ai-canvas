@@ -98,6 +98,35 @@ func TestClientMCPResourceAttachPersistsAssetsInSelectedWorkspace(t *testing.T) 
 				}
 			}
 		}
+		character, e := call("canvas_create_character", "asset-character-"+space, map[string]any{"nodeId": "character", "name": "空间角色", "imageNodeId": "import-image", "audioNodeId": "import-audio"})
+		if e != nil {
+			t.Fatal("角色卡必须使用当前空间资源", space, e)
+		}
+		assetID := character.(map[string]any)["characterAssetId"].(string)
+		if _, e = s.repo.UserCharacterAsset(owner, assetID); e != nil {
+			t.Fatal("角色资产未保存到画布所属空间", space, e)
+		}
+		cardNode := map[string]any{"metadata": map[string]any{"characterAssetId": assetID}}
+		if _, e = cloudAgentResolveCharacter(s.repo, "worker", "", cardNode); e != nil {
+			t.Fatal("操作成员无法读取新角色", space, e)
+		}
+		if _, e = cloudAgentResolveCharacter(s.repo, "outsider", "", cardNode); e == nil {
+			t.Fatal("其他用户读取了角色资产", space)
+		}
+		if space == "team" {
+			if _, e = s.repo.UserCharacterAsset("worker", assetID); e == nil {
+				t.Fatal("团队角色泄漏到个人库")
+			}
+			if e = db.Model(&model.TeamMembership{}).Where("id = ?", "worker-member").Update("status", "removed").Error; e != nil {
+				t.Fatal(e)
+			}
+			if _, e = cloudAgentResolveCharacter(s.repo, "worker", "", cardNode); e == nil {
+				t.Fatal("离队成员仍可读取团队角色")
+			}
+			if e = db.Model(&model.TeamMembership{}).Where("id = ?", "worker-member").Update("status", "active").Error; e != nil {
+				t.Fatal(e)
+			}
+		}
 		state, e := call("canvas_get_state", "", map[string]any{})
 		if e != nil {
 			t.Fatal(e)

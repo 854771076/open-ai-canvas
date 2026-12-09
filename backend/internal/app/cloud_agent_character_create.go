@@ -44,6 +44,7 @@ type cloudAgentCharacterCreateArgs struct {
 }
 
 type cloudAgentCharacterCreatePlan struct {
+	ContentOwner    string
 	Args            cloudAgentCharacterCreateArgs
 	Definition      map[string]any
 	ImageResourceID string
@@ -164,16 +165,17 @@ func prepareCloudAgentCharacterCreate(repo *repository.Repository, userID, canva
 	if nodes[args.NodeID] != nil {
 		return nil, &cloudAgentArgumentError{BadAuthRequest("角色卡节点ID已存在，请换一个新ID")}
 	}
-	plan := &cloudAgentCharacterCreatePlan{Args: args, Definition: definition}
+	// 资源与角色资产跟随已鉴权画布的内容归属，不能写入操作成员的个人库。
+	plan := &cloudAgentCharacterCreatePlan{Args: args, Definition: definition, ContentOwner: canvas.UserID}
 	plan.Args.Name = name
-	imageID, imageNode, err := cloudAgentCharacterMediaResource(repo, userID, nodes, args.ImageNodeID, "image", "形象图片")
+	imageID, imageNode, err := cloudAgentCharacterMediaResource(repo, plan.ContentOwner, nodes, args.ImageNodeID, "image", "形象图片")
 	if err != nil {
 		return nil, err
 	}
 	plan.ImageResourceID = imageID
 	details := []string{"形象：《" + cloudAgentApprovalNodeTitle(imageNode, "图片") + "》"}
 	if args.AudioNodeID != "" {
-		audioID, audioNode, err := cloudAgentCharacterMediaResource(repo, userID, nodes, args.AudioNodeID, "audio", "声音音频")
+		audioID, audioNode, err := cloudAgentCharacterMediaResource(repo, plan.ContentOwner, nodes, args.AudioNodeID, "audio", "声音音频")
 		if err != nil {
 			return nil, err
 		}
@@ -223,7 +225,7 @@ func applyCloudAgentCharacterCreate(repo *repository.Repository, userID, canvasI
 	if err != nil {
 		return nil, err
 	}
-	created, err := (&Service{repo: repo}).CreateCharacter(userID, CreateCharacterRequest{
+	created, err := (&Service{repo: repo}).CreateCharacter(plan.ContentOwner, CreateCharacterRequest{
 		Name: plan.Args.Name, Definition: plan.Definition, ImageResourceID: plan.ImageResourceID,
 		AudioResourceID: plan.AudioResourceID, VoiceName: plan.VoiceName,
 	})

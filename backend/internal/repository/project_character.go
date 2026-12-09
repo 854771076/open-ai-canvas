@@ -35,6 +35,23 @@ func (r *Repository) UserCharacterAsset(userID string, assetID string) (*model.A
 	return &asset, nil
 }
 
+// Agent 只可扩展读取当前仍有成员资格的团队角色，不改变普通个人资产接口。
+func (r *Repository) CharacterAssetForAgent(userID, assetID string) (*model.Asset, error) {
+	asset, err := r.UserCharacterAsset(userID, assetID)
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return asset, err
+	}
+	var shared model.Asset
+	if err = r.db.Where("id = ? AND user_id LIKE ? AND category = ? AND kind = ?", assetID, model.TeamContentKey("%"), model.AssetCategoryCharacter, "entity").First(&shared).Error; err != nil {
+		return nil, err
+	}
+	teamID, _ := model.TeamIDFromContentKey(shared.UserID)
+	if _, err = r.TeamMembershipForUser(teamID, userID); err != nil {
+		return nil, err
+	}
+	return &shared, nil
+}
+
 // UserCharacterReferencesResource also checks historical versions, which can be pinned by a canvas.
 func (r *Repository) UserCharacterReferencesResource(userID, resourceID string) (bool, error) {
 	var count int64

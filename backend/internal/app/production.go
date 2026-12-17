@@ -158,6 +158,9 @@ func (s *Service) CreateProductionToken(userID string, req ProductionTokenReques
 	return map[string]any{"credential": c, "token": token}, nil
 }
 func (s *Service) AuthenticateProduction(token string) (*ProductionPrincipal, error) {
+	if strings.HasPrefix(token, "pspa_") {
+		return s.authenticateProductionOAuth(token)
+	}
 	if !strings.HasPrefix(token, "psp_") || len(token) != 68 {
 		return nil, Unauthorized("无效生产 Token")
 	}

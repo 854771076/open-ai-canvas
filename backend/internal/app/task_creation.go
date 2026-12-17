@@ -265,11 +265,11 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		task.Model = routed.LogicalModel.Code
 		task.Provider = "managed"
 	}
-	if err := s.ensureTaskProjectActive(userID, req.ProjectID); err != nil {
+	if err := s.ensureTaskProjectActive(contentOwner, req.ProjectID); err != nil {
 		return nil, err
 	}
 	if req.creationPrepare == nil {
-		if err := s.ensureManualProductionTask(userID, req.ProjectID); err != nil {
+		if err := s.ensureManualProductionTask(contentOwner, req.ProjectID); err != nil {
 			return nil, err
 		}
 	}

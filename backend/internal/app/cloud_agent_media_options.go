@@ -87,6 +87,24 @@ func (s *Service) resolveCloudAgentMediaConfiguration(a *cloudAgentMediaArgs, st
 	if err != nil {
 		return err
 	}
+	if selection == nil && a.InheritedOptions == nil {
+		defaultSelection, defaultOptions, defaultsErr := cloudAgentMediaDefaults(*a, state, raw)
+		if defaultsErr != nil {
+			return defaultsErr
+		}
+		if defaultSelection != nil {
+			selection = defaultSelection
+		}
+		// 已有草稿字段优先，默认值只填空缺，批量占位节点也使用相同合同。
+		merged := defaultOptions.TaskConfig()
+		for key, value := range options.TaskConfig() {
+			merged[key] = value
+		}
+		options, err = contract.OptionsFromTaskConfig(a.Mode, merged)
+		if err != nil {
+			return err
+		}
+	}
 	if a.InheritedOptions != nil {
 		options = *a.InheritedOptions
 	}

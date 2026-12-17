@@ -7,6 +7,8 @@ description: 信封、错误码与 OpenAPI
 
 ## 外部 MCP 媒体来源确认
 
+`canvas_defaults_read` 返回画布默认配置与 `defaultsHash`。`canvas_defaults_update` 要求画布写权限、幂等键以及当前 `defaultsHash`，逐个设置图片、视频或音频模式。媒体预检读取当前配置用于选模与报价，任务提交仍使用冻结的预检规格。
+
 `canvas_media_preview` 发现已有同类型生成版本时，返回 `requiresSourceConfirmation: true`、`sourceConfirmationId` 和候选 `choices`；此阶段没有 `previewId`，不得调用 `canvas_media_start`。单次操作不跳浏览器：Agent 根据用户明确指令选择，有歧义则在对话中询问；保持原 `arguments` 不变，追加确认 ID 和 `sourceDecision: { approve: true, nodeId: "候选节点 ID" }` 再次预检。独立创作的 `nodeId` 为 `""`，拒绝使用 `{ approve: false }`。服务端校验当前 MCP 凭据、原参数、候选列表及快照，取得冻结报价与 `previewId/digest` 后才可启动。安装连接时的 OAuth 授权保持不变。
 
 `GET /api/production/media-source-confirmations/:id` 读取确认信息，`POST` 提交 `{ approve: boolean, nodeId?: string }`。批准时必须显式提供 `nodeId`，空字符串表示独立创作；省略不是默认独立。拒绝时不需要 nodeId。两个接口仅接受本人登录 Cookie，POST 另需同源 Origin，MCP Bearer 请求返回 403。确认与拒绝幂等但不可互相覆盖。过期、参数／快照变化、凭据撤销或成员资格失效时必须重新预检；确认阶段不写任务、账单或生成用量。

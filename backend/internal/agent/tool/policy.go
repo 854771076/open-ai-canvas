@@ -69,6 +69,8 @@ type Policy struct {
 	RequiresWorkspaceAdmin       bool
 	// AlwaysApprove 让写入在 auto 模式下也先审批：写入会改变画布以外的业务对象（如短剧版本）。
 	AlwaysApprove bool
+	// DirectWrite 仅用于普通画布默认配置：保留写权限、事务和审计，不重复询问用户已委托的配置修改。
+	DirectWrite bool
 	// OutsideTransaction performs storage IO before the checkpoint transaction.
 	OutsideTransaction bool
 }
@@ -122,7 +124,7 @@ func (p Policy) ReadOnly() bool { return p.Kind == KindRead }
 func (p Policy) Media() bool { return p.Kind == KindMedia }
 
 func (p Policy) ApprovalRequired(permissionMode string) bool {
-	return p.Media() || (p.Write() && (p.AlwaysApprove || permissionMode == "request_approval"))
+	return p.Media() || (p.Write() && !p.DirectWrite && (p.AlwaysApprove || permissionMode == "request_approval"))
 }
 
 // 工具名常量。业务包引用这些常量而不是字符串字面量。
@@ -136,6 +138,8 @@ const (
 	PrevisApplyPatch       = "previs_apply_patch"
 	CanvasListNodeTypes    = "canvas_list_node_types"
 	CanvasGetState         = "canvas_get_state"
+	CanvasDefaultsRead     = "canvas_defaults_read"
+	CanvasDefaultsUpdate   = "canvas_defaults_update"
 	CanvasReadText         = "canvas_read_text"
 	CanvasReadBatchTable   = "canvas_read_batch_table"
 	CanvasReadStoryboard   = "canvas_read_storyboard"
@@ -217,6 +221,8 @@ func policies() []Policy {
 		{Name: PrevisApplyPatch, Kind: KindWrite, RequiresCanvas: true},
 		{Name: CanvasListNodeTypes, Kind: KindRead, RequiresCanvas: true},
 		{Name: CanvasGetState, Kind: KindRead, Cacheable: true, CacheScope: CacheCanvasRevision, OffsetDefaults: offsets, RequiresCanvas: true},
+		{Name: CanvasDefaultsRead, Kind: KindRead, RequiresCanvas: true},
+		{Name: CanvasDefaultsUpdate, Kind: KindWrite, RequiresCanvas: true, DirectWrite: true},
 		{Name: CanvasReadText, Kind: KindRead, CacheScope: CacheCanvasRevision, OffsetDefaults: offsets, RequiresCanvas: true, OutsideTransaction: true},
 		{Name: CanvasReadBatchTable, Kind: KindRead, OffsetDefaults: offsets, RequiresCanvas: true},
 		{Name: CanvasReadStoryboard, Kind: KindRead, Cacheable: true, CacheScope: CacheCanvasRevision, OffsetDefaults: offsets, RequiresCanvas: true},

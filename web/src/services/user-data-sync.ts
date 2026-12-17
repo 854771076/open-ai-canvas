@@ -159,7 +159,7 @@ export function repairPendingCanvasMutationRequest(request: CanvasOperationsRequ
     return changed ? { ...request, operations } : request;
 }
 
-const SERVER_OPTIONAL_OPERATION_FIELDS = new Set<string>(["projectId", "starterMode", "appearance", "timeline"]);
+const SERVER_OPTIONAL_OPERATION_FIELDS = new Set<string>(["projectId", "starterMode", "appearance", "timeline", "productionDefaults"]);
 
 function isGuaranteedServerRejectedRequest(request: CanvasOperationsRequest): boolean {
     const firstOp = request.operations[0];
@@ -1266,7 +1266,7 @@ function canvasOperationValue(value: unknown) {
     return value === undefined ? null : value;
 }
 
-const CANVAS_OPERATION_FIELDS = ["title", "projectId", "chatSessions", "activeChatId", "starterMode", "appearance", "backgroundMode", "showImageInfo", "previsScenes", "timeline"] as const;
+const CANVAS_OPERATION_FIELDS = ["title", "projectId", "chatSessions", "activeChatId", "starterMode", "appearance", "backgroundMode", "showImageInfo", "previsScenes", "timeline", "productionDefaults"] as const;
 
 export function buildCanvasOperations(base: CanvasProject | undefined, next: CanvasProject): CanvasOperation[] {
     const operations: CanvasOperation[] = [];
@@ -1285,6 +1285,7 @@ export function buildCanvasOperations(base: CanvasProject | undefined, next: Can
                 showImageInfo: next.showImageInfo,
                 previsScenes: next.previsScenes,
                 timeline: next.timeline,
+                productionDefaults: next.productionDefaults,
             },
         });
     }

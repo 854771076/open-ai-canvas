@@ -156,6 +156,20 @@ func (s *Service) CallClientMCP(p *ProductionPrincipal, tool string, raw json.Ra
 	state.Request.CanvasID = req.CanvasID
 	state.Request.ContextScope = []string{"canvas"}
 	state.Request.PermissionMode = "auto"
+	if tool == "canvas_preflight" || tool == "canvas_media_preview" {
+		canvas, err := s.repo.CanvasProjectForUser(owner, req.CanvasID)
+		if err != nil {
+			return nil, err
+		}
+		doc, err := creationDocument(canvas.PayloadJSON)
+		if err != nil {
+			return nil, err
+		}
+		state.ProductionDefaults, err = cloudAgentDefaultsFromDocument(doc)
+		if err != nil {
+			return nil, err
+		}
+	}
 	grant, err := s.repo.ClientMCPGrant(p.CredentialID, req.WorkspaceID)
 	if err != nil {
 		return nil, err

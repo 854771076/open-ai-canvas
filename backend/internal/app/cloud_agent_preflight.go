@@ -51,6 +51,10 @@ func cloudAgentCanvasPreflight(repo *repository.Repository, userID string, state
 		return nil, err
 	}
 	withModel := args.LogicalModelID != "" || (args.ChannelID != "" && args.ChannelModelKey != "")
+	if !withModel && state.ProductionDefaults != nil {
+		defaults := state.ProductionDefaults.ForMode(args.Mode)
+		withModel = defaults != nil && defaults.ModelSelection != nil
+	}
 	probe := cloudAgentMediaBatchProbeState(state)
 	items := make([]map[string]any, 0, len(args.Items))
 	failed, warned := 0, 0

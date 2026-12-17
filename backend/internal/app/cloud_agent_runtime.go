@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"yingce/backend/internal/agentcontext"
+	"yingce/backend/internal/canvas/contract"
 	"yingce/backend/internal/model"
 )
 
@@ -118,7 +119,8 @@ type cloudAgentApproval struct {
 }
 
 type cloudAgentRuntime struct {
-	Browser *browserAgentRuntime `json:"browser,omitempty"`
+	ProductionDefaults *contract.ProductionDefaults `json:"productionDefaults,omitempty"`
+	Browser            *browserAgentRuntime         `json:"browser,omitempty"`
 	// 只由用户审批写入；模型省略或更换来源不能解除当前调用的绑定，空值表示明确独立创作。
 	MediaSourceBindings map[string]cloudAgentMediaSourceBinding `json:"mediaSourceBindings,omitempty"`
 	RuntimeRunID        string                                  `json:"-"`
@@ -276,6 +278,7 @@ func (s *Service) ensureCloudAgentExecution(task *model.Task, initial cloudAgent
 	// immutable task-history anchor. Leaving this nil makes every new Pi run
 	// fail its first checkpoint with "Agent runtime task history is invalid".
 	state := cloudAgentRuntime{Request: initial.Request, Policy: initial.Policy, ParentID: initial.ParentID, Fingerprint: initial.Fingerprint, CreativeAnchor: initial.CreativeAnchor, TextHistory: input.TextHistory, Skills: initial.Skills, SkillVersions: initial.SkillVersions, SkillHints: initial.SkillHints, Memory: initial.Memory, Profile: initial.Profile, Canonical: canonical, ActiveTaskID: "", TaskIDs: []string{task.ID}, Step: 0, Decisions: map[string]string{}, CatalogRevision: initial.CatalogRevision, Plan: initial.Plan, ConfirmationRounds: initial.ConfirmationRounds, ConfirmationFingerprints: append([]string(nil), initial.ConfirmationFingerprints...), PendingConfirmationFingerprint: "", Events: []CloudAgentEvent{}, StepLimits: limits}
+	state.ProductionDefaults = initial.ProductionDefaults
 	if !carrier {
 		state.ActiveTaskID = task.ID
 		state.Step = 1

@@ -10,6 +10,8 @@
   "previs_scene_create",
   "previs_apply_patch",
   "canvas_list_node_types",
+  "canvas_defaults_read",
+  "canvas_defaults_update",
   "canvas_get_state",
   "canvas_read_text",
   "canvas_read_batch_table",

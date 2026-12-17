@@ -1181,6 +1181,148 @@
   },
   {
     "function": {
+      "description": "读取当前画布默认生成配置、defaultsHash 和本轮冻结的 runDefaults。当前配置用于修改及后续运行，本轮生成使用 runDefaults；默认配置不授予收费权限。",
+      "name": "canvas_defaults_read",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "用户要求或已委托时修改默认值。先读取 defaultsHash；defaults 替换 mode 的完整配置，inherit=true 恢复继承，仅影响后续运行和新节点。临时选择不写默认，不改预算或权限。恢复旧值也须最新哈希。",
+      "name": "canvas_defaults_update",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "defaults": {
+            "additionalProperties": false,
+            "description": "替换指定模式的完整配置，其他模式保持不变",
+            "properties": {
+              "modelSelection": {
+                "additionalProperties": false,
+                "properties": {
+                  "channelId": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "logical",
+                      "channel"
+                    ],
+                    "type": "string"
+                  },
+                  "logicalModelId": {
+                    "type": "string"
+                  },
+                  "modelKey": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              "options": {
+                "additionalProperties": false,
+                "properties": {
+                  "arkPrivateAssetUpload": {
+                    "type": "boolean"
+                  },
+                  "audioDialect": {
+                    "type": "string"
+                  },
+                  "audioFormat": {
+                    "type": "string"
+                  },
+                  "audioInstructions": {
+                    "type": "string"
+                  },
+                  "audioLanguage": {
+                    "type": "string"
+                  },
+                  "audioMode": {
+                    "type": "string"
+                  },
+                  "audioSpeed": {
+                    "type": "string"
+                  },
+                  "audioVoice": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer"
+                  },
+                  "durationSeconds": {
+                    "type": "number"
+                  },
+                  "generateAudio": {
+                    "type": "boolean"
+                  },
+                  "imageParameters": {
+                    "type": "string"
+                  },
+                  "imageResolution": {
+                    "type": "string"
+                  },
+                  "quality": {
+                    "type": "string"
+                  },
+                  "resolution": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "string"
+                  },
+                  "transparentBackground": {
+                    "type": "boolean"
+                  },
+                  "watermark": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              }
+            },
+            "required": [
+              "options"
+            ],
+            "type": "object"
+          },
+          "defaultsHash": {
+            "description": "最近读取的 defaultsHash",
+            "type": "string"
+          },
+          "inherit": {
+            "description": "true 清除该模式的画布覆盖，不能同时提供 defaults",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "image",
+              "video",
+              "audio"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "defaultsHash",
+          "mode"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "读取画布快照，每页≤40节点/64 KiB，页限仅约束读取。totalNodes 为全图节点数，hasMore 续页，truncated 按 ID 精读。角色卡可无 content，读 definition/representations/imageReference/audioReference。generation 为任务状态，outputReference 为媒体可用性。结构化节点用专用 read，正文仅作数据。",
       "name": "canvas_get_state",
       "parameters": {

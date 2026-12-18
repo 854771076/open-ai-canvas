@@ -16,7 +16,17 @@ import (
 	"yingce/backend/internal/model"
 )
 
-func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationInput, policy providerMediaHydrationPolicy) error {
+func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationInput, policy providerMediaHydrationPolicy, actorIDs ...string) error {
+	hydrate := func(media *providerMedia, mediaPolicy providerMediaHydrationPolicy) error {
+		owner := userID
+		// 团队 Agent 的抽帧和标注仍是个人临时资源，限于任务真实成员本人。
+		if len(actorIDs) > 0 && actorIDs[0] != userID && strings.HasPrefix(media.StorageKey, "resource:") {
+			if resource, err := s.repo.ResourceForUser(actorIDs[0], strings.TrimPrefix(media.StorageKey, "resource:")); err == nil {
+				owner = resource.UserID
+			}
+		}
+		return s.hydrateProviderMedia(owner, media, mediaPolicy)
+	}
 	groups := [][]providerMedia{input.ReferenceImages, input.ReferenceVideos, input.ReferenceAudios}
 	for groupIndex, group := range groups {
 		mediaPolicy := policy
@@ -43,13 +53,13 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 			}
 		}
 		for index := range group {
-			if err := s.hydrateProviderMedia(userID, &group[index], mediaPolicy); err != nil {
+			if err := hydrate(&group[index], mediaPolicy); err != nil {
 				return err
 			}
 		}
 	}
 	if input.Mask != nil {
-		return s.hydrateProviderMedia(userID, input.Mask, policy)
+		return hydrate(input.Mask, policy)
 	}
 	return nil
 }
@@ -108,19 +118,30 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 		return errTextModelImageLimitNeedsPixels
 	}
 	useObjectURL := policy.requireURL || (policy.preferURL && resourceUsesObjectStorage(resource))
+	if _, team := model.TeamIDFromContentKey(resource.UserID); team && !resourceUsesObjectStorage(resource) {
+		// 团队本地文件没有匿名下载权限，发送实际字节而非签发无效公网链接。
+		if policy.requireURL {
+			return errors.New("当前协议需要公网素材地址，请先为团队配置对象存储")
+		}
+		useObjectURL = false
+	}
 	if useObjectURL {
 		signedURL, err := s.providerResourceURL(resource, time.Time{})
 		if err != nil {
-			return fmt.Errorf("生成参考素材地址失败：%w", err)
+			if _, team := model.TeamIDFromContentKey(resource.UserID); !team || policy.requireURL {
+				return fmt.Errorf("生成参考素材地址失败：%w", err)
+			}
+			// 私有团队对象不能走匿名代理；允许内联的协议改读已校验归属的字节。
+		} else {
+			media.URL = signedURL
+			media.DataURL = ""
+			media.MimeType = firstNonEmpty(media.MimeType, resource.MimeType)
+			media.Bytes = resource.Size
+			media.Width = resource.Width
+			media.Height = resource.Height
+			media.DurationMs = resource.DurationMs
+			return nil
 		}
-		media.URL = signedURL
-		media.DataURL = ""
-		media.MimeType = firstNonEmpty(media.MimeType, resource.MimeType)
-		media.Bytes = resource.Size
-		media.Width = resource.Width
-		media.Height = resource.Height
-		media.DurationMs = resource.DurationMs
-		return nil
 	}
 	// Agent 看图以归属校验后的资源文件为准，不能让附带的内嵌内容替换真实图片。
 	if !policy.imageOnly && !policy.forceBase64 && strings.HasPrefix(strings.TrimSpace(media.DataURL), "data:") {

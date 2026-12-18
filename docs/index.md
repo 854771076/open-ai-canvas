@@ -7,12 +7,25 @@
 用户要求部署服务器时，默认使用官方 Release 镜像、`docker-compose.deploy.yml` 和 Host Updater。本地 SQLite 构建与自定义 Compose 不属于后台在线更新管理范围。
 
 - [Docker 部署](content/docs/overview/docker.mdx)：默认服务器方案、Compose 选择与已有部署核对。
+- [仅浏览器 Agent 部署](content/docs/overview/browser-agent-deployment.mdx)：停用 Node Agent 容器、受管安装与更新、浏览器运行边界。
 - [在线更新与安全回退](content/docs/backend/system-update.mdx)：受管部署条件、安装、备份、迁移和回退。
 - [本地开发](content/docs/backend/local-development.mdx)：宿主机与热更新开发环境。
 
 ## 设计沉淀
 
 - Nano Banana 3 原生分层生成、已有图片拆分、渠道开关与画布交互（调研方案）。 [Nano Banana 3 画布分层设计](design/nano-banana-3-layering.md)
+- [客户端 MCP 个人／团队画布与测试环境联调规格](design/client-mcp-canvas-and-staging-spec.md)
+
+- [手机端自适应审计与修复安排](design/mobile-responsive-audit.md)：页面与公共组件的现状、问题确认、分批修复与验收范围；附逐文件核查清单。
+
+- [短剧自动化生产与外部 MCP 规格](design/drama-automation-mcp-spec.md)：有限生产授权、后台合成、外部 Agent 接入及后端托管 Skill。
+
+- [Agent 视频观察与图片读取回归规格](design/agent-video-observation-spec.md)：服务端带时间戳抽帧、局部精读、现有视觉链路复用、权限与预算、图片回归及真实视频验收（首期已实现，待真实画布与供应商验收）。
+- [画布与 Agent 共用业务工具规格](design/shared-canvas-agent-tools-spec.md)：一次注册投影画布入口与 Agent 合同，统一视频处理的准入、参数、审批、计费及重试（首批视频处理已本地实现，待真实验收）。
+
+- [Agent 浏览器 Worker 与服务端共存](design/browser-agent-worker.md)：默认关闭的环境变量与后台开关、单步授权、断线续跑和失败日志自动上报；已实现并进行本地联调。
+
+- [角色卡梳妆台功能规格](design/character-dressing-table-spec.md)：六类参考资产、个人分类入口、官方配置与姿势库复用、统一图片任务、命名保存角色形象及验收边界（核心已实现并完成本地主链路验收）。
 
 - [短剧拆镜与段间连续性调研](design/short-drama-shot-continuity-research.md)：对照制作台、同类产品和公开 Skill，区分同镜续拍、同场换镜与换场，附真实样片回查方法（调研建议，未实施）。
 
@@ -59,6 +72,9 @@
 - **历史归档，停止实施**：[编辑器预设插件化实施规格](plans/editor-preset-plugin-implementation.md)：参考 open-vetta 万物皆可插件，把编辑器做成预设插件的分阶段实施计划（SDK v2、命令状态机、8 个 editor 预设插件（含 AI 助手）、后端转写/导出任务、权限执行校验、AI 对话式剪辑），含产品视图、接口草案与文件规划。
 - **历史归档，停止实施**：[编辑器实施 Runbook](plans/editor-implementation-runbook.md)：分步执行计划——M0~M6 里程碑 + 原子步明细（每步改动文件/验证/完成标准）、依赖关系、验证命令速查、高风险步与回退。解决「一次性实施效果差」：每步可验证、可回退、看得见进度。
 
+- [世界引擎导演流程与人工工具改进规格](design/world-engine-director-ux-spec.md)：对照 Shotloom v3，收敛导航与输出、支持连续搭景、数字快捷键、时间导航、漫游、动态运镜示意与同屏监看，并分阶段改善表演和建模精修（首阶段已实施，本地导演流程通过，真实账号远端写回待验收）。
+- [V3 导演台替换与世界能力迁移规格](design/director-desk-v3-world-integration-spec.md)：采用 V3 原生编辑器，迁入天气、光影、布景、建筑、花木、组件、模型及精修，并统一 Agent 与 skill 合同（迁移开发中，原生入口部分能力已验收，真实画布默认入口尚未切换）。
+
 ## 决策记录（`docs/adr/`）
 
 ADR-0001～0007 的站内手工剪辑方案已随产品减负退场，保留为历史决策；不再据此新增剪辑能力。短剧自动合成和外部交付仍由当前业务实现负责。
@@ -85,6 +101,7 @@ ADR-0001～0007 的站内手工剪辑方案已随产品减负退场，保留为�
 - [功能](content/docs/overview/features.mdx)
 - [本地开发](content/docs/backend/local-development.mdx)
 - [HTTP API 合同](content/docs/backend/http-api.mdx)
+- [短剧自动生产与外部 Agent 接入](content/docs/backend/production-automation.mdx)
 - [相对深度视频](content/docs/backend/video-depth.mdx)
 - [后端数据库](content/docs/backend/backend-database.mdx)
 - [代码地图](content/docs/backend/code-map.mdx)

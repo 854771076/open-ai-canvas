@@ -5,6 +5,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"yingce/backend/internal/service"
 
@@ -21,6 +22,13 @@ func dramaRoute(svc *service.Service, bodyLimit int64, fn func(c *gin.Context, u
 		}
 		if bodyLimit > 0 {
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, bodyLimit)
+		}
+		// 活跃自动运行只接受生产控制和明确审阅，旧手工入口不能改变冻结输入或绕过暂停。
+		if c.Param("id") != "" && c.Request.Method != http.MethodGet && !strings.HasSuffix(c.FullPath(), "/approve") && !strings.HasSuffix(c.FullPath(), "/preview") {
+			if err := svc.EnsureDramaManualWrite(user.ID, c.Param("id")); err != nil {
+				failService(c, err)
+				return
+			}
 		}
 		data, err := fn(c, user.ID)
 		if err != nil {

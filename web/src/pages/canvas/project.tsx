@@ -1,6 +1,7 @@
 import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { useCanvasTransferAccess } from "@/hooks/use-canvas-transfer-access";
 import { CanvasWorkspacePanel } from "@/components/canvas/canvas-workspace-panel";
+import { useAgentPanelDock } from "@/components/canvas/use-agent-panel-dock";
 import { CanvasGestureRenderWindow } from "./canvas-gesture-render-window";
 import { CanvasNodeResizeMotionProvider } from "@/components/canvas/canvas-node-resize-motion";
 import "@/lib/plugins/builtin/ai-art-critique";
@@ -15,7 +16,7 @@ import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffe
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sync";
+import { loadAssetsForUse, saveRemoteUserDataNow, prepareCanvasForCloudAction } from "@/services/user-data-sync";
 import { canvasAssetHandoffIds } from "@/lib/canvas/canvas-asset-handoff";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { createCanvasGenerationLiveProjectAdapter, registerCanvasGenerationLiveProject } from "@/services/canvas-generation-consumer";
@@ -59,9 +60,9 @@ import { CanvasNodeToolbar, CanvasNodeInfoModal } from "@/components/canvas/canv
 import { CanvasMediaVersionModal } from "@/components/canvas/canvas-media-version-modal";
 import { CanvasVideoFrameDialog } from "@/components/canvas/canvas-video-frame-dialog";
 import { CanvasVideoSegmentDialog } from "@/components/canvas/canvas-video-segment-dialog";
-import { CanvasVideoEnhanceDialog } from "@/components/canvas/canvas-video-enhance-dialog";
-import { CanvasVideoDepthDialog } from "@/components/canvas/canvas-video-depth-dialog";
+import { CanvasVideoProcessingDialog } from "@/components/canvas/canvas-video-processing-dialog";
 import { listVideoProcessingModels } from "@/lib/canvas/canvas-video-processing";
+import { mediaToolForOperation, videoProcessingTools } from "@/lib/canvas/media-tool-contract";
 import { CanvasNodeAnglePanel } from "@/components/canvas/canvas-node-angle-dialog";
 import { CanvasNodeLightingPanel } from "@/components/canvas/canvas-node-lighting-dialog";
 import { CanvasNodeSearchModal } from "@/components/canvas/canvas-node-search-modal";
@@ -148,6 +149,7 @@ import { cancelGenerationTask } from "@/services/api/task-center";
 import { CanvasProjectHeading, CanvasTopBar, type CanvasProjectView } from "./canvas-project-top-bar";
 import { useCanvasTransferStore } from "@/stores/canvas/use-canvas-transfer-store";
 import { createCanvasTransferHistory } from "@/lib/canvas/canvas-transfer-history";
+import { selectedProductionText } from "@/lib/canvas/production-selection";
 import { CanvasAssetView } from "@/components/canvas/canvas-asset-view";
 import type { CanvasAssetVersion } from "@/lib/canvas/canvas-asset-catalog";
 import { canDownloadCanvasNodeMedia } from "@/lib/canvas/canvas-media-download";
@@ -175,6 +177,7 @@ import { useGlobalAgentStore, type AgentInsertedNode } from "@/stores/use-global
 import { useCanvasActiveTasks } from "./use-canvas-active-tasks";
 import { useCanvasStyleWorkflow } from "./use-canvas-style-workflow";
 import { useCanvasPrevis } from "./use-canvas-previs";
+import { previsPreviewRequestKey, type PrevisPreviewRequest } from "@/lib/canvas/previs/previs-preview";
 import { useCanvasGeneration } from "./use-canvas-generation";
 import { useCanvasGenerationBatches } from "./use-canvas-generation-batches";
 import { useCanvasBatchTable } from "./use-canvas-batch-table";
@@ -218,6 +221,7 @@ import { ART_CRITIQUE_NODE_TYPE } from "@/lib/art-critique/contracts";
 import { copyImageToSystemClipboard } from "./canvas-clipboard";
 
 const CanvasPrevisWorkbench = lazy(() => import("@/components/canvas/previs/canvas-previs-workbench").then((module) => ({ default: module.CanvasPrevisWorkbench })));
+const CanvasDirectorWorkbench = lazy(() => import("@/components/canvas/previs/canvas-director-workbench").then((module) => ({ default: module.CanvasDirectorWorkbench })));
 const CanvasDrawingEditorModal = lazy(() => import("@/components/canvas/canvas-drawing-editor-modal").then((module) => ({ default: module.CanvasDrawingEditorModal })));
 
 const CanvasTextEditorModal = lazy(() => import("@/components/canvas/canvas-text-editor-modal").then((module) => ({ default: module.CanvasTextEditorModal })));
@@ -329,6 +333,7 @@ function CanvasViewportPage() {
     const [videoDraftFinalNodeId, setVideoDraftFinalNodeId] = useState<string | null>(null);
     const [textEditorNodeId, setTextEditorNodeId] = useState<string | null>(null);
     const [characterReferenceNodeId, setCharacterReferenceNodeId] = useState<string | null>(null);
+    const [characterReferenceInitialTab, setCharacterReferenceInitialTab] = useState<"profile" | "dressing">("profile");
     const [characterLibraryOpen, setCharacterLibraryOpen] = useState(false);
     const [characterLibraryPosition, setCharacterLibraryPosition] = useState<Position | undefined>();
     const [drawingNodeId, setDrawingNodeId] = useState<string | null>(null);
@@ -348,6 +353,17 @@ function CanvasViewportPage() {
     const [scriptScrollTopById, setScriptScrollTopById] = useState<Record<string, number>>({});
     const [batchScrollById, setBatchScrollById] = useState<Record<string, BatchScroll>>({});
     const [previsNodeId, setPrevisNodeId] = useState<string | null>(null);
+    // 回退只属于当前画布的一次打开，同名场景或节点也不能跨会话复用。
+    const [legacyDirectorEntry, setLegacyDirectorEntry] = useState<{ canvasId: string; nodeId: string; sceneId: string } | null>(null);
+    useEffect(() => setLegacyDirectorEntry(null), [projectId, previsNodeId]);
+    const [directorPreviewRequest, setDirectorPreviewRequest] = useState<PrevisPreviewRequest | null>(null);
+    const pendingDirectorPreview = useRef<PrevisPreviewRequest | null>(null);
+    const handledDirectorPreviews = useRef(new Set<string>());
+    useEffect(() => {
+        setDirectorPreviewRequest(null);
+        pendingDirectorPreview.current = null;
+        handledDirectorPreviews.current.clear();
+    }, [projectId, canvasStorageScope]);
     const [dramaPrevisEntry, setDramaPrevisEntry] = useState<{ nodeId: string; mode: "layout" | "animate" } | null>(null);
     const [libTVImportOpen, setLibTVImportOpen] = useState(false);
     const [titleEditing, setTitleEditing] = useState(false);
@@ -355,6 +371,7 @@ function CanvasViewportPage() {
     const [shortcutRequestNonce, setShortcutRequestNonce] = useState(0);
     const [cinematicAgentEntry, setCinematicAgentEntry] = useState(false);
     const { assistantOpen, closeAgent, openAgent: openAssistant } = useCanvasAssistantVisibility();
+    const agentDock = useAgentPanelDock();
     const agentMentionReferences = useMemo(() => buildCanvasAgentMentionReferences(nodes), [nodes]);
 
     const savedProject = useCanvasStore((state) => state.projects.some((project) => project.id === projectId));
@@ -490,12 +507,8 @@ function CanvasViewportPage() {
     });
 
     const openAgent = useCallback(() => {
-        if (workspaceTeamId) {
-            void message.info("当前空间尚未开放 Agent");
-            return;
-        }
         openAssistant();
-    }, [message, openAssistant]);
+    }, [openAssistant]);
 
     const sendSelectionToAgent = useCallback(
         (nodeId?: string) => {
@@ -562,6 +575,27 @@ function CanvasViewportPage() {
         [persistLocalEdits, projectId, setConnections, setNodes],
     );
     const linkedProjectId = shortDramaEnabled ? currentProject?.projectId || "" : "";
+    const [automaticDramaBusy, setAutomaticDramaBusy] = useState(false);
+    const automaticDramaBlocked = Boolean(workspaceTeamId || currentProject?.projectId);
+    const startAutomaticDrama = async () => {
+        if (automaticDramaBlocked || automaticDramaBusy) return;
+        const text = selectedProductionText(nodesRef.current, selectedNodeIdsRef.current);
+        if (!text) {
+            message.warning("请先选择包含正文的文本节点");
+            return;
+        }
+        setAutomaticDramaBusy(true);
+        try {
+            const saved = await saveCanvasProject({ requireRemote: true });
+            if (!saved) {
+                message.error("画布尚未保存到服务端，请重试保存后再开始自动制作");
+                return;
+            }
+            navigate("/projects/new?production=1", { state: { prefill: { text, name: currentProject?.title || "画布短剧", canvasId: projectId } } });
+        } finally {
+            setAutomaticDramaBusy(false);
+        }
+    };
     const linkedProjectQuery = useQuery({ queryKey: ["project", linkedProjectId], queryFn: () => getProject(linkedProjectId), enabled: Boolean(linkedProjectId) });
     const refetchLinkedProject = linkedProjectQuery.refetch;
     const archiveNodesToLinkedFolder = useCallback(
@@ -1255,6 +1289,7 @@ function CanvasViewportPage() {
                 setDialogNodeId(null);
             } else if (node.type === CanvasNodeType.Text && node.metadata?.workflowKind === "character" && (node.metadata.characterAssetId || node.metadata.officialAssetId)) {
                 setDialogNodeId(null);
+                setCharacterReferenceInitialTab("profile");
                 setCharacterReferenceNodeId(node.id);
             } else if (node.type === CanvasNodeType.Text) {
                 setDialogNodeId(node.id);
@@ -1692,7 +1727,7 @@ function CanvasViewportPage() {
     const frameNode = frameDialogNodeId ? nodeById.get(frameDialogNodeId) || null : null;
     const segmentNode = segmentDialogNodeId ? nodeById.get(segmentDialogNodeId) || null : null;
     const videoProcessingNode = videoProcessingDialog ? nodeById.get(videoProcessingDialog.nodeId) || null : null;
-    const videoProcessingModels = useMemo(() => ({ enhance: listVideoProcessingModels(effectiveConfig, "enhance"), depth: listVideoProcessingModels(effectiveConfig, "depth") }), [effectiveConfig]);
+    const videoProcessingModels = useMemo(() => Object.fromEntries(videoProcessingTools.map((tool) => [tool.operation, listVideoProcessingModels(effectiveConfig, tool.operation)])), [effectiveConfig]);
     const textEditorNode = textEditorNodeId ? nodeById.get(textEditorNodeId) || null : null;
     const characterReferenceNode = characterReferenceNodeId ? nodeById.get(characterReferenceNodeId) || null : null;
     const drawingNode = drawingNodeId ? nodeById.get(drawingNodeId) || null : null;
@@ -1715,6 +1750,7 @@ function CanvasViewportPage() {
         setDialogNodeId(null);
         setToolbarNodeId(null);
         if (node.metadata?.workflowKind === "character" && (node.metadata.characterAssetId || node.metadata.officialAssetId)) {
+            setCharacterReferenceInitialTab("profile");
             setCharacterReferenceNodeId(node.id);
             return;
         }
@@ -1866,6 +1902,40 @@ function CanvasViewportPage() {
         setDramaPrevisEntry({ nodeId, mode: editor === "timeline" ? "animate" : "layout" });
         setPrevisNodeId(nodeId);
     };
+
+    useEffect(() => {
+        const receive = (event: Event) => {
+            const request = (event as CustomEvent<PrevisPreviewRequest>).detail;
+            if (getActiveUserScope() !== canvasStorageScope) return;
+            if (!request || request.execution !== "browser_director_desk" || request.canvasId !== projectId) return;
+            const key = `${projectId}:${previsPreviewRequestKey(request)}`;
+            if (handledDirectorPreviews.current.has(key)) return;
+            handledDirectorPreviews.current.add(key);
+            if (handledDirectorPreviews.current.size > 64) handledDirectorPreviews.current.delete(handledDirectorPreviews.current.values().next().value!);
+            if (pendingDirectorPreview.current) {
+                message.info("已有 Agent 预演正在准备，当前请求未启动；完成后可重新请求");
+                return;
+            }
+            const scene = useCanvasStore
+                .getState()
+                .projects.find((item) => item.id === projectId)
+                ?.previsScenes.find((item) => item.id === request.sceneId);
+            const source = nodesRef.current.find((item) => item.metadata?.previsSceneId === request.sceneId && item.metadata?.previsShotId === request.shotId);
+            if (!scene?.directorDocument || scene.activeShotId !== request.shotId || !source) {
+                message.error("Agent 原生预演未启动：镜头或工程已变化，请重新读取场景后请求");
+                return;
+            }
+            if (previsNodeId && previsNodeId !== source.id) {
+                message.warning("正在编辑其他镜头，请先关闭当前导演台，再请求该镜头预演");
+                return;
+            }
+            pendingDirectorPreview.current = request;
+            setDirectorPreviewRequest(request);
+            setPrevisNodeId(source.id);
+        };
+        window.addEventListener("previs:preview-requested", receive);
+        return () => window.removeEventListener("previs:preview-requested", receive);
+    }, [projectId, canvasStorageScope, previsNodeId, message]);
 
     const {
         activateStep: activateShortDramaStep,
@@ -2536,7 +2606,15 @@ function CanvasViewportPage() {
     const renderCanvasNodeContent = useCallback(
         (contentNode: CanvasNodeData) => {
             if (contentNode.metadata?.workflowKind === "character" && (contentNode.metadata.characterAssetId || contentNode.metadata.officialAssetId)) {
-                return <CanvasCharacterReferenceNodeContent node={contentNode} />;
+                return (
+                    <CanvasCharacterReferenceNodeContent
+                        node={contentNode}
+                        onOpenDressing={() => {
+                            setCharacterReferenceInitialTab("dressing");
+                            setCharacterReferenceNodeId(contentNode.id);
+                        }}
+                    />
+                );
             }
             if (contentNode.metadata?.workflowKind === "styleboard" && !contentNode.metadata.content) {
                 return <CanvasStylePlaceholderNodeContent onChoose={() => setStylePickerOpen(true)} />;
@@ -3023,6 +3101,7 @@ function CanvasViewportPage() {
         publishAgentCanvas({
             canvasId: projectId,
             hasCloudRevision,
+            worldWorkbenchOpen: Boolean(previsNodeId && activePrevisScene),
             domainProjectId: currentProject?.projectId,
             canvasNodes: nodes,
             runningNodeId,
@@ -3042,6 +3121,8 @@ function CanvasViewportPage() {
         projectLoaded,
         projectId,
         hasCloudRevision,
+        previsNodeId,
+        activePrevisScene,
         currentProject?.projectId,
         nodes,
         runningNodeId,
@@ -3189,6 +3270,10 @@ function CanvasViewportPage() {
                                     shortcutRequestNonce={shortcutRequestNonce}
                                     onOpenSearch={() => setNodeSearchOpen(true)}
                                     onEnterFocusMode={enterFocusMode}
+                                    onAutomaticDrama={shortDramaEnabled || workspaceTeamId ? () => void startAutomaticDrama() : undefined}
+                                    automaticDramaDisabled={automaticDramaBlocked}
+                                    automaticDramaBusy={automaticDramaBusy}
+                                    automaticDramaHint={workspaceTeamId ? "团队画布暂不支持自动短剧生产" : currentProject?.projectId ? "此画布已关联项目，请在原项目中管理生产" : undefined}
                                     shortDramaGuide={shortDramaGuide}
                                 />
                             ) : null}
@@ -3635,8 +3720,11 @@ function CanvasViewportPage() {
                                 }}
                                 onRemakeVideo={remakeVideo}
                                 onTrimVideoSegments={openVideoSegmentExtractor}
-                                onEnhanceVideo={videoProcessingModels.enhance.length ? (node) => openVideoProcessing(node, "enhance") : undefined}
-                                onDepthVideo={videoProcessingModels.depth.length ? (node) => openVideoProcessing(node, "depth") : undefined}
+                                onProcessVideo={(node, operation) => {
+                                    const tool = mediaToolForOperation(operation);
+                                    if (tool) openVideoProcessing(node, tool.operation);
+                                }}
+                                canProcessVideo={(operation) => Boolean(videoProcessingModels[operation]?.length)}
                                 onVersions={(node) => setMediaVersionNodeId(node.id)}
                                 onAdoptToDrama={drama.active ? drama.openAdopt : undefined}
                                 onRefreshFromDrama={toolbarNode && drama.staleNodeIds.has(toolbarNode.id) ? drama.refreshNode : undefined}
@@ -3787,22 +3875,14 @@ function CanvasViewportPage() {
                                 />
                             ) : null}
 
-                            {videoProcessingNode && videoProcessingDialog?.operation === "enhance" ? (
-                                <CanvasVideoEnhanceDialog
+                            {videoProcessingNode && videoProcessingDialog ? (
+                                <CanvasVideoProcessingDialog
                                     node={videoProcessingNode}
                                     open
                                     config={effectiveConfig}
+                                    operation={videoProcessingDialog.operation}
                                     onClose={() => setVideoProcessingDialog(null)}
-                                    onConfirm={(params) => void processVideoNode(videoProcessingNode, { operation: "enhance", params })}
-                                />
-                            ) : null}
-                            {videoProcessingNode && videoProcessingDialog?.operation === "depth" ? (
-                                <CanvasVideoDepthDialog
-                                    node={videoProcessingNode}
-                                    open
-                                    config={effectiveConfig}
-                                    onClose={() => setVideoProcessingDialog(null)}
-                                    onConfirm={(params) => void processVideoNode(videoProcessingNode, { operation: "depth", params })}
+                                    onConfirm={(params) => void processVideoNode(videoProcessingNode, { operation: videoProcessingDialog.operation, params })}
                                 />
                             ) : null}
 
@@ -3811,7 +3891,8 @@ function CanvasViewportPage() {
                                 canvasNodes={nodes}
                                 open={Boolean(characterReferenceNode)}
                                 onClose={() => setCharacterReferenceNodeId(null)}
-                                onUpdated={(detail) => setNodes((current) => refreshCanvasCharacterReferenceNodes(current, [{ ...detail.asset, character: detail.character }]))}
+                                initialTab={characterReferenceInitialTab}
+                                onUpdated={(detail, outfitId) => setNodes((current) => refreshCanvasCharacterReferenceNodes(current, [{ ...detail.asset, character: detail.character }], { nodeId: characterReferenceNodeId || undefined, outfitId }))}
                             />
 
                             {textEditorNode ? (
@@ -4003,23 +4084,85 @@ function CanvasViewportPage() {
                                         </div>
                                     }
                                 >
-                                    <CanvasPrevisWorkbench
-                                        open
-                                        canvasId={projectId}
-                                        scene={activePrevisScene}
-                                        imageNodes={nodes.filter((node) => node.type === CanvasNodeType.Image && Boolean(node.metadata?.content || node.metadata?.storageKey))}
-                                        initialMode={dramaPrevisEntry?.nodeId === previsNodeId ? dramaPrevisEntry.mode : undefined}
-                                        onClose={() => {
-                                            setPrevisNodeId(null);
-                                            setDramaPrevisEntry(null);
-                                        }}
-                                        onChange={savePrevisScene}
-                                        onApply={applyPrevisOutput}
-                                        onAddToCanvas={addPrevisToCanvas}
-                                        onDeleteImageNode={(nodeId) => deleteNodes(new Set([nodeId]))}
-                                        onFlush={() => flushCanvasStorePersistence()}
-                                        onboardingScope={previsOnboardingScope}
-                                    />
+                                    {activePrevisScene.directorDocument ||
+                                    ((legacyDirectorEntry?.canvasId !== projectId || legacyDirectorEntry?.nodeId !== previsNodeId || legacyDirectorEntry?.sceneId !== activePrevisScene.id) && searchParams.get("director") !== "legacy") ? (
+                                        <CanvasDirectorWorkbench
+                                            canvasId={projectId}
+                                            previewRequest={directorPreviewRequest}
+                                            onPreviewConsumed={() => {
+                                                pendingDirectorPreview.current = null;
+                                                setDirectorPreviewRequest(null);
+                                            }}
+                                            scene={activePrevisScene}
+                                            onOpenLegacy={activePrevisScene.directorDocument ? undefined : () => setLegacyDirectorEntry({ canvasId: projectId, nodeId: previsNodeId, sceneId: activePrevisScene.id })}
+                                            theme={canvasAppearanceBaseTheme(canvasAppearance, colorTheme)}
+                                            readScene={() =>
+                                                useCanvasStore
+                                                    .getState()
+                                                    .projects.find((item) => item.id === projectId)
+                                                    ?.previsScenes?.find((item) => item.id === activePrevisScene.id) ?? null
+                                            }
+                                            onClose={() => {
+                                                pendingDirectorPreview.current = null;
+                                                setDirectorPreviewRequest(null);
+                                                setPrevisNodeId(null);
+                                                setLegacyDirectorEntry(null);
+                                                setDramaPrevisEntry(null);
+                                            }}
+                                            onChange={savePrevisScene}
+                                            onApply={applyPrevisOutput}
+                                            onAddToCanvas={addPrevisToCanvas}
+                                            onFlush={async () => {
+                                                await persistLocalEdits();
+                                                await prepareCanvasForCloudAction(projectId);
+                                            }}
+                                            saveLabel="已保存到服务端"
+                                            onAgentContext={({ sceneId, shotId, entityId }) => {
+                                                const selection = new Set([previsNodeId]);
+                                                selectedNodeIdsRef.current = selection;
+                                                setSelectedNodeIds(selection);
+                                                setAgentPrefillRequest((current) => ({
+                                                    id: (current?.id ?? 0) + 1,
+                                                    text: `当前导演工程 sceneId=${sceneId}，镜头 shotId=${shotId}${entityId ? `，选中对象 entityId=${entityId}` : ""}。请先读取该工程，再按我的要求操作。\n`,
+                                                }));
+                                            }}
+                                            agent={{
+                                                open: assistantOpen,
+                                                dockWidth: agentDock.active ? agentDock.width : 0,
+                                                onToggle: () => (assistantOpen ? closeAgent() : openAgent()),
+                                            }}
+                                        />
+                                    ) : (
+                                        <CanvasPrevisWorkbench
+                                            open
+                                            canvasId={projectId}
+                                            scene={activePrevisScene}
+                                            imageNodes={nodes.filter((node) => node.type === CanvasNodeType.Image && Boolean(node.metadata?.content || node.metadata?.storageKey))}
+                                            initialMode={dramaPrevisEntry?.nodeId === previsNodeId ? dramaPrevisEntry.mode : undefined}
+                                            onClose={() => {
+                                                setPrevisNodeId(null);
+                                                setLegacyDirectorEntry(null);
+                                                setDramaPrevisEntry(null);
+                                            }}
+                                            onChange={savePrevisScene}
+                                            onApply={applyPrevisOutput}
+                                            onAddToCanvas={addPrevisToCanvas}
+                                            onDeleteImageNode={(nodeId) => deleteNodes(new Set([nodeId]))}
+                                            onFlush={() => flushCanvasStorePersistence()}
+                                            onboardingScope={previsOnboardingScope}
+                                            agent={{
+                                                open: assistantOpen,
+                                                dockWidth: agentDock.active ? agentDock.width : 0,
+                                                onToggle: () => {
+                                                    if (assistantOpen) closeAgent();
+                                                    else {
+                                                        setSelectedNodeIds(new Set([previsNodeId]));
+                                                        openAgent();
+                                                    }
+                                                },
+                                            }}
+                                        />
+                                    )}
                                 </Suspense>
                             ) : null}
 

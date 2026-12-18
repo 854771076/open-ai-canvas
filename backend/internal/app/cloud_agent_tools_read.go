@@ -125,7 +125,7 @@ func cloudAgentReadCacheKeyForState(repo *repository.Repository, userID string, 
 	switch agenttool.Of(call.Function.Name).CacheScope {
 	case agenttool.CacheCanvasRevision:
 		if repo != nil {
-			if canvas, err := repo.CanvasProjectForUser(userID, state.Request.CanvasID); err == nil && canvas != nil {
+			if canvas, err := cloudAgentCanvas(repo, userID, state.Request.CanvasID); err == nil && canvas != nil {
 				return fmt.Sprintf("%s:canvas-revision:%d", key, canvas.Revision)
 			}
 		}
@@ -143,6 +143,12 @@ func cloudAgentReadCacheKeyForState(repo *repository.Repository, userID string, 
 }
 
 func cloudAgentReadToolCached(repo *repository.Repository, userID string, state *cloudAgentRuntime, call cloudAgentCall, services ...*Service) (any, error) {
+	// 缓存只是减少读取，不能让已退出团队的成员继续读取共享画布。
+	if state != nil && state.Request.TeamCanvas {
+		if _, err := cloudAgentCanvasMetadata(repo, userID, state.Request.CanvasID); err != nil {
+			return nil, err
+		}
+	}
 	if err := cloudAgentRequireSkillToolAccess(repo, userID, call.Function.Name, services...); err != nil {
 		return nil, err
 	}
@@ -319,7 +325,7 @@ func cloudAgentRenderImageAnnotations(repo *repository.Repository, userID string
 	if len(args.Annotations) == 0 || len(args.Annotations) > 30 {
 		return nil, BadAuthRequest("标注数量必须在1到30之间")
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, state.Request.CanvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, state.Request.CanvasID)
 	if err != nil {
 		return nil, err
 	}

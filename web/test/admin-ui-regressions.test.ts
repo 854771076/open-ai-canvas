@@ -310,7 +310,8 @@ test("请求日志按记录时间展示，在排障视图直接显示作品尺�
     const processing = render("result", { status: "succeeded", statusCode: 200, providerStatus: "processing", requestKind: "create", capability: "image", mediaCount: 1 });
     expect(processing).toContain("处理中");
     expect(processing).not.toContain("生成 1 张图片");
-});
+    // 首次动态导入后台组件会加载 AntD，隔离 CI 环境可能超过默认的 5 秒。
+}, 30_000);
 
 test("request logs display user credit billing independently from upstream cost", async () => {
     const { getLogColumns } = await import("../src/pages/admin/logs/log-columns");

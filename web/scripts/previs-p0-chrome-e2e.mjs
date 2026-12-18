@@ -297,7 +297,8 @@ async function connectCdp(cdpPort) {
         // 目标必须"站稳"再点：AntD 弹窗/抽屉有约 200ms 入场动画，只要求相邻两次读数相同
         // 会在动画刚开始、坐标还没动的那一拍就下判定，真正派发鼠标事件时控件已经移位 ——
         // 点击落到遮罩上（mask.closable=false）就完全无效（"留在世界引擎" 曾这样偶发失败）。
-        const deadline = Date.now() + 8000;
+        // 并行回归的软件渲染首帧可能延后；持续检查真实命中与坐标稳定，不用合成点击绕过交互条件。
+        const deadline = Date.now() + 20000;
         let previous = null;
         let hovered = null;
         let stableSince = 0;
@@ -323,6 +324,20 @@ async function connectCdp(cdpPort) {
         }
         if (!box) {
             console.log(`      (click target not interactable: ${label})`);
+            const diagnostic = await evaluate(`(() => {
+                const el = ${locatorExpression};
+                if (!(el instanceof HTMLElement)) return { missing: true };
+                const rect = el.getBoundingClientRect();
+                const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+                const ancestors = [];
+                for (let node = el; node; node = node.parentElement) {
+                    const style = getComputedStyle(node);
+                    ancestors.push({ tag: node.tagName, class: node.className, opacity: style.opacity, display: style.display, visibility: style.visibility, pointerEvents: style.pointerEvents, animations: node.getAnimations().map(a => ({ pending: a.pending, playState: a.playState })) });
+                }
+                return { target: el.outerHTML.slice(0, 300), rect: rect.toJSON(), viewport: [innerWidth, innerHeight], hit: document.elementFromPoint(x, y)?.outerHTML.slice(0, 300), ancestors };
+            })()`);
+            // 点击失败保留遮挡、动画与坐标证据，不能把真实不可交互静默改成合成点击。
+            console.log(`      click diagnostic: ${JSON.stringify(diagnostic)}`);
             return false;
         }
         const point = { x: box.x, y: box.y, button: "left", pointerType: "mouse" };
@@ -397,7 +412,7 @@ async function openUnifiedWorkbench(cdp, label) {
 
 /** 使用当前产品流程从预设库加入一个真实道具，不依赖旧版快捷菜单。 */
 async function addProp(cdp, name, label) {
-    if (!(await cdp.click('[aria-label="场景对象列表"]'))) throw new Error(`${label}: 场景对象列表 button not clickable`);
+    await openScenePanel(cdp, label);
     if (!(await cdp.click('[aria-label="添加到场景"]'))) throw new Error(`${label}: 添加到场景 button not clickable`);
     if (!(await cdp.poll(`!!document.querySelector('.previs-add-dialog [role="tab"]')`, `${label} add dialog`, 10000))) throw new Error(`${label}: add dialog did not open`);
     if (!(await cdp.clickText("道具", '[role="tab"]'))) throw new Error(`${label}: 道具 tab not clickable`);
@@ -410,6 +425,13 @@ async function addProp(cdp, name, label) {
     const confirmLabel = `加入「${name}」`;
     if (!(await cdp.clickText(confirmLabel, ".previs-add-dialog__footer button"))) throw new Error(`${label}: ${confirmLabel} button not clickable`);
     if (!(await cdp.poll(`!!document.querySelector(${JSON.stringify(`[aria-label="删除 ${name}"]`)})`, `${label} prop row`, 20000))) throw new Error(`${label}: ${name} row did not appear`);
+}
+
+/** 场景导航可折叠，已经展开时不能再点一次把它收起。 */
+async function openScenePanel(cdp, label) {
+    const selector = '[data-director-panel="scene"]';
+    const expanded = await cdp.evaluate(`document.querySelector(${JSON.stringify(selector)})?.getAttribute('aria-pressed') === 'true'`);
+    if (!expanded && !(await cdp.click(selector))) throw new Error(`${label}: 场景面板 button not clickable`);
 }
 
 async function smokeWorkbench(cdp, baseUrl) {
@@ -442,7 +464,7 @@ async function smokeWorkbench(cdp, baseUrl) {
     // 使用真实产品 dock（FloatingDock）验证提示的 hover 与键盘触发，不能只验证按钮存在。
     const dockSelector = '[role="toolbar"][aria-label="世界引擎视口工具"]';
     assert(await cdp.poll(`!!document.querySelector(${JSON.stringify(dockSelector)})`, "previs dock", 10000), "A5b 世界引擎视口工具条已渲染");
-    assert(await cdp.evaluate(`!!document.querySelector('${dockSelector} [role="radiogroup"][aria-label="变换模式"] [role="radio"][aria-label="移动 (W)"]')`), "A5b 变换模式切换包含移动 (W)");
+    assert(await cdp.evaluate(`!!document.querySelector('${dockSelector} [role="radiogroup"][aria-label="变换模式"] [role="radio"][aria-label="移动 (2)"]')`), "A5b 变换模式切换包含移动 (2)");
     const tooltipButton = `${dockSelector} button[aria-label="适配全部对象 (A)"]`;
     const tooltipMode = await cdp.evaluate(`(() => {
         const button = document.querySelector(${JSON.stringify(tooltipButton)});
@@ -628,7 +650,7 @@ async function deleteWhileLoading(cdp, baseUrl) {
         const opened = await cdp.click('[data-testid="toggle-workbench"]');
         if (!opened) throw new Error("D: toggle-workbench not clickable");
         await openUnifiedWorkbench(cdp, "D");
-        if (!(await cdp.click('[aria-label="场景对象列表"]'))) throw new Error("D: 场景对象列表 button not clickable");
+        await openScenePanel(cdp, "D");
 
         const rowReady = await cdp.poll(`!!document.querySelector('[aria-label="删除 本地模型 repro triangle"]')`, "model row", 30000);
         assert(rowReady, "D1 model row present while load still in flight");
@@ -831,6 +853,20 @@ async function shotOutputs(cdp, baseUrl) {
         return !!fiber.ref.current;
     })()`);
     assert(setup, "G1 actual viewport capture handle available");
+    const roam = 'button[title="自由漫游：WASD 移动，Esc 退出"]';
+    if (!(await cdp.click(roam))) throw new Error("G: 漫游 button not clickable");
+    assert(await cdp.poll(`document.activeElement === document.querySelector('.previs-viewport-shell canvas')`, "navigation canvas focused"), "G1a 漫游接线启用并聚焦真实视口");
+    const beforeMove = await cdp.evaluate(`window.__previsCaptureTest.handle.readCameraTransform().position`);
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
+    try {
+        // 按实际相机位移等待，避免高负载时 350ms 内尚未完成一帧就释放按键而误判漫游失效。
+        await cdp.poll(`Math.hypot(...window.__previsCaptureTest.handle.readCameraTransform().position.map((value, index) => value - ${JSON.stringify(beforeMove)}[index])) > 0.1`, "navigation camera moved", 5000, 100);
+    } finally {
+        await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
+    }
+    const afterMove = await cdp.evaluate(`window.__previsCaptureTest.handle.readCameraTransform().position`);
+    assert(Math.hypot(...afterMove.map((value, index) => value - beforeMove[index])) > 0.1, "G1b WASD 经真实组件链路移动观察相机");
+    if (!(await cdp.click(roam))) throw new Error("G: 退出漫游 button not clickable");
     const result = await cdp.evaluate(`(async () => {
         const { handle, data, root, three } = window.__previsCaptureTest;
         const surface = handle.createShotSurface({ longEdge: 320, depthNear: 0, depthFar: 30 });
@@ -897,6 +933,8 @@ async function shotOutputs(cdp, baseUrl) {
     assert(recording.bytes > 0 && recording.width === 180 && recording.height === 320, "G6 recording is decodable at shot dimensions", JSON.stringify(recording));
     assert(recording.cancelled, "G7 recording cancellation rejects and releases session");
     const monitorButton = 'button[title^="投放到第二屏幕"]';
+    if (!(await cdp.click('[aria-label="导出与回写"]'))) throw new Error("G: 导出与回写 button not clickable");
+    await cdp.poll(`!!document.querySelector(${JSON.stringify(monitorButton)})`, "output drawer ready", 10000);
     await cdp.evaluate(`(() => { const open=window.open.bind(window);window.open=(...args)=>{const popup=open(...args);window.__previsPopup=popup;return popup;}; })()`);
     if (!(await cdp.click(monitorButton))) throw new Error("G: 第二屏监看 button not clickable");
     assert(await cdp.poll(`window.__previsPopup?.document.querySelector('canvas')?.width === 1080`, "monitor frame", 20000), "G8 monitor displays full portrait shot");

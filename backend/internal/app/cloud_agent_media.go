@@ -14,6 +14,8 @@ import (
 
 	"gorm.io/gorm"
 	"yingce/backend/internal/canvas"
+	"yingce/backend/internal/canvas/contract"
+	"yingce/backend/internal/canvas/mediatool"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
@@ -57,6 +59,12 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 	for _, item := range items {
 		selection := item["selection"].(map[string]any)
 		arguments := map[string]any{"mode": normalizeCapability(stringValue(item["capability"]))}
+		if intent != nil && intent.Operation != "" {
+			if definition, ok := mediatool.Lookup(intent.Operation); ok {
+				arguments["operation"] = definition.Operation
+				item["tool"] = definition
+			}
+		}
 		for key, value := range selection {
 			arguments[key] = value
 		}
@@ -67,7 +75,7 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 		"pricingUnit":        "credits",
 		"pricingScale":       CreditScale,
 		"pricingGuidance":    "所有价格字段 unitPriceMicrocredits 和 Token 单价均为微积分；1 积分 = 1,000,000 微积分。优先使用每个价格档的 priceCredits，不要自行猜测或移动小数点。报价、预算和用户回复统一使用 priceCredits / 积分。",
-		"generationGuidance": "复制 generationArguments，补 prompt 和 referenceNodeIds 即可；续用草稿传 nodeId，新节点 ID/标题/连线交执行器。规格默认省略；用户本轮要求改变时传支持值与 configurationChange，其他已有配置继承。不要传 parameters、binding、count 或 image_to_image。",
+		"generationGuidance": "复制 generationArguments，补 prompt；续用草稿传 nodeId，基于原片改新版本必传 inheritFromNodeId，省略 referenceNodeIds 继承原引用，[] 清空。新节点 ID/标题/连线交执行器。只有无基线的全新创作采用模型默认；有基线时规格继承，用户本轮改规格才传支持值与 configurationChange。不要传 parameters、binding、count 或 image_to_image。",
 	}, nil
 }
 
@@ -102,6 +110,7 @@ func cloudAgentChannelPriceTiersWithCredits(tiers []PublicChannelModelPriceTier)
 func (s *Service) cloudAgentModelIntent(userID, canvasID, arguments string) (*ModelRequestIntent, error) {
 	var a struct {
 		Mode               string                        `json:"mode"`
+		Operation          string                        `json:"operation"`
 		AudioMode          string                        `json:"audioMode"`
 		AudioVoiceBindings []cloudAgentAudioVoiceBinding `json:"audioVoiceBindings"`
 		ReferenceNodeIDs   []string                      `json:"referenceNodeIds"`
@@ -115,7 +124,7 @@ func (s *Service) cloudAgentModelIntent(userID, canvasID, arguments string) (*Mo
 	if !cloudAgentGenerationModeSupported(a.Mode) || len(a.ReferenceNodeIDs) > 16 {
 		return nil, BadAuthRequest("请指定支持的生成模式，参考节点最多16个")
 	}
-	canvas, err := s.repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(s.repo, userID, canvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -153,6 +162,16 @@ func (s *Service) cloudAgentModelIntent(userID, canvasID, arguments string) (*Mo
 		// 查询目录时尚未选择模型；先按真实输入筛选，再按各模型的操作合同匹配。
 		operation = ""
 	}
+	if a.Operation != "" {
+		definition, ok := mediatool.Lookup(a.Operation)
+		if !ok || a.Mode != definition.Mode {
+			return nil, BadAuthRequest("未知或不适用的媒体处理操作")
+		}
+		if lenAnySlice(refs["referenceVideos"]) != definition.Input.Count || lenAnySlice(refs["referenceImages"])+lenAnySlice(refs["referenceAudios"]) != 0 {
+			return nil, BadAuthRequest("视频处理需要且只能引用一个源视频")
+		}
+		operation = a.Operation
+	}
 	intent := ModelRequestIntentFromTaskInput(refs, "canvas_"+a.Mode, operation)
 	if a.Mode == "audio" {
 		mode := a.AudioMode
@@ -169,6 +188,11 @@ func (s *Service) cloudAgentModelIntent(userID, canvasID, arguments string) (*Mo
 
 type cloudAgentMediaArgs struct {
 	imageCount                 *int
+	Operation                  string                              `json:"operation,omitempty"`
+	ProcessingParameters       *mediatool.Parameters               `json:"processingParameters,omitempty"`
+	InheritFromNodeID          string                              `json:"inheritFromNodeId,omitempty"`
+	InheritanceTaskID          string                              `json:"-"`
+	InheritedOptions           *contract.Options                   `json:"-"`
 	ConfigurationChange        *cloudAgentMediaConfigurationChange `json:"configurationChange,omitempty"`
 	Prepared                   *cloudAgentPreparedMedia            `json:"-"`
 	DraftRunID                 string                              `json:"-"`
@@ -394,7 +418,7 @@ func cloudAgentReference(repo *repository.Repository, userID string, node map[st
 	if !strings.HasPrefix(key, "resource:") {
 		return nil, "", BadAuthRequest("参考资产尚未保存到账号资源库，请先上传；不能用外部地址代替")
 	}
-	resource, err := repo.ResourceForUser(userID, strings.TrimPrefix(key, "resource:"))
+	resource, err := cloudAgentResource(repo, userID, strings.TrimPrefix(key, "resource:"))
 	if err != nil {
 		return nil, "", BadAuthRequest("参考资产不存在或不属于当前用户")
 	}
@@ -488,7 +512,7 @@ func cloudAgentWrapMediaAdmissionError(err error) error {
 }
 
 func cloudAgentMediaDocument(repo *repository.Repository, userID, canvasID string, args *cloudAgentMediaArgs, transient ...map[string]cloudAgentTransientReference) (*model.CanvasProject, map[string]any, map[string]any, error) {
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -686,7 +710,21 @@ func validateCloudAgentMediaShape(a cloudAgentMediaArgs, state *cloudAgentRuntim
 			return cloudAgentFieldError(fmt.Sprintf("referenceTransientIds[%d]", i), "invalid_value", cloudAgentSafeToolError(err))
 		}
 	}
-	if strings.TrimSpace(a.Prompt) == "" {
+	if a.Operation != "" {
+		definition, ok := mediatool.Lookup(a.Operation)
+		if !ok || definition.Mode != a.Mode {
+			return cloudAgentFieldError("operation", "unsupported_value", "未知或不适用的媒体处理操作")
+		}
+		if err := mediatool.ValidateParameters(a.Operation, a.ProcessingParameters); err != nil {
+			return cloudAgentFieldError("processingParameters", "invalid_value", err.Error())
+		}
+		if a.Size != "" || a.VideoGenerateAudio != nil || a.VideoWatermark != nil || a.VideoArkPrivateAssetUpload != nil || a.VideoStartFrameNodeID != "" || a.VideoEndFrameNodeID != "" || a.SourceNodeID != "" || len(a.ReferenceTransientIDs) > 0 {
+			return cloudAgentFieldError("operation", "invalid_combination", "视频处理只接受一个源视频及工具声明的公开参数")
+		}
+	} else if a.ProcessingParameters != nil {
+		return cloudAgentFieldError("operation", "required", "处理参数必须指定处理操作")
+	}
+	if strings.TrimSpace(a.Prompt) == "" && a.Operation == "" {
 		return cloudAgentFieldError("prompt", "required", "生成提示词不能为空，请补充完整提示词")
 	}
 	if strings.TrimSpace(a.Title) == "" || utf8.RuneCountInString(a.Title) > 240 {
@@ -817,7 +855,7 @@ func (s *Service) fillCloudAgentMediaSnapshotHash(userID, canvasID string, a *cl
 	if a == nil || strings.TrimSpace(a.SnapshotHash) != "" {
 		return nil
 	}
-	canvas, err := s.repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(s.repo, userID, canvasID)
 	if err != nil {
 		return err
 	}
@@ -864,7 +902,18 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 		time.Now().Before(state.AutoPreparedMedia.Quote.ExpiresAt) {
 		a.Prepared = state.AutoPreparedMedia
 	}
+	if state.Approval == nil || a.Prepared != nil {
+		if err := s.restoreCloudAgentProcessingDraft(run.UserID, state.Request.CanvasID, &a); err != nil {
+			return CreateTaskRequest{}, nil, err
+		}
+	}
+	if err := s.resolveCloudAgentMediaSource(run, state, call, &a); err != nil {
+		return CreateTaskRequest{}, nil, err
+	}
 	if err := s.fillCloudAgentMediaSnapshotHash(run.UserID, state.Request.CanvasID, &a); err != nil {
+		return CreateTaskRequest{}, nil, err
+	}
+	if err := s.inheritCloudAgentMediaConfiguration(run.UserID, state.Request.CanvasID, &a, call.Function.Arguments); err != nil {
 		return CreateTaskRequest{}, nil, err
 	}
 	a.dramaService = s
@@ -957,10 +1006,13 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 	if a.ChannelID != "" {
 		config["channelId"], config["channelModelKey"], config["model"] = a.ChannelID, a.ChannelModelKey, a.ChannelModelKey
 	}
-	if a.Mode == "video" && a.VideoArkPrivateAssetUpload != nil {
-		config["videoArkPrivateAssetUpload"] = strconv.FormatBool(*a.VideoArkPrivateAssetUpload)
-	}
 	metadata := map[string]any{"nodeId": a.NodeID, "source": "cloud_agent"}
+	if a.Operation != "" {
+		metadata["operation"], metadata["processingParameters"] = a.Operation, a.ProcessingParameters
+	}
+	if a.InheritFromNodeID != "" {
+		metadata["inheritFromNodeId"] = a.InheritFromNodeID
+	}
 	if a.Mode == "audio" && len(a.AudioVoiceBindings) > 0 {
 		metadata["audioVoiceBindings"] = a.AudioVoiceBindings
 	}
@@ -1022,7 +1074,15 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 	for id, ref := range state.TransientReferences {
 		transientSnapshot[id] = ref
 	}
-	return CreateTaskRequest{ProjectID: state.Request.CanvasID, Type: "canvas_" + a.Mode, Operation: operation, Prompt: a.Prompt, LogicalModelID: a.LogicalModelID, Model: a.ChannelModelKey, Input: input}, &cloudAgentMediaPlan{Args: a, CallID: call.ID, TransientReferences: transientSnapshot, Prepared: a.Prepared}, nil
+	request := CreateTaskRequest{ProjectID: state.Request.CanvasID, Type: "canvas_" + a.Mode, Operation: operation, Prompt: a.Prompt, LogicalModelID: a.LogicalModelID, Model: a.ChannelModelKey, Input: input}
+	if teamID, team := model.TeamIDFromContentKey(canvas.UserID); team {
+		// 审批前的无扣费准入也必须按团队内容和付款身份核验，不能等正式提交时才切换。
+		request.workspace, err = s.teamTaskContext(run.UserID, teamID)
+		if err != nil {
+			return CreateTaskRequest{}, nil, err
+		}
+	}
+	return request, &cloudAgentMediaPlan{Args: a, CallID: call.ID, TransientReferences: transientSnapshot, Prepared: a.Prepared}, nil
 }
 
 // applyCloudAgentResolvedMediaDefaults makes the result of the dry admission
@@ -1045,8 +1105,8 @@ func applyCloudAgentResolvedMediaDefaults(req *CreateTaskRequest, plan *cloudAge
 	// Compare against intent, not req.Input: task admission may normalize that
 	// map in place. Never erase an explicit or inherited choice before checking.
 	requested := cloudAgentMediaOptions(plan.Args).TaskConfig()
-	if plan.Args.VideoArkPrivateAssetUpload != nil {
-		requested["videoArkPrivateAssetUpload"] = strconv.FormatBool(*plan.Args.VideoArkPrivateAssetUpload)
+	if plan.Args.Operation != "" {
+		delete(requested, "videoSeconds")
 	}
 	if err := validateCloudAgentResolvedMediaOptions(requested, input); err != nil {
 		return err
@@ -1095,6 +1155,16 @@ func applyCloudAgentResolvedMediaDefaults(req *CreateTaskRequest, plan *cloudAge
 		}
 	}
 	plan.Args.Prepared = nil
+	if plan.Args.Operation != "" {
+		metadata, _ := input["metadata"].(map[string]any)
+		encoded, _ := json.Marshal(metadata["processingParameters"])
+		parameters := &mediatool.Parameters{}
+		if err := json.Unmarshal(encoded, parameters); err != nil {
+			return err
+		}
+		plan.Args.ProcessingParameters = parameters
+		plan.Args.Prompt = stringValue(input["prompt"])
+	}
 	req.Input = input
 	req.Prompt = stringValue(input["prompt"])
 	return nil
@@ -1128,7 +1198,7 @@ func saveCloudAgentDocument(repo *repository.Repository, project *model.CanvasPr
 	if err != nil {
 		return err
 	}
-	latest, err := repo.CanvasProjectForUser(project.UserID, project.ID)
+	latest, err := cloudAgentCanvas(repo, project.UserID, project.ID)
 	if err != nil {
 		return err
 	}
@@ -1241,6 +1311,9 @@ func createCloudAgentMediaNode(repo *repository.Repository, userID, canvasID str
 		return err
 	}
 	meta["status"], meta["agentDraftRunId"], meta["referenceNodeIds"] = "idle", a.DraftRunID, a.ReferenceNodeIDs
+	if a.InheritFromNodeID != "" {
+		meta["inheritFromNodeId"] = a.InheritFromNodeID
+	}
 	if a.Mode == "video" {
 		meta["videoStartFrameNodeId"], meta["videoEndFrameNodeId"] = a.VideoStartFrameNodeID, a.VideoEndFrameNodeID
 		if a.dramaVideo != nil {
@@ -1324,20 +1397,28 @@ type cloudAgentMediaWritebackError struct {
 func (e *cloudAgentMediaWritebackError) Unwrap() error { return e.error }
 
 func completeCloudAgentMediaNode(repo *repository.Repository, userID, canvasID, targetNodeID string, task *model.Task, policy RuntimePolicySetting) (string, error) {
+	contentOwner, err := taskContentOwner(task)
+	if err != nil {
+		return "", err
+	}
 	if validateCloudAgentID(targetNodeID, "生成节点ID", 80) != nil {
 		return "", &cloudAgentMediaWritebackError{error: creationConflict("任务缺少有效的目标节点记录，未回写画布"), reason: "target_node_unknown"}
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return "", &cloudAgentMediaWritebackError{error: creationConflict("目标画布不存在或已不可访问，未回写任务状态"), reason: "canvas_unavailable"}
 		}
 		return "", err
 	}
+	if canvas.UserID != contentOwner {
+		return "", creationConflict("任务产物与目标画布的内容归属不一致")
+	}
 	doc, err := creationDocument(canvas.PayloadJSON)
 	if err != nil {
 		return "", err
 	}
+	beforeHash := cloudAgentCanvasHash(doc)
 	for _, node := range creationMaps(doc["nodes"]) {
 		if stringValue(node["id"]) != targetNodeID {
 			continue
@@ -1351,7 +1432,7 @@ func completeCloudAgentMediaNode(repo *repository.Repository, userID, canvasID, 
 		meta["errorDetails"] = cloudAgentSafeMediaTaskError(task)
 		if task.Status == model.TaskStatusSucceeded {
 			id, _ := taskOutputResource(task.ResultJSON, task.Type)
-			resource, e := repo.ResourceForUser(userID, id)
+			resource, e := repo.ResourceForUser(contentOwner, id)
 			if e != nil || resource.Status != "ready" || !strings.HasPrefix(resource.MimeType, stringValue(node["type"])+"/") {
 				meta["status"] = "error"
 				meta["errorDetails"] = "生成结果没有可用的账号资源，未写入媒体地址"
@@ -1364,7 +1445,7 @@ func completeCloudAgentMediaNode(repo *repository.Repository, userID, canvasID, 
 			// 完成交易已登记的首个产物，与 Agent 回写的首个资源共用身份。
 			assetID := generationMediaAssetID(task.ID, 0)
 			delete(meta, "assetId")
-			if _, err := repo.AssetForUser(userID, assetID); err == nil {
+			if _, err := repo.AssetForUser(contentOwner, assetID); err == nil {
 				meta["assetId"] = assetID
 			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return "", err
@@ -1376,6 +1457,9 @@ func completeCloudAgentMediaNode(repo *repository.Repository, userID, canvasID, 
 				}
 			}
 			delete(meta, "errorDetails")
+		}
+		if cloudAgentCanvasHash(doc) == beforeHash {
+			return stringValue(node["id"]), nil
 		}
 		return stringValue(node["id"]), saveCloudAgentDocument(repo, canvas, doc, policy)
 	}

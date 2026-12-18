@@ -52,6 +52,9 @@ func applyDramaCastImageFields(cast *model.DramaCast, prompt, styleID, styleName
 }
 
 func (s *Service) CreateDramaCast(userID, projectID string, req CreateDramaCastRequest) (model.DramaCast, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return model.DramaCast{}, err
+	}
 	project, _, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return model.DramaCast{}, err

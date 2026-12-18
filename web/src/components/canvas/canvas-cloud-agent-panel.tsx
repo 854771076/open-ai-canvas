@@ -1,5 +1,6 @@
 import { hasSkillLibraryAccess, useSkillLibraryAccess } from "@/lib/skill-access";
 import { createClientUUID } from "@/lib/client-id";
+import { workspaceTeamId } from "@/lib/workspace-routes";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
 import { App, Button } from "antd";
 import { createPortal } from "react-dom";
@@ -251,6 +252,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     // 选中节点只在发送时读取，审批目标节点状态只在有审批时订阅（见 approvalTargetGenerating）。
     const canvasId = useGlobalAgentStore((state) => state.canvas?.canvasId ?? "");
     const cloudHistoryCanvasId = useGlobalAgentStore((state) => (state.canvas?.hasCloudRevision ? state.canvas.canvasId : undefined));
+    const worldWorkbenchOpen = useGlobalAgentStore((state) => state.canvas?.worldWorkbenchOpen ?? false);
     const domainProjectId = useGlobalAgentStore((state) => state.canvas?.domainProjectId);
     const nodeCount = useGlobalAgentStore((state) => state.canvas?.nodeCount ?? 0);
     const references = useGlobalAgentStore((state) => state.canvas?.references ?? EMPTY_REFERENCES);
@@ -708,7 +710,9 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 : status === "queued"
                   ? "等待启动"
                   : status === "running"
-                    ? "运行中"
+                    ? run?.executionMode === "browser" && run.runtimeConnection === "disconnected"
+                        ? "等待浏览器继续"
+                        : "运行中"
                     : status === "completed"
                       ? "已完成"
                       : status === "failed"
@@ -1045,7 +1049,14 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 if (!candidate?.run || (decision !== "current" && decision !== "switch")) return;
                 const sameRun = candidate.id === live.activeConversationId && candidate.run.id === live.run?.id;
                 if (sameRun && (candidate.lastEventSeq || 0) < lastSeqRef.current) return;
-                if (sameRun && (candidate.run.revision || 0) <= (live.run?.revision || 0) && candidate.run.status === live.run?.status && Boolean(candidate.run.cleanupPending) === Boolean(live.run?.cleanupPending)) return;
+                if (
+                    sameRun &&
+                    (candidate.run.revision || 0) <= (live.run?.revision || 0) &&
+                    candidate.run.status === live.run?.status &&
+                    candidate.run.runtimeConnection === live.run?.runtimeConnection &&
+                    Boolean(candidate.run.cleanupPending) === Boolean(live.run?.cleanupPending)
+                )
+                    return;
                 // 未知 POST 身份属于原本地对话；切换前必须先读出，不能用目录发现覆盖它。
                 const pending = candidate.id === live.activeConversationId ? null : await loadCloudAgentPendingSubmission(candidate.id, accountScope);
                 if (
@@ -2798,7 +2809,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                     launcherHost,
                 )
             ) : (
-                <AgentLauncher theme={theme} statusColor={statusColor} approvalPending={Boolean(approval)} reducedMotion={Boolean(reducedMotion)} status={status} hidden={open} onOpen={onOpen} />
+                <AgentLauncher theme={theme} statusColor={statusColor} approvalPending={Boolean(approval)} reducedMotion={Boolean(reducedMotion)} status={status} hidden={open || worldWorkbenchOpen} onOpen={onOpen} />
             )}
             <AnimatePresence>
                 {open ? (
@@ -2859,6 +2870,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                 </button>
                             </>
                         )}
+                        {workspaceTeamId ? <p className="m-0 shrink-0 px-4 py-2 text-xs text-muted-foreground">个人对话 · 使用本人团队额度 · 画布修改团队可见</p> : null}
                         <AnimatePresence mode="wait" initial={false}>
                             {view === "settings" ? (
                                 <motion.div key="settings" className="flex min-h-0 flex-1" initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 18 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>

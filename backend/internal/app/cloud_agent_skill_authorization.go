@@ -76,6 +76,11 @@ func (s *Service) cloudAgentDecodeForExecution(run *model.CloudAgentExecution) (
 	if err := s.RequireSkillAccess(run.UserID); err != nil {
 		return state, err
 	}
+	if state.Request.TeamCanvas {
+		if _, err := cloudAgentCanvasMetadata(s.repo, run.UserID, state.Request.CanvasID); err != nil {
+			return state, err
+		}
+	}
 	if err := s.refreshCloudAgentRoleAuthorization(run.UserID, &state); err != nil {
 		return state, err
 	}

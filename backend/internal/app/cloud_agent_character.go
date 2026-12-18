@@ -29,9 +29,14 @@ func cloudAgentResolveCharacter(repo *repository.Repository, userID, projectID s
 		return nil, BadAuthRequest("角色卡未关联角色资产")
 	}
 	_ = projectID
-	asset, err := repo.UserCharacterAsset(userID, assetID)
+	asset, err := repo.CharacterAssetForAgent(userID, assetID)
 	if err != nil {
 		return nil, BadAuthRequest("角色卡不存在或不可访问")
+	}
+	if _, team := model.TeamIDFromContentKey(asset.UserID); team {
+		if err := (&Service{repo: repo}).RequireFeature(FeatureTeams); err != nil {
+			return nil, err
+		}
 	}
 	policy := stringValue(meta["characterVersionPolicy"])
 	versionID := asset.PrimaryVersionID
@@ -49,7 +54,7 @@ func cloudAgentResolveCharacter(repo *repository.Repository, userID, projectID s
 	if err != nil || version.AssetID != asset.ID {
 		return nil, BadAuthRequest("角色卡版本不存在或不属于当前角色")
 	}
-	card, err := (&Service{repo: repo}).characterCardVersion(userID, version)
+	card, err := (&Service{repo: repo}).characterCardVersion(asset.UserID, version)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +216,7 @@ func (character *cloudAgentCharacter) prompt() string {
 
 func cloudAgentCharacterImageReference(repo *repository.Repository, userID, nodeID string, character *cloudAgentCharacter) (map[string]any, error) {
 	if outfitResourceID, _ := character.selectedOutfit(); outfitResourceID != "" {
-		if resource, err := repo.ResourceForUser(userID, outfitResourceID); err == nil && resource.Status == model.ResourceStatusReady && strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") {
+		if resource, err := cloudAgentResource(repo, userID, outfitResourceID); err == nil && resource.Status == model.ResourceStatusReady && strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") {
 			return map[string]any{
 				"id": nodeID, "name": character.Name, "storageKey": "resource:" + resource.ID,
 				"canvasReferenceKind": "character",
@@ -225,7 +230,7 @@ func cloudAgentCharacterImageReference(repo *repository.Repository, userID, node
 			if representation.Role != role || !strings.HasPrefix(representation.MediaType, "image") || representation.ResourceID == "" {
 				continue
 			}
-			resource, err := repo.ResourceForUser(userID, representation.ResourceID)
+			resource, err := cloudAgentResource(repo, userID, representation.ResourceID)
 			if err != nil || resource.Status != model.ResourceStatusReady || !strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") {
 				return nil, BadAuthRequest("角色卡三视图资源不存在、未就绪或不可访问")
 			}

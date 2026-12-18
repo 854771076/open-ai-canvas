@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"yingce/backend/internal/canvas/mediatool"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -44,6 +45,35 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	normalizedInput, err := normalizeTaskInput(req.Input)
 	if err != nil {
 		return nil, err
+	}
+	// 团队上下文只能来自服务端入口；普通任务不能伪造共享内容或付款账户。
+	delete(normalizedInput, "workspace")
+	if req.workspace == nil && req.admission != nil && req.ProjectID != "" && (isCloudAgentTaskOperation(req.Operation) || req.admission.AgentRunID != "") {
+		canvas, accessErr := cloudAgentCanvasMetadata(s.repo, userID, req.ProjectID)
+		if accessErr != nil {
+			return nil, accessErr
+		}
+		if teamID, team := model.TeamIDFromContentKey(canvas.UserID); team {
+			req.workspace, err = s.teamTaskContext(userID, teamID)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	contentOwner, taskOwner := userID, userID
+	if req.workspace != nil {
+		current, contextErr := s.teamTaskContext(userID, req.workspace.TeamID)
+		if contextErr != nil {
+			return nil, contextErr
+		}
+		if *current != *req.workspace {
+			return nil, Forbidden("团队成员或计费身份已变化，请重新提交")
+		}
+		contentOwner = model.TeamContentKey(current.TeamID)
+		if req.admission == nil {
+			taskOwner = contentOwner
+		}
+		normalizedInput["workspace"] = map[string]any{"actorId": current.ActorID, "teamId": current.TeamID, "membershipId": current.MembershipID, "billingSource": current.BillingSource}
 	}
 	layeredGeneration, err := taskInputRequestsLayeredGeneration(normalizedInput)
 	if err != nil {
@@ -93,7 +123,26 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	}
 	// 视频处理（kind=processing）以源视频为主体，不要求 prompt；提示词由服务端生成，
 	// 源时长、帧率档和处理参数在这里按资源记录与后台配置重算。
-	processing, err := s.prepareVideoProcessingTask(userID, normalizedInput)
+	if _, registered := mediatool.Lookup(req.Operation); registered {
+		metadata, _ := normalizedInput["metadata"].(map[string]any)
+		if metadata == nil {
+			metadata = map[string]any{}
+			normalizedInput["metadata"] = metadata
+		}
+		if explicit := stringValue(metadata["operation"]); explicit != "" && explicit != req.Operation {
+			return nil, BadAuthRequest("任务处理操作不一致")
+		}
+		metadata["operation"] = req.Operation
+	}
+	processingOperation, err := s.preparePublicVideoProcessingIntent(contentOwner, normalizedInput)
+	if err != nil {
+		return nil, err
+	}
+	if processingOperation != "" {
+		req.Operation = processingOperation
+		prompt = stringValue(normalizedInput["prompt"])
+	}
+	processing, err := s.prepareVideoProcessingTask(contentOwner, normalizedInput)
 	if err != nil {
 		return nil, err
 	}
@@ -145,6 +194,18 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		if err != nil {
 			return nil, err
 		}
+		// 逻辑路由在此才获得具体渠道，必须再次执行处理准入和最终参数映射。
+		processing, err = s.prepareVideoProcessingTask(contentOwner, normalizedInput)
+		if err != nil {
+			return nil, err
+		}
+		if processingOperation != "" && processing == nil {
+			return nil, BadAuthRequest("所选模型不是可执行的视频处理模型")
+		}
+		if processing != nil {
+			prompt = processing.Prompt
+			normalizedInput["prompt"] = prompt
+		}
 	}
 
 	if strings.HasPrefix(taskType, "video_") && !hasExecutableProviderVideoConfig(normalizedInput) {
@@ -170,7 +231,7 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	if err != nil {
 		return nil, err
 	}
-	activeTasks, err := s.repo.ActiveTaskCountForUser(userID)
+	activeTasks, err := s.repo.ActiveTaskCountForUser(taskOwner)
 	if err != nil {
 		return nil, err
 	}
@@ -181,9 +242,9 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	// 调用方已持锁时走不加锁的版本；这里不能再抢同一把 storageMu。
 	var capacityErr error
 	if req.callerHoldsStorageMu {
-		capacityErr = s.requireStoredFileCapacityWhileLocked(userID, taskType, policy)
+		capacityErr = s.requireStoredFileCapacityWhileLocked(contentOwner, taskType, policy)
 	} else {
-		capacityErr = s.requireStoredFileCapacityForTask(userID, taskType, policy)
+		capacityErr = s.requireStoredFileCapacityForTask(contentOwner, taskType, policy)
 	}
 	if capacityErr != nil {
 		return nil, capacityErr
@@ -192,7 +253,7 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	if workbenchKind == "" {
 		workbenchKind = workbenchKindFromTaskInput(normalizedInput, taskType)
 	}
-	task := model.Task{ID: newID(), UserID: userID, TraceID: req.TraceID, RequestID: req.RequestID, ProjectID: req.ProjectID, Type: taskType, WorkbenchKind: workbenchKind, Status: model.TaskStatusQueued, Stage: "等待队列调度", Progress: 5, Prompt: prompt, Operation: req.Operation, Provider: req.Provider, Model: req.Model}
+	task := model.Task{ID: newID(), UserID: taskOwner, TraceID: req.TraceID, RequestID: req.RequestID, ProjectID: req.ProjectID, Type: taskType, WorkbenchKind: workbenchKind, Status: model.TaskStatusQueued, Stage: "等待队列调度", Progress: 5, Prompt: prompt, Operation: req.Operation, Provider: req.Provider, Model: req.Model}
 	var selected *model.ChannelModel
 	if routed != nil {
 		selected = &routed.ChannelModel
@@ -221,8 +282,13 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		task.Model = routed.LogicalModel.Code
 		task.Provider = "managed"
 	}
-	if err := s.ensureTaskProjectActive(userID, req.ProjectID); err != nil {
+	if err := s.ensureTaskProjectActive(contentOwner, req.ProjectID); err != nil {
 		return nil, err
+	}
+	if req.creationPrepare == nil {
+		if err := s.ensureManualProductionTask(contentOwner, req.ProjectID); err != nil {
+			return nil, err
+		}
 	}
 	// Agent roots are durable control-plane carriers, not model calls. They
 	// must not reserve credits or enter the worker queue; Pi creates the
@@ -246,6 +312,9 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	}
 	billingOrder, err := s.taskBillingOrder(userID, &task, normalizedInput)
 	if err != nil {
+		return nil, err
+	}
+	if err := bindTeamTaskBilling(req.workspace, billingOrder); err != nil {
 		return nil, err
 	}
 	if req.admission != nil && billingOrder != nil {
@@ -739,6 +808,19 @@ func (s *Service) resolveSystemChannelModelSelection(access *userGroupAccess, in
 	}
 
 	intent := ModelRequestIntentFromTaskInput(input, taskType, operation)
+	if _, processing := mediatool.Lookup(intent.Operation); processing {
+		// 报价与真实任务共用渠道默认值，保持源帧率时也必须解析出一致的计价档。
+		intent, err = s.resolveVideoProcessingRouteDefaults(intent, *channelModel)
+		if err != nil {
+			return input, err
+		}
+		input["capabilityOptions"] = maps.Clone(intent.Options)
+		for _, key := range []string{"vquality", "fpsBand"} {
+			if value, exists := intent.Options[key]; exists {
+				nextConfig[key] = value
+			}
+		}
+	}
 	if capabilitySpec != nil && normalizeCapability(intent.Capability) == "image" {
 		intent = normalizeImageSizeIntent(*capabilitySpec, intent)
 		input["capabilityOptions"] = maps.Clone(intent.Options)

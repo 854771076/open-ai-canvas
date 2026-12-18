@@ -118,7 +118,12 @@ describe("official asset picker media kind", () => {
         expect(officialAssetMediaKind("text")).toBeUndefined();
         expect(officialAssetMediaKind("image")).toBe("image");
         expect(officialAssetMediaKind(undefined, "video")).toBe("video");
-        expect(officialAssetMediaKind(undefined, "audio")).toBeUndefined();
+        expect(officialAssetMediaKind(undefined, "audio")).toBe("audio");
+        expect(officialAssetMediaKind(undefined, "entity")).toBe("entity");
+        expect(officialAssetMediaKind("audio", "image")).toBe("audio");
+        expect(officialAssetMediaKind("entity", "image")).toBe("entity");
+        expect(officialAssetMediaKind("text", "image")).toBeUndefined();
+        expect(officialAssetMediaKind("model", "image")).toBeUndefined();
     });
 });
 

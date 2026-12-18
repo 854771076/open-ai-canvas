@@ -87,6 +87,14 @@ export function PrevisAddDialog({
         setPropColor(defaultPrevisPropColor(item.id));
         setPropParams(undefined);
     };
+    const selectPropCategory = (category: PrevisPropCategoryId) => {
+        setPropCategory(category);
+        // 分类与预览对象同步，避免从家具入口打开后却确认加入上次选中的楼房。
+        if (prop.category !== category) {
+            const first = PREVIS_PROP_CATALOG.find((item) => item.category === category);
+            if (first) setProp(first);
+        }
+    };
     const [arrayCount, setArrayCount] = useState(1);
     const [arrayPattern, setArrayPattern] = useState<PrevisArrayPattern>("line");
     const [arraySpacing, setArraySpacing] = useState<number | null>(null);
@@ -106,7 +114,7 @@ export function PrevisAddDialog({
     useEffect(() => {
         if (!open) return;
         setKind(initialKind);
-        if (initialPropCategory) setPropCategory(initialPropCategory);
+        if (initialPropCategory) selectPropCategory(initialPropCategory);
         // 打开那一刻的视口角度；「当前视角」机位预览与写入都用这一份。
         setCurrentView(readCurrentView());
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,7 +222,7 @@ export function PrevisAddDialog({
                             <>
                                 <div className="previs-add-dialog__chips">
                                     {PREVIS_PROP_CATEGORIES.map((item) => (
-                                        <button key={item.id} type="button" aria-pressed={propCategory === item.id} className={`previs-add-dialog__chip ${propCategory === item.id ? "is-active" : ""}`} onClick={() => setPropCategory(item.id)}>
+                                        <button key={item.id} type="button" aria-pressed={propCategory === item.id} className={`previs-add-dialog__chip ${propCategory === item.id ? "is-active" : ""}`} onClick={() => selectPropCategory(item.id)}>
                                             {item.label}
                                         </button>
                                     ))}

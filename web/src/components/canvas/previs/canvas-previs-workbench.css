@@ -10,6 +10,7 @@
    OKLCH notation: L (0-1) C (0-0.4) H (hue degrees)
    ─────────────────────────────────────────────────────────────────────────── */
 [data-canvas-previs-workbench].previs-desk {
+    container: previs-workbench / inline-size;
     /* Surfaces — cool-blue-tinted dark ramp */
     --pd-s0: oklch(0.08 0.018 240); /* deepest bg */
     --pd-s1: oklch(0.11 0.018 238); /* panel bg */
@@ -2896,7 +2897,7 @@
 }
 
 /* ── Responsive ─────────────────────────────────────────────────────────── */
-@media (max-width: 1100px) {
+@container previs-workbench (max-width: 1100px) {
     .pv-layout {
         grid-template-columns: minmax(220px, 260px) minmax(0, 1fr) minmax(300px, 320px);
     }
@@ -2910,7 +2911,7 @@
         grid-template-columns: 0 minmax(0, 1fr) 0;
     }
 }
-@media (max-width: 860px) {
+@container previs-workbench (max-width: 860px) {
     .pv-layout,
     .pv-layout.is-scene-collapsed,
     .pv-layout.is-inspector-collapsed,
@@ -2968,7 +2969,7 @@
         display: inline-flex;
     }
 }
-@media (max-width: 640px) {
+@container previs-workbench (max-width: 640px) {
     .pv-layout,
     .pv-layout.is-scene-collapsed,
     .pv-layout.is-inspector-collapsed,
@@ -3326,6 +3327,8 @@
     min-height: var(--space-8);
 }
 .pv-inline-timeline .previs-sequencer {
+    display: flex;
+    flex-direction: column;
     height: 100% !important;
     border: 0 !important;
     background: transparent !important;
@@ -3344,7 +3347,7 @@
     margin-top: 8px;
 }
 
-@media (max-width: 860px) {
+@container previs-workbench (max-width: 860px) {
     .pv-mobile-inspector-close {
         display: inline-flex;
     }
@@ -3525,7 +3528,7 @@
         animation: none;
     }
 }
-@media (max-width: 860px) {
+@container previs-workbench (max-width: 860px) {
     .pv-shortcut-hint {
         display: none;
     }

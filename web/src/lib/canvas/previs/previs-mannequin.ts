@@ -1,7 +1,7 @@
 import { Bone, Color, ConeGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial, Object3D, Quaternion, TorusGeometry, Vector3, type BufferGeometry, type SkinnedMesh } from "three";
 import { GLTFLoader, SkeletonUtils } from "three-stdlib";
 
-import { previsActorProfileForArchetype } from "@/lib/canvas/previs/previs-scene";
+export { PREVIS_MANNEQUIN_HEIGHT, isPrevisStandardActor, resolvePrevisMannequinProfile, previsMannequinProfileKey, previsMannequinExtents } from "./previs-mannequin-profile";
 import { PREVIS_MANNEQUIN_BONES, type PrevisEvaluatedPose, type PrevisMannequinBone } from "@/lib/canvas/previs/previs-motion";
 import type { PrevisActorArchetype, PrevisActorProfile, PrevisRig } from "@/types/previs";
 
@@ -19,7 +19,6 @@ import type { PrevisActorArchetype, PrevisActorProfile, PrevisRig } from "@/type
  * 贴地：用挂在 UAL 骨骼上的接触点（脚尖、脚跟、膝、肘、手、头、臀）求最低点，整体抬落到 y=0。
  */
 export const PREVIS_MANNEQUIN_URL = "/previs/mannequin.glb";
-export const PREVIS_MANNEQUIN_HEIGHT = 1.83;
 
 export type PrevisMannequin = {
     root: Group;
@@ -28,7 +27,7 @@ export type PrevisMannequin = {
     /** 与规范骨骼对应的可见关节（UAL 蒙皮骨骼），用于摆放关节控制点。 */
     joints: Record<PrevisMannequinBone, Object3D>;
     rig: PrevisRig;
-    applyPose: (pose: PrevisEvaluatedPose) => void;
+    applyPose: (pose: PrevisEvaluatedPose, synchronize?: boolean) => void;
     /** 规范骨架被 gizmo 直接旋转后调用：重定向并重新贴地。 */
     sync: () => void;
     setColor: (color: string, selected: boolean) => void;
@@ -108,41 +107,6 @@ const CONTACTS: Array<{ bone: string; point?: [number, number, number]; radius: 
     { bone: "DEF-hips", point: [0, 0.88, -0.06], radius: 0.12 },
     { bone: "DEF-spine003", radius: 0.13 },
 ];
-
-/**
- * 演员是否走标准人偶：没有用户上传模型（url/assetId/storageKey）的演员，以及旧数据里的
- * primitive=character 与 CDN Xbot 默认地址，都统一渲染为标准人偶，保证模板、工作台、Agent 三条路径一致。
- */
-const LEGACY_DEFAULT_ACTOR_URL = "https://cdn.jsdelivr.net/gh/mrdoob/three.js@r185/examples/models/gltf/Xbot.glb";
-export function isPrevisStandardActor(object: { kind: string; primitive?: string; url?: string; assetId?: string; storageKey?: string }) {
-    const actor = object.kind === "actor" || object.primitive === "character";
-    if (!actor) return false;
-    if (object.assetId || object.storageKey) return false;
-    return !object.url || object.url === LEGACY_DEFAULT_ACTOR_URL;
-}
-
-export function resolvePrevisMannequinProfile(archetype: PrevisActorArchetype = "adult", custom?: Partial<PrevisActorProfile>): Profile {
-    const base = previsActorProfileForArchetype(archetype);
-    const merged = { ...base, ...(custom || {}) };
-    const clamp = (value: number, min: number, max: number, fallback: number) => (Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback);
-    return {
-        height: clamp(merged.height, 0.4, 1.6, base.height),
-        headRatio: clamp(merged.headRatio, 0.6, 1.8, base.headRatio),
-        shoulderWidth: clamp(merged.shoulderWidth, 0.5, 1.8, base.shoulderWidth),
-        torsoRatio: clamp(merged.torsoRatio, 0.6, 1.5, base.torsoRatio),
-        accessory: merged.accessory || "none",
-    };
-}
-
-export function previsMannequinProfileKey(archetype: PrevisActorArchetype | undefined, profile: Profile) {
-    return [archetype || "adult", profile.height, profile.headRatio, profile.shoulderWidth, profile.torsoRatio, profile.accessory].join("|");
-}
-
-/** 人偶站立时的身高与 XZ 半宽/半深（米），供包围盒、放置、取景使用。 */
-export function previsMannequinExtents(profile: Profile) {
-    const height = PREVIS_MANNEQUIN_HEIGHT * profile.height * (profile.accessory === "horns" ? 1.06 : 1);
-    return { height, halfWidth: 0.3 * Math.max(0.8, profile.shoulderWidth) * profile.height, halfDepth: 0.2 * profile.height };
-}
 
 let templatePromise: Promise<Object3D> | null = null;
 /** 模板只加载一次，每个演员用 SkeletonUtils.clone 得到独立骨架（几何体共享）。 */
@@ -338,7 +302,8 @@ export function buildPrevisMannequin(input: { template: Object3D; archetype?: Pr
         }
         // 贴地：先归零 root，再按接触点最低处抬落。只在人偶局部坐标里算。
         root.position.set(0, 0, 0);
-        root.updateMatrixWorld(true);
+        // 父级摆位、旋转和缩放可能刚被求值；先刷新祖先，避免接触点逐个读取时混入上一帧矩阵。
+        root.updateWorldMatrix(true, true);
         const toRoot = root.matrixWorld.clone().invert();
         let lowest = Number.POSITIVE_INFINITY;
         for (const contact of contacts) {
@@ -347,7 +312,7 @@ export function buildPrevisMannequin(input: { template: Object3D; archetype?: Pr
         }
         // lift 是动作片段的跳跃高度（随身高缩放），worldLift 是飞行与路径高度（米）。
         root.position.y = (Number.isFinite(lowest) ? -lowest : 0) + lift * profile.height + worldLift;
-        root.updateMatrixWorld(true);
+        root.updateWorldMatrix(true, true);
     };
 
     return {
@@ -356,14 +321,14 @@ export function buildPrevisMannequin(input: { template: Object3D; archetype?: Pr
         joints,
         rig,
         sync,
-        applyPose(pose) {
+        applyPose(pose, synchronize = true) {
             for (const name of PREVIS_MANNEQUIN_BONES) {
                 const rotation = pose.rotations[name];
                 if (rotation && rotation.every(Number.isFinite)) bones[name].quaternion.fromArray(rotation).normalize();
             }
             lift = Math.max(0, pose.lift);
             worldLift = Number.isFinite(pose.worldLift) ? Math.max(0, pose.worldLift) : 0;
-            sync();
+            if (synchronize) sync();
         },
         setColor(color, selected) {
             const base = new Color(color);
@@ -377,6 +342,13 @@ export function buildPrevisMannequin(input: { template: Object3D; archetype?: Pr
             // 网格几何体由模板共享，只释放本演员自己的材质与配件几何。
             ownGeometries.forEach((item) => item.dispose());
             materials.forEach((item) => item.dispose());
+            // 每次克隆的蒙皮骨架拥有独立骨骼贴图，改体型后也需要释放它。
+            const skeletons = new Set<SkinnedMesh["skeleton"]>();
+            model.traverse((node) => {
+                const mesh = node as SkinnedMesh;
+                if (mesh.isSkinnedMesh) skeletons.add(mesh.skeleton);
+            });
+            skeletons.forEach((skeleton) => skeleton.dispose());
         },
     };
 }

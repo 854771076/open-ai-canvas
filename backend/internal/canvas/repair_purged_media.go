@@ -67,6 +67,10 @@ func (s *Service) repairPurgedCanvasMediaReferences(userID string, before, candi
 
 	stale := make(map[canvasResourceReferenceKey]struct{})
 	for _, reference := range current {
+		// 原生模型身份不是可丢弃的派生预览；清空它会破坏工程结构并失去后续修复依据。
+		if reference.ReferenceType == "canvasResourceId" {
+			continue
+		}
 		key := canvasResourceReferenceKey{path: reference.Path, id: reference.ResourceID}
 		if _, existed := oldReferences[key]; !existed {
 			continue

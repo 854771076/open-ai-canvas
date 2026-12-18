@@ -29,6 +29,7 @@ const cameraMoveLabels: Record<PrevisShot["cameraMove"], string> = {
 };
 
 export function compilePrevisPrompt(scene: PrevisScene, shot: PrevisShot) {
+    const context = compilePrevisSceneContext(scene);
     const camera = scene.cameras.find((item) => item.id === shot.cameraId) || scene.cameras[0];
     const visibleObjects = scene.objects.filter((item) => item.visible);
     const actors = visibleObjects.filter((item) => item.kind === "actor" || item.primitive === "character");
@@ -38,8 +39,8 @@ export function compilePrevisPrompt(scene: PrevisScene, shot: PrevisShot) {
         `镜头设计：${shotSizeLabels[shot.shotSize]}，${moves ? "运镜按下方时间线进行" : cameraMoveLabels[shot.cameraMove]}，时长 ${formatNumber(shot.duration)} 秒。`,
         camera ? cameraPrompt(camera) : "",
         moves,
-        scene.world ? worldPrompt(scene.world) : environmentPrompt(scene.environment),
-        layoutPrompt(visibleObjects),
+        context.environment,
+        context.layout,
         travelPrompt(actors),
         pathPrompt(shot, visibleObjects, camera),
         actors.length ? `角色原型与颜色映射：${actors.map((actor) => `${previsActorArchetypeLabel(actor.archetype)}${actor.name}（${actor.color}）`).join("；")}。生成视频时保持每个角色的体型、轮廓和身份稳定。` : "",
@@ -49,12 +50,22 @@ export function compilePrevisPrompt(scene: PrevisScene, shot: PrevisShot) {
                   .map(objectPrompt)
                   .join("；")}。`
             : "",
-        assetReferencePrompt(scene),
-        scene.world ? "" : `灯光：${scene.lights.map((light) => `${light.name}${formatNumber(light.intensity)}强度${light.color}`).join("，")}。`,
+        context.assets,
+        context.lighting,
         "保持角色、道具、空间方向、光线方向和镜头轴线连续，遵循真实摄影机透视与物理遮挡。",
     ]
         .filter(Boolean)
         .join("\n");
+}
+
+/** 环境、布景和素材说明不依赖旧时间线，供原生导演输出复用。 */
+export function compilePrevisSceneContext(scene: PrevisScene) {
+    return {
+        environment: scene.world ? worldPrompt(scene.world) : environmentPrompt(scene.environment),
+        layout: layoutPrompt(scene.objects.filter((item) => item.visible)),
+        assets: assetReferencePrompt(scene),
+        lighting: scene.world ? "" : `灯光：${scene.lights.map((light) => `${light.name}${formatNumber(light.intensity)}强度${light.color}`).join("，")}。`,
+    };
 }
 
 function environmentPrompt(environment?: PrevisEnvironment) {

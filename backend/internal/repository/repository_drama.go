@@ -74,11 +74,14 @@ var ErrDramaDraftStarted = errors.New("drama draft started")
 
 // ReplaceDramaDraft 在同一事务内整体替换草稿：项目名称与画幅、原著章节、按章分集的集和制作控制面。
 // 只在作品仍是草稿且没有任何作业时替换；名称与同用户其他项目重复时返回 ErrProjectNameConflict。
-func (r *Repository) ReplaceDramaDraft(project *model.Project, chapters []model.ProjectUnit, production *model.DramaProduction, episodes []model.DramaEpisode) error {
+func (r *Repository) ReplaceDramaDraft(project *model.Project, chapters []model.ProjectUnit, production *model.DramaProduction, episodes []model.DramaEpisode, expectedRevisions ...int64) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var current model.DramaProduction
-		if err := tx.First(&current, "project_id = ? AND user_id = ?", project.ID, project.UserID).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "project_id = ? AND user_id = ?", project.ID, project.UserID).Error; err != nil {
 			return err
+		}
+		if len(expectedRevisions) > 0 && current.Revision != expectedRevisions[0] {
+			return ErrProductionConflict
 		}
 		var jobs int64
 		if err := tx.Model(&model.DramaJob{}).Where("project_id = ?", project.ID).Count(&jobs).Error; err != nil {
@@ -117,6 +120,7 @@ func (r *Repository) ReplaceDramaDraft(project *model.Project, chapters []model.
 			}
 		}
 		production.Revision = current.Revision + 1
+		production.CreatedAt = current.CreatedAt
 		return tx.Select("*").Where("project_id = ?", project.ID).Updates(production).Error
 	})
 }
@@ -673,6 +677,23 @@ func (r *Repository) DramaEpisodeByNumber(projectID string, number int) (*model.
 	return &episode, err
 }
 
+// 交付查询只加载成片摘要，避免逐集读取剧本和字幕正文。
+func (r *Repository) DramaEpisodeDeliveries(projectID string) ([]model.DramaEpisode, error) {
+	var episodes []model.DramaEpisode
+	err := r.db.Select("id", "number", "revision", "final_resource_id", "final_stale").
+		Where("project_id = ? AND final_resource_id <> ?", projectID, "").Order("number asc").Find(&episodes).Error
+	return episodes, err
+}
+
+func (r *Repository) HasDramaEpisodeFinalResource(projectID, resourceID string) (bool, error) {
+	if projectID == "" || resourceID == "" {
+		return false, nil
+	}
+	var count int64
+	err := r.db.Model(&model.DramaEpisode{}).Where("project_id = ? AND final_resource_id = ?", projectID, resourceID).Count(&count).Error
+	return count > 0, err
+}
+
 func (r *Repository) MaxDramaEpisodeNumber(projectID string) (int, error) {
 	var number int
 	err := r.db.Model(&model.DramaEpisode{}).Where("project_id = ?", projectID).Select("COALESCE(MAX(number), 0)").Scan(&number).Error
@@ -815,7 +836,82 @@ func (r *Repository) CreateDramaJobs(jobs []model.DramaJob) error {
 	if len(jobs) == 0 {
 		return nil
 	}
-	return r.db.Create(&jobs).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		batch := make([]model.DramaJob, 0, len(jobs))
+		for _, job := range jobs {
+			var settings struct {
+				AutomaticFinal bool `json:"automaticFinal"`
+			}
+			if job.Kind == model.DramaJobRender {
+				var production model.DramaProduction
+				if err := tx.Select("settings_json").Where("project_id = ?", job.ProjectID).Take(&production).Error; err != nil {
+					return err
+				}
+				if err := json.Unmarshal([]byte(production.SettingsJSON), &settings); err != nil {
+					return err
+				}
+			}
+			if job.Kind == model.DramaJobRender && settings.AutomaticFinal {
+				if err := queueDramaRender(tx, &job, 0, false); err != nil {
+					return err
+				}
+			} else {
+				batch = append(batch, job)
+			}
+		}
+		if len(batch) == 0 {
+			return nil
+		}
+		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoNothing: true}).Create(&batch).Error
+	})
+}
+
+func (r *Repository) QueueDramaComposition(job *model.DramaJob, revision int64, complete bool) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		return queueDramaRender(tx, job, revision, complete)
+	})
+}
+
+// 自动调度与用户请求可能同时入队；锁住同一集后再判断是否需要新的渲染。
+func queueDramaRender(tx *gorm.DB, job *model.DramaJob, revision int64, complete bool) error {
+	var episode model.DramaEpisode
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "revision", "stage", "error", "final_resource_id").First(&episode, "project_id = ? AND id = ?", job.ProjectID, job.EpisodeID).Error; err != nil {
+		return err
+	}
+	var active []model.DramaJob
+	if err := tx.Select("kind", "status", "payload_json").Where("episode_id = ? AND kind IN ? AND status IN ?", episode.ID, []string{model.DramaJobRender, model.DramaJobCompose}, []string{model.DramaJobQueued, model.DramaJobRunning}).Find(&active).Error; err != nil {
+		return err
+	}
+	if job.Kind == model.DramaJobRender {
+		if episode.Stage != model.DramaEpisodeRender || episode.Error != "" || len(active) > 0 {
+			return nil
+		}
+		return tx.Create(job).Error
+	}
+	if episode.Revision != revision {
+		return ErrDramaJobChanged
+	}
+	for _, existing := range active {
+		if existing.Kind == model.DramaJobRender && existing.Status == model.DramaJobQueued {
+			continue
+		}
+		var payload struct{ Revision int64 }
+		if err := json.Unmarshal([]byte(existing.PayloadJSON), &payload); err != nil {
+			return err
+		}
+		if payload.Revision == revision {
+			return nil
+		}
+	}
+	if err := tx.Model(&model.DramaJob{}).Where("episode_id = ? AND kind = ? AND status = ?", episode.ID, model.DramaJobRender, model.DramaJobQueued).Updates(map[string]any{"status": model.DramaJobCanceled, "updated_at": time.Now()}).Error; err != nil {
+		return err
+	}
+	if complete && (episode.Stage == model.DramaEpisodeDone || episode.Stage == model.DramaEpisodeRender) {
+		if err := tx.Model(&episode).Updates(map[string]any{"stage": model.DramaEpisodeRender, "error": "", "final_stale": episode.FinalResourceID != ""}).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Create(job).Error
 }
 
 func (r *Repository) SaveDramaJob(job *model.DramaJob) error {

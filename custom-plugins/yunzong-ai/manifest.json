@@ -1,0 +1,1152 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "yunzong-ai",
+  "name": "云踪AI",
+  "version": "1.1.3",
+  "author": "云踪AI",
+  "description": "云踪AI 国内网关：DeepSeek 文本、GPT Image 2+ 图片、H3 / Seedance 视频与 Suno 音乐。",
+  "documentation": "# 云踪AI\n\n通过 `https://api.yunzongai.com` 调用文本、图片、视频和音乐模型。此包不包含凭据。系统渠道的 Key 由后台加密保存，个人自定义渠道使用个人 Key。\n\n| 请求协议 | 用途 | 创建接口 |\n| --- | --- | --- |\n| yunzong-ai-text | DeepSeek 文本及 Agent 工具调用 | POST /v1/chat/completions |\n| yunzong-ai-image | GPT Image 2、2.5、2.6 基础型号 | POST /apimart/v1/images/generations |\n| yunzong-ai-seedance | Seedance 2.0、2.5 | POST /apimart/v1/videos/generations |\n| yunzong-ai-h3 | RunningHub MiniMax H3 | POST /v1/videos（multipart） |\n| yunzong-ai-krea2 | RunningHub Krea2 | POST /v1/images/generations |\n| yunzong-ai-suno | Suno 音乐 | POST /apimart/v1/music/generations |\n\n媒体任务通过 GET /v1/tasks/{taskId} 查询，通过 GET /v1/tasks/{taskId}/artifacts 取得网关签名的素材地址，再由画布持久化。参考素材使用公网 URL；上游 Key 不会传给素材 CDN。\n\nGPT Image 默认单张、1K；不支持 quality 的型号省略该字段。Krea2 默认 2K，支持最多三张参考图。Seedance 支持纯图片 URL、视频及音频参考。RunningHub H3 使用文件上传参考素材，总数最多四个，支持 16:9 / 9:16、480p / 720p / 1K / 2K、5–15 秒。Suno 默认 v6，可通过 providerOptions.yunzong-ai-suno 设置 version、title、style、custom、instrumental、auto_lyrics；custom 模式下 prompt 为歌词。\n\n使用 `python custom-plugins/yunzong-ai/build.py` 生成确定性安装包，然后在后台插件管理上传。安装不会创建 API Key、渠道或修改价格；这些设置由管理员显式配置。网关须安装 APIMart 与 RunningHub 任务插件，并开启任务状态轮询。\n\n2026-12-05 能力核对：GPT Image 按具体型号选择 15 种或 10 种比例，支持 1K / 2K / 4K；2.5 / 2.6 的 Flare、Sunburst 支持 xhigh / max，基础版和 2.5 Ext 不发送 quality。后台的单型号能力配置优先于此包通用表单。支持的型号开放每次 1–4 张，按实际图片用量计费；基础版、2 Ext、2.6 Ext 保持单张。暂不开放蒙版、SVG 或 GIF 参数。Krea2 保持自身七种比例和 1K / 2K，不继承 GPT Image 的选项。\n\nSeedance 2.0 标准版、2.5 提供 4K，Fast / Mini / Flash 按各自文档限制分辨率；多模态参考数量和总时长须按型号配置。首尾帧、视频编辑和草稿模式需要专门参数，当前纯 URL 参考协议不将这些模式冒充为已实现。1.0 型号目前仅开放文生视频，避免把首尾帧素材当作普通参考图提交。RunningHub 使用当前安装的 ComfyUI 工作流，不能直接套用名称相近的 RH Enhanced 或 LoRA API 的能力和定价。\n\n能力来源：APIMart 官方文档 `https://docs.apib.ai/llms.txt`、DeepSeek 官方文档 `https://api-docs.deepseek.com/quick_start/pricing/` 和 `https://api-docs.deepseek.com/guides/vision/`、RunningHub 官方文档 `https://www.runninghub.cn/runninghub-api-doc-cn/`。APIMart 的 Ext / Flare / Sunburst 为渠道公布的型号标识；本包不据此断言其与其他供应商同名模型完全一致。价格接口为 `https://api.apib.ai/api/pricing/model?model=模型标识`；成本、售价和估算口径由后台独立维护，不放入分发包。\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "云踪AI API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "yunzong-ai-text",
+        "label": "云踪AI · 文本",
+        "capabilities": [
+          "text"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.yunzongai.com",
+        "requiresPublicMediaUrls": false,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "上游模型 ID。"
+          },
+          {
+            "name": "messages",
+            "type": "message[]",
+            "required": true,
+            "mapping": "provider message container",
+            "description": "包含历史消息和当前用户输入。"
+          },
+          {
+            "name": "instructions",
+            "type": "string",
+            "required": false,
+            "mapping": "system/instructions",
+            "description": "系统指令。"
+          },
+          {
+            "name": "temperature",
+            "type": "number",
+            "required": false,
+            "mapping": "temperature",
+            "description": "采样温度。"
+          },
+          {
+            "name": "top_p",
+            "type": "number",
+            "required": false,
+            "mapping": "top_p",
+            "description": "核采样参数。"
+          },
+          {
+            "name": "max_tokens",
+            "type": "integer",
+            "required": false,
+            "mapping": "max_tokens/max_output_tokens",
+            "description": "最大输出 token。"
+          },
+          {
+            "name": "tools",
+            "type": "array",
+            "required": false,
+            "mapping": "tools/toolConfig",
+            "description": "工具定义。"
+          },
+          {
+            "name": "tool_choice",
+            "type": "object|string",
+            "required": false,
+            "mapping": "tool_choice",
+            "description": "工具选择策略。"
+          },
+          {
+            "name": "response_format",
+            "type": "object",
+            "required": false,
+            "mapping": "response_format/text",
+            "description": "结构化输出配置。"
+          },
+          {
+            "name": "stream",
+            "type": "boolean",
+            "required": false,
+            "mapping": "stream",
+            "description": "流式开关；后台任务当前以最终响应归一。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/chat/completions",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "messages": {
+              "$ref": "request.messages"
+            },
+            "temperature": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-text.temperature"
+              }
+            },
+            "top_p": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-text.top_p"
+              }
+            },
+            "max_tokens": {
+              "$omitEmpty": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.extra.max_tokens"
+                  },
+                  {
+                    "$ref": "request.providerOptions.yunzong-ai-text.max_tokens"
+                  }
+                ]
+              }
+            },
+            "tools": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-text.tools"
+              }
+            },
+            "tool_choice": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-text.tool_choice"
+              }
+            },
+            "response_format": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-text.response_format"
+              }
+            },
+            "stream": false,
+            "provider": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-text.provider"
+              }
+            },
+            "transforms": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-text.transforms"
+              }
+            },
+            "extra_body": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-text.extra_body"
+              }
+            }
+          }
+        },
+        "agent": {
+          "method": "POST",
+          "path": "/v1/chat/completions",
+          "contentType": "application/json",
+          "body": {
+            "$merge": [
+              {
+                "$ref": "request.extra.agent.chatCompletion"
+              },
+              {
+                "model": {
+                  "$ref": "request.model"
+                }
+              }
+            ]
+          }
+        },
+        "response": {
+          "status": "succeeded",
+          "textPaths": [
+            "choices.0.message.content",
+            "choices.0.text"
+          ],
+          "reasoningPaths": [
+            "choices.0.message.reasoning_content"
+          ],
+          "usage": {
+            "$ref": "response.usage"
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message"
+          ]
+        },
+        "agentResponse": {
+          "textPaths": [
+            "choices.0.message.content",
+            "choices.0.text"
+          ],
+          "reasoningPaths": [
+            "choices.0.message.reasoning_content"
+          ],
+          "toolCallsPath": "choices.0.message.tool_calls",
+          "toolCallIdPaths": [
+            "id"
+          ],
+          "toolCallNamePaths": [
+            "function.name"
+          ],
+          "toolCallArgumentsPaths": [
+            "function.arguments"
+          ]
+        }
+      },
+      {
+        "id": "yunzong-ai-image",
+        "label": "云踪AI · 图片",
+        "capabilities": [
+          "image"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.yunzongai.com",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "create": {
+          "method": "POST",
+          "path": "/apimart/v1/images/generations",
+          "originPath": true,
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "size": {
+              "$coalesce": [
+                {
+                  "$ref": "request.aspectRatio"
+                },
+                "1:1"
+              ]
+            },
+            "resolution": {
+              "$coalesce": [
+                {
+                  "$ref": "request.resolution"
+                },
+                "1k"
+              ]
+            },
+            "quality": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$in": [
+                      {
+                        "$ref": "request.model"
+                      },
+                      [
+                        "gpt-image-2",
+                        "gpt-image-2-ext",
+                        "gpt-image-2.5-ext"
+                      ]
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.quality"
+                      },
+                      "medium"
+                    ]
+                  }
+                }
+              }
+            },
+            "n": {
+              "$coalesce": [
+                {
+                  "$ref": "request.imageCount"
+                },
+                1
+              ]
+            },
+            "image_urls": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.images"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}",
+          "originPath": true
+        },
+        "result": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}/artifacts",
+          "originPath": true
+        },
+        "response": {
+          "taskIdPaths": [
+            "data.0.task_id",
+            "data.id",
+            "task_id",
+            "id"
+          ],
+          "statusPaths": [
+            "status",
+            "data.status"
+          ],
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "fail_reason",
+            "error.message",
+            "data.error.message"
+          ],
+          "resultEphemeral": true,
+          "images": {
+            "$map": {
+              "from": {
+                "$filter": {
+                  "from": {
+                    "$ref": "response.artifacts"
+                  },
+                  "as": "artifact",
+                  "where": {
+                    "$eq": [
+                      {
+                        "$ref": "artifact.type"
+                      },
+                      "image"
+                    ]
+                  }
+                }
+              },
+              "as": "artifact",
+              "in": {
+                "url": {
+                  "$ref": "artifact.content_url"
+                },
+                "mimeType": {
+                  "$ref": "artifact.mime_type"
+                }
+              }
+            }
+          }
+        },
+        "imageParameters": [
+          {
+            "name": "size",
+            "label": "画幅比例",
+            "type": "string",
+            "binding": "aspectRatio",
+            "encoding": "ratio",
+            "values": [
+              "1:1",
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "3:2",
+              "2:3",
+              "5:4",
+              "4:5",
+              "2:1",
+              "1:2",
+              "3:1",
+              "1:3",
+              "21:9",
+              "9:21"
+            ],
+            "default": "1:1"
+          },
+          {
+            "name": "imageResolution",
+            "label": "分辨率",
+            "type": "string",
+            "binding": "resolution",
+            "values": [
+              "1k",
+              "2k",
+              "4k"
+            ],
+            "default": "1k"
+          },
+          {
+            "name": "quality",
+            "label": "画质",
+            "type": "string",
+            "binding": "quality",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "auto"
+            ],
+            "default": "medium"
+          },
+          {
+            "name": "count",
+            "label": "生成数量",
+            "type": "integer",
+            "binding": "imageCount",
+            "min": 1,
+            "max": 4,
+            "default": 1
+          }
+        ]
+      },
+      {
+        "id": "yunzong-ai-seedance",
+        "label": "云踪AI · Seedance 视频",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.yunzongai.com",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "create": {
+          "method": "POST",
+          "path": "/apimart/v1/videos/generations",
+          "originPath": true,
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "duration": {
+              "$ref": "request.duration"
+            },
+            "size": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$in": [
+                      {
+                        "$ref": "request.model"
+                      },
+                      [
+                        "seedance-1-0-pro-fast",
+                        "seedance-1-0-pro-quality"
+                      ]
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$ref": "request.aspectRatio"
+                  }
+                }
+              }
+            },
+            "resolution": {
+              "$ref": "request.resolution"
+            },
+            "aspect_ratio": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$in": [
+                      {
+                        "$ref": "request.model"
+                      },
+                      [
+                        "seedance-1-0-pro-fast",
+                        "seedance-1-0-pro-quality"
+                      ]
+                    ]
+                  },
+                  "then": {
+                    "$ref": "request.aspectRatio"
+                  },
+                  "else": null
+                }
+              }
+            },
+            "generate_audio": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$in": [
+                      {
+                        "$ref": "request.model"
+                      },
+                      [
+                        "seedance-1-0-pro-fast",
+                        "seedance-1-0-pro-quality"
+                      ]
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$ref": "request.generateAudio"
+                  }
+                }
+              }
+            },
+            "watermark": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$in": [
+                      {
+                        "$ref": "request.model"
+                      },
+                      [
+                        "seedance-1-0-pro-fast",
+                        "seedance-1-0-pro-quality"
+                      ]
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$ref": "request.watermark"
+                  }
+                }
+              }
+            },
+            "image_urls": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.images"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            },
+            "video_urls": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.videos"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            },
+            "audio_urls": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.audios"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}",
+          "originPath": true
+        },
+        "result": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}/artifacts",
+          "originPath": true
+        },
+        "response": {
+          "taskIdPaths": [
+            "data.0.task_id",
+            "data.id",
+            "task_id",
+            "id"
+          ],
+          "statusPaths": [
+            "status",
+            "data.status"
+          ],
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "fail_reason",
+            "error.message",
+            "data.error.message"
+          ],
+          "resultEphemeral": true,
+          "videos": {
+            "$map": {
+              "from": {
+                "$filter": {
+                  "from": {
+                    "$ref": "response.artifacts"
+                  },
+                  "as": "artifact",
+                  "where": {
+                    "$eq": [
+                      {
+                        "$ref": "artifact.type"
+                      },
+                      "video"
+                    ]
+                  }
+                }
+              },
+              "as": "artifact",
+              "in": {
+                "url": {
+                  "$ref": "artifact.content_url"
+                },
+                "mimeType": {
+                  "$ref": "artifact.mime_type"
+                }
+              }
+            }
+          }
+        },
+        "videoReferences": {
+          "layout": "image-urls",
+          "token": "参考图{n}",
+          "dramaTailFrame": "reference-image"
+        }
+      },
+      {
+        "id": "yunzong-ai-h3",
+        "label": "云踪AI · RunningHub H3",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.yunzongai.com",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "create": {
+          "method": "POST",
+          "path": "/v1/videos",
+          "originPath": true,
+          "contentType": "multipart/form-data",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "duration": {
+              "$ref": "request.duration"
+            },
+            "aspect_ratio": {
+              "$ref": "request.aspectRatio"
+            },
+            "resolution": {
+              "$ref": "request.resolution"
+            }
+          },
+          "files": [
+            {
+              "name": "input_reference[]",
+              "source": {
+                "$sortByOrder": {
+                  "$ref": "request.images"
+                }
+              }
+            },
+            {
+              "name": "video_reference[]",
+              "source": {
+                "$sortByOrder": {
+                  "$ref": "request.videos"
+                }
+              }
+            },
+            {
+              "name": "audio_reference[]",
+              "source": {
+                "$sortByOrder": {
+                  "$ref": "request.audios"
+                }
+              }
+            }
+          ]
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}",
+          "originPath": true
+        },
+        "result": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}/artifacts",
+          "originPath": true
+        },
+        "response": {
+          "taskIdPaths": [
+            "data.0.task_id",
+            "data.id",
+            "task_id",
+            "id"
+          ],
+          "statusPaths": [
+            "status",
+            "data.status"
+          ],
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "fail_reason",
+            "error.message",
+            "data.error.message"
+          ],
+          "resultEphemeral": true,
+          "videos": {
+            "$map": {
+              "from": {
+                "$filter": {
+                  "from": {
+                    "$ref": "response.artifacts"
+                  },
+                  "as": "artifact",
+                  "where": {
+                    "$eq": [
+                      {
+                        "$ref": "artifact.type"
+                      },
+                      "video"
+                    ]
+                  }
+                }
+              },
+              "as": "artifact",
+              "in": {
+                "url": {
+                  "$ref": "artifact.content_url"
+                },
+                "mimeType": {
+                  "$ref": "artifact.mime_type"
+                }
+              }
+            }
+          }
+        },
+        "videoReferences": {
+          "layout": "multipart-references",
+          "token": "参考图{n}",
+          "dramaTailFrame": "reference-image"
+        }
+      },
+      {
+        "id": "yunzong-ai-krea2",
+        "label": "云踪AI · RunningHub Krea2",
+        "capabilities": [
+          "image"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.yunzongai.com",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "create": {
+          "method": "POST",
+          "path": "/v1/images/generations",
+          "originPath": true,
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "aspect_ratio": {
+              "$coalesce": [
+                {
+                  "$ref": "request.aspectRatio"
+                },
+                "1:1"
+              ]
+            },
+            "resolution": {
+              "$coalesce": [
+                {
+                  "$ref": "request.resolution"
+                },
+                "2K"
+              ]
+            },
+            "size": {
+              "$omitEmpty": null
+            },
+            "images": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.images"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}",
+          "originPath": true
+        },
+        "result": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}/artifacts",
+          "originPath": true
+        },
+        "response": {
+          "taskIdPaths": [
+            "data.0.task_id",
+            "data.id",
+            "task_id",
+            "id"
+          ],
+          "statusPaths": [
+            "status",
+            "data.status"
+          ],
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "fail_reason",
+            "error.message",
+            "data.error.message"
+          ],
+          "resultEphemeral": true,
+          "images": {
+            "$if": {
+              "condition": {
+                "$gt": [
+                  {
+                    "$len": {
+                      "$ref": "response.data"
+                    }
+                  },
+                  0
+                ]
+              },
+              "then": {
+                "$map": {
+                  "from": {
+                    "$ref": "response.data"
+                  },
+                  "as": "image",
+                  "in": {
+                    "url": {
+                      "$ref": "image.url"
+                    }
+                  }
+                }
+              },
+              "else": {
+                "$map": {
+                  "from": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "response.artifacts"
+                      },
+                      "as": "artifact",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$ref": "artifact.type"
+                          },
+                          "image"
+                        ]
+                      }
+                    }
+                  },
+                  "as": "artifact",
+                  "in": {
+                    "url": {
+                      "$ref": "artifact.content_url"
+                    },
+                    "mimeType": {
+                      "$ref": "artifact.mime_type"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "imageParameters": [
+          {
+            "name": "size",
+            "label": "画幅比例",
+            "type": "string",
+            "binding": "aspectRatio",
+            "encoding": "ratio",
+            "values": [
+              "1:1",
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "3:2",
+              "2:3"
+            ],
+            "default": "1:1"
+          },
+          {
+            "name": "imageResolution",
+            "label": "分辨率",
+            "type": "string",
+            "binding": "resolution",
+            "values": [
+              "1K",
+              "2K"
+            ],
+            "default": "2K"
+          },
+          {
+            "name": "count",
+            "label": "生成数量",
+            "type": "integer",
+            "binding": "imageCount",
+            "min": 1,
+            "max": 1,
+            "default": 1
+          }
+        ]
+      },
+      {
+        "id": "yunzong-ai-suno",
+        "label": "云踪AI · Suno 音乐",
+        "capabilities": [
+          "audio"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.yunzongai.com",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "create": {
+          "method": "POST",
+          "path": "/apimart/v1/music/generations",
+          "originPath": true,
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "version": {
+              "$coalesce": [
+                {
+                  "$ref": "request.providerOptions.yunzong-ai-suno.version"
+                },
+                "v6"
+              ]
+            },
+            "title": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-suno.title"
+              }
+            },
+            "style": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-suno.style"
+              }
+            },
+            "custom": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-suno.custom"
+              }
+            },
+            "instrumental": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-suno.instrumental"
+              }
+            },
+            "auto_lyrics": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.yunzong-ai-suno.auto_lyrics"
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}",
+          "originPath": true
+        },
+        "result": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}/artifacts",
+          "originPath": true
+        },
+        "response": {
+          "taskIdPaths": [
+            "data.0.task_id",
+            "data.id",
+            "task_id",
+            "id"
+          ],
+          "statusPaths": [
+            "status",
+            "data.status"
+          ],
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "fail_reason",
+            "error.message",
+            "data.error.message"
+          ],
+          "resultEphemeral": true,
+          "audios": {
+            "$map": {
+              "from": {
+                "$filter": {
+                  "from": {
+                    "$ref": "response.artifacts"
+                  },
+                  "as": "artifact",
+                  "where": {
+                    "$eq": [
+                      {
+                        "$ref": "artifact.type"
+                      },
+                      "audio"
+                    ]
+                  }
+                }
+              },
+              "as": "artifact",
+              "in": {
+                "url": {
+                  "$ref": "artifact.content_url"
+                },
+                "mimeType": {
+                  "$ref": "artifact.mime_type"
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

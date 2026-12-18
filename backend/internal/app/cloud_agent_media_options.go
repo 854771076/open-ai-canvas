@@ -8,9 +8,72 @@ import (
 	"strings"
 
 	"yingce/backend/internal/canvas/contract"
+	"yingce/backend/internal/canvas/mediatool"
 )
 
 const cloudAgentSingleImageOnly = "所选模型不支持单张图片生成，请选择支持单张生成的模型"
+
+// 处理草稿先恢复操作与参数，再执行来源确认，防止省略字段退化为普通视频生成。
+// 审批编辑不经过这里，用户在报价卡上的修改不能被旧草稿覆盖。
+func (s *Service) restoreCloudAgentProcessingDraft(userID, canvasID string, a *cloudAgentMediaArgs) error {
+	if a.Prepared != nil {
+		metadata, _ := a.Prepared.Input["metadata"].(map[string]any)
+		if a.Operation == "" {
+			a.Operation = stringValue(metadata["operation"])
+		}
+		if a.ProcessingParameters == nil && metadata["processingParameters"] != nil {
+			encoded, err := json.Marshal(metadata["processingParameters"])
+			if err != nil || json.Unmarshal(encoded, &a.ProcessingParameters) != nil {
+				return BadAuthRequest("已批准的处理参数无法恢复，请重新审批")
+			}
+		}
+		return nil
+	}
+	project, err := cloudAgentCanvas(s.repo, userID, canvasID)
+	if err != nil {
+		return err
+	}
+	doc, err := creationDocument(project.PayloadJSON)
+	if err != nil {
+		return err
+	}
+	nodes, err := creationObjects(doc["nodes"])
+	if err != nil {
+		return err
+	}
+	node := nodes[a.NodeID]
+	if node == nil {
+		return nil
+	}
+	metadata, _ := node["metadata"].(map[string]any)
+	if metadata["generationSpec"] == nil {
+		return nil
+	}
+	encoded, err := json.Marshal(metadata["generationSpec"])
+	if err != nil {
+		return BadAuthRequest("草稿生成合同无效")
+	}
+	spec, err := contract.Decode(encoded)
+	if err != nil {
+		return BadAuthRequest("草稿生成合同无效")
+	}
+	if spec.Operation == "" {
+		return nil
+	}
+	if spec.Mode != a.Mode || (a.Operation != "" && a.Operation != spec.Operation) {
+		return cloudAgentFieldError("operation", "conflict", "处理操作与当前草稿不一致，请新建对应处理草稿")
+	}
+	a.Operation = spec.Operation
+	a.ProcessingParameters = mediatool.MergeParameters(spec.ProcessingParameters, a.ProcessingParameters)
+	if a.ReferenceNodeIDs == nil {
+		for _, reference := range spec.ReferenceBindings {
+			if reference.MediaType == "video" && reference.NodeID != "" {
+				a.ReferenceNodeIDs = append(a.ReferenceNodeIDs, reference.NodeID)
+			}
+		}
+	}
+	return nil
+}
 
 // Resolve configuration separately from content, graph planning and billed
 // execution. User changes, persisted settings and optional LLM hints have
@@ -26,6 +89,28 @@ func (s *Service) resolveCloudAgentMediaConfiguration(a *cloudAgentMediaArgs, st
 	if err != nil {
 		return err
 	}
+	if selection == nil && a.InheritedOptions == nil {
+		defaultSelection, defaultOptions, defaultsErr := cloudAgentMediaDefaults(*a, state, raw)
+		if defaultsErr != nil {
+			return defaultsErr
+		}
+		if defaultSelection != nil {
+			selection = defaultSelection
+		}
+		// 已有草稿字段优先，默认值只填空缺，批量占位节点也使用相同合同。
+		merged := defaultOptions.TaskConfig()
+		for key, value := range options.TaskConfig() {
+			merged[key] = value
+		}
+		options, err = contract.OptionsFromTaskConfig(a.Mode, merged)
+		if err != nil {
+			return err
+		}
+	}
+	if a.InheritedOptions != nil {
+		options = *a.InheritedOptions
+	}
+	a.InheritedOptions = &options
 	if selection != nil && !a.ConfigurationChange.includes("model") {
 		a.LogicalModelID, a.ChannelID, a.ChannelModelKey = selection.LogicalModelID, selection.ChannelID, selection.ModelKey
 	}
@@ -108,6 +193,9 @@ func cloudAgentMediaDraftConfiguration(a cloudAgentMediaArgs, doc map[string]any
 				config[key] = value
 			}
 		}
+		if _, exists := config["videoArkPrivateAssetUpload"]; !exists {
+			config["videoArkPrivateAssetUpload"] = meta["arkPrivateAssetUpload"]
+		}
 		options, err = contract.OptionsFromTaskConfig(a.Mode, config)
 		if err != nil {
 			return nil, options, BadAuthRequest("草稿生成配置无效，未提交生成任务")
@@ -154,6 +242,9 @@ func applyCloudAgentMediaDraftOptions(a *cloudAgentMediaArgs, options contract.O
 	}
 	if options.Watermark != nil {
 		a.VideoWatermark = options.Watermark
+	}
+	if options.ArkPrivateAssetUpload != nil {
+		a.VideoArkPrivateAssetUpload = options.ArkPrivateAssetUpload
 	}
 	if options.AudioMode != nil && a.AudioMode == "" {
 		a.AudioMode = *options.AudioMode

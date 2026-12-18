@@ -3,6 +3,7 @@ import { Window } from "happy-dom";
 import type { CanvasConnection, CanvasNodeData } from "@/types/canvas";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import type { UploadedImage } from "@/services/image-storage";
+import type { UploadedFile } from "@/services/file-storage";
 import type { PrevisCanvasExport, PrevisRenderMode, PrevisScene } from "@/types/previs";
 
 const dom = new Window({ url: "http://localhost/canvas/previs-export-test" });
@@ -30,14 +31,17 @@ const { act } = React;
 const { createRoot } = await import("react-dom/client");
 const antd = await import("antd");
 const imageStorage = await import("@/services/image-storage");
+const fileStorage = await import("@/services/file-storage");
 const silent = () => {};
 const warning = mock(silent);
 const upload = mock(async (_image: Blob): Promise<UploadedImage> => uploaded());
+const uploadVideo = mock(async (_video: Blob): Promise<UploadedFile> => uploadedVideo());
 type AssetInput = { canvasId: string; domainProjectId?: string; node: CanvasNodeData; source: string };
 type AssetResult = { assetId: string; syncPending: boolean };
 const ensureAsset = mock(async ({ node }: AssetInput): Promise<AssetResult> => ({ assetId: `asset:${node.id}`, syncPending: false }));
 mock.module("antd", () => ({ ...antd, App: { ...antd.App, useApp: () => ({ message: { info: silent, error: silent, warning, success: silent } }) } }));
 mock.module("@/services/image-storage", () => ({ ...imageStorage, uploadImage: upload }));
+mock.module("@/services/file-storage", () => ({ ...fileStorage, uploadMediaFile: uploadVideo }));
 mock.module("@/services/project-asset-sync", () => ({ ensureCanvasNodeAsset: ensureAsset }));
 
 // Keep node creation, sizing, layout, scope and the authoritative canvas store real.
@@ -45,6 +49,7 @@ const { useCanvasPrevis } = await import("@/pages/canvas/use-canvas-previs");
 const { useCanvasStore, withCanvasStorePersistenceSuppressed } = await import("@/stores/canvas/use-canvas-store");
 const { setActiveUserScope } = await import("@/lib/user-scope");
 const { createPrevisSceneFromTemplate } = await import("@/lib/canvas/previs/previs-templates");
+const { migratePrevisDocument, projectPrevisScene } = await import("../../director-desk/src/integration/previs-document.ts");
 const { CanvasNodeType } = await import("@/types/canvas");
 useCanvasStore.persist.setOptions({ storage: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} } });
 await useCanvasStore.persist.rehydrate();
@@ -65,7 +70,7 @@ const setSelectedNodeIds = mock((action: React.SetStateAction<Set<string>>) => {
 const setSelectedConnectionId = mock((action: React.SetStateAction<string | null>) => {
     selectedConnectionId = typeof action === "function" ? action(selectedConnectionId) : action;
 });
-const updateProject = mock(silent);
+const updateProject = mock((_id: string, _patch: Partial<CanvasProject>) => {});
 let api: ReturnType<typeof useCanvasPrevis>;
 let scene: PrevisScene;
 let projectId: string;
@@ -91,6 +96,12 @@ function Harness({ id }: { id: string }) {
 }
 function uploaded(width = 1920, height = 1080): UploadedImage {
     return { url: "/api/resources/previs-frame/file", storageKey: "resource:previs-frame", width, height, bytes: 321, mimeType: "image/png" };
+}
+function uploadedVideo(): UploadedFile {
+    return { url: "/api/resources/control-video/file", storageKey: "resource:control-video", width: 640, height: 360, bytes: 512, mimeType: "video/webm", durationMs: 1000 };
+}
+function videoOutput(renderMode: PrevisRenderMode = "depth"): Extract<PrevisCanvasExport, { kind: "video" }> {
+    return { kind: "video", sceneId: scene.id, shotId: scene.shots[0].id, title: "控制镜头", prompt: "控制视频", video: new Blob(["video"], { type: "video/webm" }), renderMode, timecode: "0–1s", duration: 1 };
 }
 function node(id: string): CanvasNodeData {
     return { id, type: CanvasNodeType.Text, title: id, width: 200, height: 100, position: { x: -900, y: -900 }, metadata: { content: `content:${id}` } };
@@ -186,8 +197,9 @@ beforeEach(async () => {
     connectionsRef.current = [{ id: "existing-link", fromNodeId: "keep", toNodeId: "source" }];
     selectedNodeIds = new Set(["source"]);
     selectedConnectionId = "existing-link";
-    for (const fn of [upload, ensureAsset, warning, setNodes, setConnections, setSelectedNodeIds, setSelectedConnectionId, updateProject]) fn.mockClear();
+    for (const fn of [upload, uploadVideo, ensureAsset, warning, setNodes, setConnections, setSelectedNodeIds, setSelectedConnectionId, updateProject]) fn.mockClear();
     upload.mockImplementation(async () => uploaded());
+    uploadVideo.mockImplementation(async () => uploadedVideo());
     ensureAsset.mockImplementation(async ({ node }) => ({ assetId: `asset:${node.id}`, syncPending: false }));
     projects([project(projectId)]);
     container = document.createElement("div");
@@ -206,6 +218,69 @@ afterAll(() => {
     dom.happyDOM.abort();
 });
 
+for (const existing of [false, true])
+    test(`导演成片${existing ? "替换旧产物" : "首次输出"}同步更新镜头和原生文档关联，编辑保存仍保留最新回执`, async () => {
+        scene = projectPrevisScene(migratePrevisDocument(scene));
+        const shot = scene.shots[0];
+        if (existing) {
+            Object.assign(shot, { previewNodeId: "old-preview", depthNodeId: "old-depth", normalNodeId: "old-normal" });
+            nodesRef.current[0].metadata!.previsPreviewNodeId = "new-preview";
+        }
+        projects([project(projectId)]);
+        await act(async () => root!.render(<Harness id={projectId} />));
+        await act(async () => api.applyPrevisOutput({ scene, shot, prompt: "新成片", beauty: new Blob(["frame"]), directorOutput: true }));
+        const saved = updateProject.mock.calls.at(-1)![1].previsScenes![0];
+        const preview = nodesRef.current.find((item) => item.type === CanvasNodeType.Image)!;
+        expect(saved.shots[0]).toMatchObject({ previewNodeId: preview.id, depthNodeId: undefined, normalNodeId: undefined });
+        const document = saved.directorDocument as { scenes: Array<{ id: string; previsShot: Record<string, unknown> }> };
+        expect(document.scenes.find((item) => item.id === shot.id)!.previsShot).toMatchObject({ previewNodeId: preview.id, depthNodeId: undefined, normalNodeId: undefined });
+        projects([{ ...project(projectId), previsScenes: [saved] }]);
+        await act(async () => api.savePrevisScene({ ...scene, title: "继续编辑" }));
+        expect(updateProject.mock.calls.at(-1)![1].previsScenes![0].shots[0].previewNodeId).toBe(preview.id);
+    });
+
+test("导演产物上传期间场景被编辑时不向新版本提交旧画面", async () => {
+    const output = { ...screenshotOutput("depth"), expectedDirectorScene: structuredClone(scene) };
+    upload.mockImplementationOnce(async () => {
+        projects([{ ...project(projectId), previsScenes: [{ ...scene, title: "上传期间的新编辑" }] }]);
+        return uploaded();
+    });
+    const before = structuredClone(nodesRef.current);
+    await expect(api.addPrevisToCanvas(output)).rejects.toThrow("导演工程已变化");
+    expect(nodesRef.current).toEqual(before);
+    expect(ensureAsset).not.toHaveBeenCalled();
+});
+test("导演产物正式素材登记期间场景改变时也保留新编辑", async () => {
+    const output = { ...videoOutput(), expectedDirectorScene: structuredClone(scene) };
+    ensureAsset.mockImplementationOnce(async () => {
+        projects([{ ...project(projectId), previsScenes: [{ ...scene, title: "登记期间的新编辑" }] }]);
+        return { assetId: "asset:control", syncPending: false };
+    });
+    const before = structuredClone(nodesRef.current);
+    await expect(api.addPrevisToCanvas(output)).rejects.toThrow("导演工程已变化");
+    expect(nodesRef.current).toEqual(before);
+});
+test("成片素材登记期间新增与删除的无关节点和连线不会被旧快照覆盖", async () => {
+    ensureAsset.mockImplementationOnce(async () => {
+        nodesRef.current = [...nodesRef.current.filter((item) => item.id !== "remove"), node("new-during-upload")];
+        connectionsRef.current = [{ id: "new-link", fromNodeId: "new-during-upload", toNodeId: "keep" }];
+        return { assetId: "asset:frame", syncPending: false };
+    });
+    await act(async () => api.applyPrevisOutput({ scene, shot: scene.shots[0], prompt: "成片", beauty: new Blob(["frame"]) }));
+    expect(nodesRef.current.some((item) => item.id === "remove")).toBe(false);
+    expect(nodesRef.current.some((item) => item.id === "new-during-upload")).toBe(true);
+    expect(connectionsRef.current.some((item) => item.id === "new-link")).toBe(true);
+    expect(connectionsRef.current.some((item) => item.id === "existing-link")).toBe(false);
+});
+test("成片素材登记期间原生场景改变时不覆盖镜头和产物引用", async () => {
+    ensureAsset.mockImplementationOnce(async () => {
+        projects([{ ...project(projectId), previsScenes: [{ ...scene, title: "新导演工程" }] }]);
+        return { assetId: "asset:frame", syncPending: false };
+    });
+    const before = structuredClone(nodesRef.current);
+    await expect(api.applyPrevisOutput({ scene, shot: scene.shots[0], prompt: "旧成片", beauty: new Blob(["frame"]), expectedDirectorScene: structuredClone(scene) })).rejects.toThrow("导演工程已变化");
+    expect(nodesRef.current).toEqual(before);
+});
 test("prompt export writes the complete text once without uploads or changing the source", async () => {
     const output = promptOutput();
     const before = [...nodesRef.current];
@@ -290,6 +365,58 @@ for (const renderMode of ["depth", "normal", "pose"] as const) {
         expect(ensureAsset).toHaveBeenCalledTimes(1);
     });
 }
+
+for (const renderMode of ["depth", "normal", "pose"] as const) {
+    test(`${renderMode} 控制视频保存正式素材，保留原有连线和镜头成片引用`, async () => {
+        const before = [...nodesRef.current],
+            links = [...connectionsRef.current];
+        await act(async () => api.addPrevisToCanvas(videoOutput(renderMode)));
+        expect(nodesRef.current).toHaveLength(before.length + 1);
+        const video = nodesRef.current.at(-1)!;
+        expect(video).toMatchObject({ type: CanvasNodeType.Video, metadata: { storageKey: "resource:control-video", assetId: `asset:${video.id}`, durationMs: 1000, workflowKind: "reference_video" } });
+        expect(video.width / video.height).toBeCloseTo(640 / 360, 8);
+        expect(video.metadata?.referenceAssetNodeIds).toBeUndefined();
+        expect(nodesRef.current.slice(0, before.length)).toEqual(before);
+        expect(connectionsRef.current).toEqual(links);
+        expect(upload).not.toHaveBeenCalled();
+    });
+}
+test("控制图尚未上传服务端时不写入画布", async () => {
+    upload.mockImplementationOnce(async () => ({ ...uploaded(), pendingRemoteUpload: true }));
+    await expect(api.addPrevisToCanvas(screenshotOutput("depth"))).rejects.toThrow("控制图尚未上传到服务端");
+    expectNoCanvasWrite();
+});
+test("控制图素材登记未同步时不冒充正式保存", async () => {
+    ensureAsset.mockImplementationOnce(async () => ({ assetId: "local", syncPending: true }));
+    await expect(api.addPrevisToCanvas(screenshotOutput("normal"))).rejects.toThrow("控制图素材尚未同步到服务端");
+    expectNoCanvasWrite();
+});
+test("控制视频尚未上传服务端时不写入画布", async () => {
+    uploadVideo.mockImplementationOnce(async () => ({ ...uploadedVideo(), pendingRemoteUpload: true }));
+    await expect(api.addPrevisToCanvas(videoOutput())).rejects.toThrow("尚未上传到服务端");
+    expectNoCanvasWrite();
+    expect(ensureAsset).not.toHaveBeenCalled();
+});
+test("控制视频素材登记未同步时不冒充正式保存", async () => {
+    ensureAsset.mockImplementationOnce(async () => ({ assetId: "local", syncPending: true }));
+    await expect(api.addPrevisToCanvas(videoOutput())).rejects.toThrow("素材尚未同步到服务端");
+    expectNoCanvasWrite();
+});
+test("控制视频上传期间切换账号不写入新账号画布", async () => {
+    const gate = deferred<UploadedFile>();
+    uploadVideo.mockImplementationOnce(() => gate.promise);
+    let pending!: Promise<unknown>;
+    await act(async () => {
+        pending = api.addPrevisToCanvas(videoOutput()).then(
+            () => null,
+            (error: unknown) => error,
+        );
+    });
+    setActiveUserScope("another-video-user");
+    gate.resolve(uploadedVideo());
+    expect(await pending).toBeInstanceOf(Error);
+    expectNoCanvasWrite();
+});
 
 for (const stage of ["upload", "asset registration"] as const) {
     test(`${stage} failure is atomic and a retry inserts exactly one complete output group`, async () => {

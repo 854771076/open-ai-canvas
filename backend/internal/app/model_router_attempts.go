@@ -400,7 +400,11 @@ func (s *Service) prepareLogicalTaskRetry(task *model.Task, input map[string]any
 		routed, err = s.resolveArchivedTaskRoute(task, intent)
 	} else {
 		var access *userGroupAccess
-		if access, err = s.userGroupAccess(task.UserID); err != nil {
+		actorID, actorErr := s.taskModelActor(task)
+		if actorErr != nil {
+			return actorErr
+		}
+		if access, err = s.userGroupAccess(actorID); err != nil {
 			return err
 		}
 		routed, err = s.resolveLogicalModel(access, task.LogicalModelID, intent, requiredRouteID)

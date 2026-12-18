@@ -6,6 +6,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -464,7 +465,7 @@ func (s *Service) advanceCloudAgentReadBatch(run *model.CloudAgentExecution, sta
 	return true, err
 }
 
-func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *cloudAgentRuntime) error {
+func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *cloudAgentRuntime, contexts ...context.Context) error {
 	if run == nil || state == nil || (run.Status != "running" && run.Status != "queued") {
 		return nil
 	}
@@ -489,11 +490,19 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 	if state.Approval != nil && state.Approval.Decision != "" && state.Approval.CallHash != "" && state.Approval.CallHash != cloudAgentApprovalCallHash(call) {
 		return s.terminateCloudAgent(run, "审批内容与待执行操作不一致，本轮已停止")
 	}
+	if state.Approval != nil && state.Approval.Decision == "approve" && len(state.Approval.SourceChoices) > 0 {
+		// 来源已确认，继续准备新的规格报价审批；这一步仍未取得收费授权。
+		state.Approval = nil
+	}
 	allowed := cloudAgentToolAllowed(state.Request, call.Function.Name)
 	binding, _ := cloudAgentRegistry().Lookup(call.Function.Name)
 	toolPolicy := agenttool.Of(call.Function.Name)
-	// 媒体工具在所有模式下都进入审批；其他写入只在 request_approval 下审批。
-	if allowed && toolPolicy.ApprovalRequired(state.Request.PermissionMode) && state.Approval == nil {
+	approvalRequired := toolPolicy.ApprovalRequired(state.Request.PermissionMode)
+	if call.Function.Name == agenttool.MCPCallTool {
+		// 外部 MCP 信任由当前连接决定，不能由会话模式或模型参数提升权限。
+		approvalRequired = cloudAgentMCPRequiresApproval(s.repo, run.UserID, call)
+	}
+	if allowed && approvalRequired && state.Approval == nil {
 		if call.Function.Name == agenttool.GenerateMediaBatch {
 			return s.requestCloudAgentMediaBatchApproval(run, state, call)
 		}
@@ -510,6 +519,10 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 			mediaCall := cloudAgentMediaCall(call)
 			req, prepared, err := s.prepareCloudAgentMedia(run, state, mediaCall)
 			if err != nil {
+				var sourceRequired *cloudAgentMediaSourceRequired
+				if errors.As(err, &sourceRequired) {
+					return s.requestCloudAgentMediaSourceApproval(run, state, call, sourceRequired)
+				}
 				return s.cloudAgentMediaError(run, state, "admission", false, false, err)
 			}
 			mediaRequest, plan = req, prepared
@@ -550,7 +563,7 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 				if err := createCloudAgentMediaNode(repo, run.UserID, state.Request.CanvasID, plan, nil, policy, cloudAgentCanvasEventRecorder(run.ID, state)); err != nil {
 					return err
 				}
-				canvas, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+				canvas, err := cloudAgentCanvas(repo, run.UserID, state.Request.CanvasID)
 				if err != nil {
 					return err
 				}
@@ -636,10 +649,19 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 	var inspectionResult any
 	var inspectionErr error
 	if allowed && binding.Handler.Pipeline == cloudAgentToolVision {
-		inspectionResult, inspectionErr = s.prepareCloudAgentImageInspection(run.UserID, state.Request.CanvasID, state, call)
+		if call.Function.Name == agenttool.CanvasInspectVideo {
+			ctx := context.Background()
+			if len(contexts) > 0 {
+				ctx = contexts[0]
+			}
+			state.RuntimeRunID = run.ID
+			inspectionResult, inspectionErr = s.prepareCloudAgentVideoInspection(ctx, run.UserID, state.Request.CanvasID, state, call)
+		} else {
+			inspectionResult, inspectionErr = s.prepareCloudAgentImageInspection(run.UserID, state.Request.CanvasID, state, call)
+		}
 		if errors.Is(inspectionErr, errCloudAgentImageInspectionBudget) {
 			inspectionErr = &cloudAgentReadLoopError{
-				ToolName:   agenttool.CanvasInspectImage,
+				ToolName:   call.Function.Name,
 				Count:      state.cloudAgentImageInspectionCalls() + 1,
 				Budget:     true,
 				ReasonCode: "vision_read_budget_exceeded",

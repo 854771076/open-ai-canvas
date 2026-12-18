@@ -6,7 +6,8 @@ import type { CanvasTheme } from "@/lib/canvas-theme";
 import { PREVIS_VIEW_MODES, type PrevisViewMode } from "@/lib/canvas/previs/previs-view-modes";
 import { PREVIS_ASPECT_RATIOS, previsAspectOption } from "@/lib/canvas/previs/previs-optics";
 import type { PrevisAspectRatio, PrevisCamera } from "@/types/previs";
-import { PREVIS_TOOL_LABELS, type PrevisToolMode } from "@/lib/canvas/previs/previs-shortcuts";
+import type { PrevisMode } from "@/lib/canvas/previs/previs-modes";
+import { PREVIS_TOOL_LABELS, releasePrevisFocusAfterPointer, type PrevisToolMode } from "@/lib/canvas/previs/previs-shortcuts";
 
 type TransformMode = PrevisToolMode;
 
@@ -38,6 +39,10 @@ export type PrevisCanvasDockProps = {
     onToggleInspector: () => void;
     shortcutHelpOpen: boolean;
     onToggleShortcutHelp: () => void;
+    navigationEnabled?: boolean;
+    onToggleNavigation?: () => void;
+    mode?: PrevisMode;
+    onModeChange?: (mode: PrevisMode) => void;
 };
 
 const TOOLS: Array<{ mode: TransformMode; label: string; icon: LucideIcon }> = [
@@ -93,7 +98,17 @@ export function PrevisCanvasDock(props: PrevisCanvasDockProps) {
     // 外层只负责定位和承载弹层；内层 .pv-dock 窄屏时横向滚动。
     // 滚动容器会把 overflow-y 一并算成 auto，弹层若放在里面会被裁掉、点不到。
     return (
-        <div ref={rootRef} data-canvas-no-zoom className="pv-canvas-dock" onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
+        <div
+            ref={rootRef}
+            data-canvas-no-zoom
+            className="pv-canvas-dock"
+            onPointerDown={(event) => event.stopPropagation()}
+            onWheel={(event) => event.stopPropagation()}
+            onClickCapture={(event) => {
+                const button = (event.target as Element).closest("button");
+                if (button && event.currentTarget.contains(button)) releasePrevisFocusAfterPointer({ detail: event.detail, currentTarget: button });
+            }}
+        >
             <AnimatePresence>
                 {openMenu === "aspect" ? (
                     <motion.div
@@ -205,6 +220,12 @@ export function PrevisCanvasDock(props: PrevisCanvasDockProps) {
             </AnimatePresence>
 
             <div className="pv-dock" role="toolbar" aria-label="世界引擎视口工具">
+                {props.onModeChange && (
+                    <select className="pv-dock__mode pv-director-input" aria-label="导演工作模式" value={props.mode} onChange={(event) => props.onModeChange?.(event.target.value as PrevisMode)}>
+                        <option value="layout">摆场</option>
+                        <option value="animate">动画</option>
+                    </select>
+                )}
                 <div className="pv-dock__group" role="radiogroup" aria-label="变换模式">
                     {TOOLS.map((tool) => {
                         const active = props.transformMode === tool.mode;
@@ -232,6 +253,20 @@ export function PrevisCanvasDock(props: PrevisCanvasDockProps) {
                 </button>
                 <span className="pv-dock__divider" />
                 <div className="pv-dock__views" role="radiogroup" aria-label="取景">
+                    {props.onToggleNavigation && (
+                        <button
+                            type="button"
+                            className={`pv-dock__tool ${props.navigationEnabled ? "is-active" : ""}`}
+                            aria-pressed={Boolean(props.navigationEnabled)}
+                            onClick={(event) => {
+                                props.onToggleNavigation?.();
+                                releasePrevisFocusAfterPointer(event);
+                            }}
+                            title="自由漫游：WASD 移动，Esc 退出"
+                        >
+                            漫游
+                        </button>
+                    )}
                     {QUICK_VIEWS.map((item) => {
                         const active = props.viewMode === item.mode;
                         return (

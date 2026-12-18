@@ -179,7 +179,12 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 	}
 	snapshot.Direct = append(snapshot.Direct, logReferences...)
 	var leases []model.CloudAgentResourceLease
-	if err := r.db.Where("user_id = ? AND resource_id IN ? AND expires_at > ?", userID, resourceIDs, time.Now()).Find(&leases).Error; err != nil {
+	leaseQuery := r.db.Where("resource_id IN ? AND expires_at > ?", resourceIDs, time.Now())
+	if !team {
+		leaseQuery = leaseQuery.Where("user_id = ?", userID)
+	}
+	// 团队资源的租约属于发起成员，不能用团队内容键过滤掉在途生成的保护。
+	if err := leaseQuery.Find(&leases).Error; err != nil {
 		return snapshot, err
 	}
 	for _, lease := range leases {
@@ -256,14 +261,26 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 		}
 	}
 
-	if team && len(excludingAssetIDs) > 0 && excludingAssetIDs[0] != "" {
-		// Team asset deletion also needs assetId references in the task documents.
+	if team {
+		// 团队资源检查扫描任务文档：团队任务按团队内容键归属，成员在工作空间中发起的
+		// Agent 任务通过 input_json.workspace 匹配，且只暴露标题不泄漏私有会话正文。
+		teamID, _ := model.TeamIDFromContentKey(userID)
+		workspace := "json_extract(CASE WHEN json_valid(input_json) THEN input_json ELSE '{}' END, '$.workspace.teamId') = ? AND json_extract(CASE WHEN json_valid(input_json) THEN input_json ELSE '{}' END, '$.workspace.actorId') = user_id"
+		if r.Dialect() == "postgres" {
+			workspace = "NULLIF(input_json, '')::jsonb -> 'workspace' ->> 'teamId' = ? AND NULLIF(input_json, '')::jsonb -> 'workspace' ->> 'actorId' = user_id"
+		}
 		var tasks []model.Task
-		if err := r.db.Select("id", "prompt", "status", "input_json", "result_json").Where("user_id = ?", userID).Find(&tasks).Error; err != nil {
+		taskQuery := r.db.Where("user_id = ? OR ("+workspace+")", userID, teamID).
+			Select("id", "user_id", "prompt", "status", "input_json", "result_json")
+		if err := taskQuery.Find(&tasks).Error; err != nil {
 			return snapshot, err
 		}
 		for _, task := range tasks {
-			snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "任务", ID: task.ID, Title: task.Prompt, PrimaryJSON: task.InputJSON, SecondaryJSON: task.ResultJSON, TaskStatus: task.Status})
+			title := task.Prompt
+			if task.UserID != userID {
+				title = "团队 Agent 任务"
+			}
+			snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "任务", ID: task.ID, Title: title, PrimaryJSON: task.InputJSON, SecondaryJSON: task.ResultJSON, TaskStatus: task.Status})
 		}
 	} else {
 		references, err := r.taskResourceReferences(userID, resourceIDs)

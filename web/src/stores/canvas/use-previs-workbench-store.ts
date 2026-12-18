@@ -12,7 +12,7 @@ type PrevisWorkbenchStore = {
     mode: PrevisMode;
     /** 取景模式（3D/CAM/五个正交轴向）。纯视口状态，不影响一级模式的能力矩阵。 */
     viewMode: PrevisViewMode;
-    /** 选择（Q）只点选不显示 gizmo；移动/旋转/缩放对应 W/E/R。 */
+    /** 选择（1）只点选不显示 gizmo；移动/旋转/缩放对应 2/3/4。 */
     transformMode: PrevisToolMode;
     renderMode: PrevisRenderMode;
     playhead: number;
@@ -44,7 +44,7 @@ const initialState = {
     selectedObjectId: null,
     selectedBone: null,
     selectedLightId: null,
-    // 打开工作台默认「选择」：先点选看属性，不会一点就拖走对象或机身；要摆位再按 W 或点「移动」。
+    // 打开工作台默认「选择」：先点选看属性，不会一点就拖走对象或机身；要摆位再按 2 或点「移动」。
     transformMode: "select" as PrevisToolMode,
     renderMode: "beauty" as const,
     playhead: 0,

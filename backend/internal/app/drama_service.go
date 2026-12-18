@@ -199,6 +199,9 @@ func (s *Service) prepareDramaCreation(userID string, projectID string, req Crea
 
 // CreateDrama 一次性写入项目、小说章节与制作控制面；start=true 时立即进入自动制作，否则保存为草稿。
 func (s *Service) CreateDrama(userID string, req CreateDramaRequest) (DramaSummary, error) {
+	if req.Start && req.Settings.AutomaticFinal {
+		return DramaSummary{}, BadAuthRequest("自动成片必须从生产预检与有限授权入口启动")
+	}
 	creation, err := s.prepareDramaCreation(userID, newID(), req)
 	if err != nil {
 		return DramaSummary{}, err
@@ -216,6 +219,9 @@ func (s *Service) CreateDrama(userID string, req CreateDramaRequest) (DramaSumma
 // SaveDramaDraft 用创建页的完整表单整体替换一个从未开工的草稿：名称、原文章节、选章、设置与预算；
 // start=true 时替换后直接开工。已开工（状态不再是草稿或已有作业）的作品拒绝，避免覆盖已产出的内容。
 func (s *Service) SaveDramaDraft(userID string, projectID string, req CreateDramaRequest) (DramaSummary, error) {
+	if req.Start && req.Settings.AutomaticFinal {
+		return DramaSummary{}, BadAuthRequest("自动成片必须从生产预检与有限授权入口启动")
+	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return DramaSummary{}, err
@@ -1296,6 +1302,9 @@ func buildDramaSegmentViews(settings DramaSettings, drafts []dramaSegmentDraft, 
 
 // RequestDramaSegmentPrompts 让文本模型（重新）撰写指定剧情段的完整视频提示词；不影响已有的手动改写。
 func (s *Service) RequestDramaSegmentPrompts(userID string, projectID string, episodeID string, req GenerateDramaSegmentsRequest) (map[string]any, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return nil, err
+	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err
@@ -1326,6 +1335,9 @@ func (s *Service) RequestDramaSegmentPrompts(userID string, projectID string, ep
 
 // UpdateDramaSegment 保存或清除一个剧情段的整段视频提示词改写。
 func (s *Service) UpdateDramaSegment(userID string, projectID string, episodeID string, index int, req UpdateDramaSegmentRequest) error {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return err
+	}
 	project, productionRow, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return err

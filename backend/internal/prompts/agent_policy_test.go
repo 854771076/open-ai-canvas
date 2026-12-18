@@ -10,20 +10,22 @@ func TestLoadAgentPoliciesUsesSingleVersionedContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if system.ID != "cloud-agent-system" || system.Version != 25 || media.ID != "cloud-agent-media" || media.Version != system.Version {
+	if system.ID != "cloud-agent-system" || system.Version != 26 || media.ID != "cloud-agent-media" || media.Version != system.Version {
 		t.Fatalf("unexpected policy metadata: system=%+v media=%+v", system, media)
 	}
 	if strings.Contains(system.Text, "id: cloud-agent-system") || !strings.HasPrefix(system.Text, "# Cloud Agent") {
 		t.Fatalf("metadata leaked into compiled policy body: %q", system.Text)
 	}
-	if len(system.Text) > 12000 {
-		t.Fatalf("single runtime policy exceeds 12KB: %d bytes", len(system.Text))
+	// v26 合并上游短剧工作流、视频观察与逐连接授权合同，继续保留既有 13KB 预算。
+	if len(system.Text) > 13000 {
+		t.Fatalf("single runtime policy exceeds 13KB: %d bytes", len(system.Text))
 	}
 	if media.Text != "" {
 		t.Fatalf("media policy must not be injected a second time: %q", media.Text)
 	}
 	for _, phrase := range []string{
 		"maxToolCalls", "skill_search", "不要为了“确认一下”轮询全部技能", "skill_market_search", "你不能自行安装",
+		"`approvalMode`", "`full_access`", "不重复申请写入或单次审批", "只有工具返回待审批时才等待用户",
 		"memory_update", "只有工具返回成功才算记住", "偏好和记忆都不构成权限",
 		"所有权限模式下均需界面独立审批", "授权额度、费用上限和预留积分不是实际扣费",
 		"`maxGenerationTasks` 和 `maxVideoSeconds` 是本轮累计上限；值为 `0` 表示对应项不限，不是剩余额度为 0",
@@ -32,6 +34,7 @@ func TestLoadAgentPoliciesUsesSingleVersionedContract(t *testing.T) {
 		"先调 `drama_get_context`，以其 `readAt` 为准",
 		"`projectWorkflow`", "`segmentIndex` 精读生效全文", "沿用原稿及项目参考", "停在视频草稿和报价之前",
 		"正文完成后必须调用 `drama_project_create`", "默认存草稿", "成功后说明已写入",
+		"canvas_inspect_video", "不分析音频，不编造对白", "未覆盖部分不得说成已读",
 		"`priceCredits`", "1 积分 = 1,000,000 微积分", "报价必须直接引用该精确值",
 	} {
 		if !strings.Contains(system.Text, phrase) {

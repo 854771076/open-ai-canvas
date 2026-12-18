@@ -70,7 +70,7 @@ export function PrevisViewportDock({ transformMode, renderMode, renderModes, onT
 /**
  * Dock 按钮。
  *
- * 鼠标点完后释放焦点：这个 dock 承载 W/E/R 变换工具，焦点留在按钮上会让
+ * 鼠标点完后释放焦点：这个 dock 承载 2/3/4 变换工具，焦点留在按钮上会让
  * 交互控件守卫吃掉这三个键。规则集中在 releasePrevisFocusAfterPointer。
  */
 function DockButton({ label, active, children, onClick }: { label: string; active?: boolean; children: ReactNode; onClick: () => void }) {

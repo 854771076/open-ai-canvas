@@ -22,11 +22,13 @@ import { ProfilePane } from "./profile-pane";
 import { FeedbackInboxPane } from "./feedback-inbox-pane";
 import { ArkAssetsPane } from "./ark-assets-pane";
 import { PreferencesPane } from "./preferences-pane";
+import { ProductionPane } from "./production-pane";
+import { isProductionConsentPage } from "@/lib/settings-navigation";
 import { arkPortraitOverviewQueryKey, getArkPortraitOverview } from "@/services/api/ark-portraits";
 import { getUserOSSSetting, type UserOSSSetting } from "@/services/api/resources";
 import "./settings-page.css";
 
-type ConfigSectionKey = "profile" | "channels" | "models" | "runninghub" | "preferences" | "prompts" | "agent-memory" | "storage" | "ark-assets" | "diagnostics" | "feedbacks";
+type ConfigSectionKey = "profile" | "channels" | "models" | "runninghub" | "preferences" | "prompts" | "agent-memory" | "storage" | "ark-assets" | "diagnostics" | "feedbacks" | "production";
 type ConfigSectionGroup = "general" | "creation" | "integrations" | "support";
 
 const configSectionGroups: ConfigSectionGroup[] = ["general", "creation", "integrations", "support"];
@@ -42,6 +44,7 @@ const configSections: Array<{ key: ConfigSectionKey; group: ConfigSectionGroup; 
     { key: "prompts", group: "creation", icon: <MessageSquareText className="size-4" /> },
     { key: "agent-memory", group: "creation", icon: <BookMarked className="size-4" /> },
     { key: "channels", group: "integrations", icon: <RadioTower className="size-4" /> },
+    { key: "production", group: "integrations", icon: <Workflow className="size-4" /> },
     { key: "runninghub", group: "integrations", icon: <Workflow className="size-4" /> },
     { key: "storage", group: "integrations", icon: <Cloud className="size-4" /> },
     { key: "ark-assets", group: "integrations", icon: <ShieldCheck className="size-4" /> },
@@ -164,6 +167,11 @@ export default function SettingsPage() {
     };
 
     const panes: Record<ConfigSectionKey, ReactNode> = {
+        production: (
+            <SettingsPane>
+                <ProductionPane />
+            </SettingsPane>
+        ),
         profile: (
             <SettingsPane>
                 <ProfilePane key={userId} />
@@ -241,6 +249,15 @@ export default function SettingsPage() {
         ),
     };
 
+    // 授权确认保留工作区身份，但不混入设置分类，避免在小屏上挤压权限与确认操作。
+    if (isProductionConsentPage("/settings", searchParams.toString())) {
+        return (
+            <main className="mcp-authorization-page app-workspace-page app-user-workspace h-full min-h-0 overflow-y-auto">
+                <ProductionPane />
+            </main>
+        );
+    }
+
     return (
         <main className="settings-page app-workspace-page app-user-workspace flex h-full min-h-0 flex-col text-foreground">
             {shouldPromptContinue ? (
@@ -278,8 +295,10 @@ export default function SettingsPage() {
                                             >
                                                 <span className={`shrink-0 md:mt-0.5 ${selected ? "text-[var(--workspace-accent)]" : ""}`}>{item.icon}</span>
                                                 <span className="min-w-0">
-                                                    <span className="block whitespace-nowrap text-sm font-medium">{t(`settings.sections.${item.key}.label`)}</span>
-                                                    <span className="mt-1 hidden text-[var(--fs-label)] leading-4 text-current opacity-65 md:block">{t(`settings.sections.${item.key}.description`)}</span>
+                                                    <span className="block whitespace-nowrap text-sm font-medium">{item.key === "production" ? "Agent 生产接入" : t(`settings.sections.${item.key}.label`)}</span>
+                                                    <span className="mt-1 hidden text-[var(--fs-label)] leading-4 text-current opacity-65 md:block">
+                                                        {item.key === "production" ? "安装、授权与后台运行" : t(`settings.sections.${item.key}.description`)}
+                                                    </span>
                                                 </span>
                                             </button>
                                         );

@@ -73,6 +73,9 @@ export type GenerationTask = {
         status: TaskBillingStatus;
     };
     clientContext?: {
+        operation?: string;
+        processingParameters?: import("@/lib/canvas/media-tool-contract").ProcessingParameters;
+        resolution?: string;
         assetTitle?: string;
         conversationId?: string;
         messageId?: string;
@@ -147,12 +150,13 @@ export type CreateTaskInput = {
 };
 export async function createGenerationTask(input: CreateTaskInput) {
     if (workspaceTeamId) {
-        if (input.type !== "canvas_text" || input.operation !== "text" || input.input?.mode !== "text") throw new Error("团队空间当前仅支持文本生成，图片和视频模型暂不可用");
         const session = captureUserSession();
-        const quote = await http.post<{ maxChargeMicrocredits: number }>("/tasks/quote", input);
+        const quote = await http.post<{ maxChargeMicrocredits: number; billingSource: "team" }>("/tasks/quote", input);
         assertCurrentUserSession(session);
         if (!Number.isSafeInteger(quote.maxChargeMicrocredits) || quote.maxChargeMicrocredits < 0) throw new Error("未取得有效的积分报价");
+        if (quote.billingSource !== "team") throw new Error("未取得有效的计费来源");
         if (!window.confirm(`本次生成将从你的团队额度中扣除最多 ${quote.maxChargeMicrocredits / 1_000_000} 积分，继续生成？`)) throw new DOMException("已取消生成", "AbortError");
+        assertCurrentUserSession(session);
         const metadata = input.input?.metadata as { clientOperationId?: string; messageId?: string } | undefined;
         input = { ...input, maxChargeMicrocredits: quote.maxChargeMicrocredits, idempotencyKey: input.idempotencyKey || metadata?.clientOperationId || metadata?.messageId || createClientUUID() };
     }

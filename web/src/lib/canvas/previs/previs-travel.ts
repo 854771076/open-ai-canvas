@@ -82,13 +82,18 @@ function smooth(value: number) {
 
 /** 当前时刻生效的位移段；不在任何段内返回 null。 */
 export function evaluatePrevisTravel(object: Pick<PrevisObject, "travels" | "keyframes" | "transform">, time: number): PrevisTravelState | null {
-    const travel = object.travels?.find((item) => time >= item.start - 1e-3 && time <= item.start + item.duration + 1e-3);
+    return evaluatePrevisTravelAt(object.travels, time, (at) => previsActorPositionAt(object, at));
+}
+
+/** 姿态包络与位置存储分离，让原生路径复用相同起落和步态规则。 */
+export function evaluatePrevisTravelAt(travels: PrevisActorTravel[] | undefined, time: number, positionAt: (time: number) => PrevisVec3): PrevisTravelState | null {
+    const travel = travels?.find((item) => time >= item.start - 1e-3 && time <= item.start + item.duration + 1e-3);
     if (!travel) return null;
     const style = resolvePrevisTravelStyle(travel.style);
     const local = Math.max(0, time - travel.start);
     const progress = Math.max(0, Math.min(1, local / Math.max(travel.duration, 1e-3)));
-    const a = previsActorPositionAt(object, travel.start);
-    const b = previsActorPositionAt(object, travel.start + travel.duration);
+    const a = positionAt(travel.start);
+    const b = positionAt(travel.start + travel.duration);
     const distance = Math.hypot(b[0] - a[0], b[2] - a[2]);
     const height = travel.height ?? style.height;
     // 起飞 / 降落各占约 25%（至少 0.35s，不超过半段）。

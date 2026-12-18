@@ -154,10 +154,11 @@ export function resolvePrevisSubjectState(object: PrevisObject, time: number): P
 }
 
 /** aspect：镜头画幅宽高比，跟拍景别按它换算取景距离（自适应画幅固定用 16:9，避免调整窗口时机位跟着变）。 */
-type Context = { objects: Map<string, PrevisObject>; aspect: number };
+type Context = { objects?: Map<string, PrevisObject>; aspect: number; resolveSubject?: (id: string, time: number) => PrevisSubjectState | null };
 
 function subjectAt(context: Context, move: PrevisCameraMoveSegment, time: number) {
-    const object = move.subjectId ? context.objects.get(move.subjectId) : undefined;
+    if (move.subjectId && context.resolveSubject) return context.resolveSubject(move.subjectId, time);
+    const object = move.subjectId ? context.objects?.get(move.subjectId) : undefined;
     return object ? resolvePrevisSubjectState(object, time) : null;
 }
 
@@ -396,13 +397,12 @@ function applyMove(state: State, move: PrevisCameraMoveSegment, time: number, co
         }
         case "follow": {
             if (time < move.start) return state;
-            const object = move.subjectId ? context.objects.get(move.subjectId) : undefined;
-            if (!object) return state;
             const side = resolvePrevisCameraFollowSide(move.params?.side).value;
             // 主观与过肩贴着人物，不做滞后；其余方位用时间滞后模拟机位追赶。
             const lag = side === "pov" || side === "shoulder" ? 0 : (number("lag") ?? 0.25);
-            const anchor = resolvePrevisSubjectState(object, Math.max(move.start, hold - lag));
-            const current = lag ? resolvePrevisSubjectState(object, hold) : anchor;
+            const anchor = subjectAt(context, move, Math.max(move.start, hold - lag));
+            const current = lag ? subjectAt(context, move, hold) : anchor;
+            if (!anchor || !current) return state;
             const pose = followPose(anchor, current, move, { focalLength: state.focalLength, aspect: context.aspect });
             const weight = entryWeight(move, time);
             const via = side === "left" ? "left" : "right";
@@ -468,15 +468,22 @@ export function resolvePrevisCameraFramingAspect(scene: PrevisCameraEvaluationSc
 export function evaluatePrevisCamera(scene: PrevisCameraEvaluationScene, camera: PrevisCamera, time: number): PrevisCameraState {
     const t = Number.isFinite(time) ? time : 0;
     const transform = interpolatePrevisTransform(camera.transform, camera.keyframes, t);
-    const moves = orderedPrevisCameraMoves(camera.moves);
-    let state: State = { position: transform.position, target: camera.target, focalLength: camera.focalLength, roll: 0 };
+    const state: PrevisCameraState = { position: transform.position, target: camera.target, focalLength: camera.focalLength, roll: 0, rotation: transform.rotation };
+    if (!camera.moves?.length) return state;
+    return evaluatePrevisCameraLayers(state, camera.moves, t, { objects: new Map(scene.objects.map((object) => [object.id, object])), aspect: resolvePrevisCameraFramingAspect(scene, camera.id) });
+}
+
+/** 原生导演台提供自身的位置与主体求值，运镜段继续使用同一套叠加和确定性噪声规则。 */
+export function evaluatePrevisCameraLayers(base: PrevisCameraState, source: PrevisCameraMoveSegment[] | undefined, time: number, context: Context): PrevisCameraState {
+    const t = Number.isFinite(time) ? time : 0;
+    const moves = orderedPrevisCameraMoves(source);
+    let state: State = base;
     if (moves.length) {
-        const context: Context = { objects: new Map(scene.objects.map((object) => [object.id, object])), aspect: resolvePrevisCameraFramingAspect(scene, camera.id) };
         for (const move of moves) state = applyMove(state, move, t, context);
         // 降镜、摇臂下降不钻到地面以下。
         if (state.position[1] < 0.05) state = { ...state, position: [state.position[0], 0.05, state.position[2]] };
     }
-    return { ...state, rotation: transform.rotation };
+    return { ...state, rotation: base.rotation };
 }
 
 /** 运镜叠加的滚转：把 up 绕视线旋转，正值让画面顶部向右倾。 */

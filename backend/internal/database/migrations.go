@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 126
+const CurrentSchemaVersion int64 = 133
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -465,14 +465,21 @@ var schemaMigrations = []migration{
 		}
 		return nil
 	}},
-	{version: 121, name: "discover_canvases", checksum: "sha256:discover-canvases-v121-20261205", apply: func(tx *gorm.DB) error {
+	{version: 121, name: "admin_assistant", checksum: "sha256:admin-assistant-v110-20261124", apply: migrateAdminAssistant},
+	{version: 122, name: "resource_content_sha256", checksum: "sha256:resource-content-sha256-v111", apply: migrateResourceContentSHA256},
+	{version: 123, name: "admin_assistant_approval_mode", checksum: "sha256:admin-assistant-approval-mode-v112", apply: migrateAdminAssistantApprovalMode},
+	{version: 124, name: "production_automation", checksum: "sha256:production-automation-v113", apply: migrateProduction},
+	{version: 125, name: "production_command_receipts", checksum: "sha256:production-command-receipts-v114", apply: migrateProductionCommands},
+	{version: 126, name: "discover_canvases", checksum: "sha256:discover-canvases-v121-20261205", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.DiscoverCanvas{}, &model.DiscoverCanvasLike{}, &model.DiscoverCanvasClone{})
 	}},
-	{version: 122, name: "resource_objects", checksum: "sha256:resource-objects-v122", apply: migrateResourceObjects},
-	{version: 123, name: "canvas_transfer", checksum: "sha256:canvas-transfer-v123", apply: migrateCanvasTransfer},
-	{version: 124, name: "task_resource_references", checksum: "sha256:task-resource-references-v124", apply: migrateTaskResourceReferences},
-	{version: 125, name: "payment_reconciliation_bill_import", checksum: "sha256:payment-reconciliation-bill-import-v125", apply: migratePaymentReconciliationBillImport},
-	{version: 126, name: "database_backup_jobs", checksum: "sha256:database-backup-jobs-v126", apply: func(tx *gorm.DB) error {
+	{version: 127, name: "resource_objects", checksum: "sha256:resource-objects-v127", apply: migrateResourceObjects},
+	{version: 128, name: "canvas_transfer", checksum: "sha256:canvas-transfer-v128", apply: migrateCanvasTransfer},
+	{version: 129, name: "production_oauth", checksum: "sha256:production-oauth-v129", apply: migrateProductionOAuth},
+	{version: 130, name: "client_mcp_media_source", checksum: "sha256:client-mcp-media-source-v130", apply: migrateClientMCPMediaSource},
+	{version: 131, name: "task_resource_references", checksum: "sha256:task-resource-references-v124", apply: migrateTaskResourceReferences},
+	{version: 132, name: "payment_reconciliation_bill_import", checksum: "sha256:payment-reconciliation-bill-import-v125", apply: migratePaymentReconciliationBillImport},
+	{version: 133, name: "database_backup_jobs", checksum: "sha256:database-backup-jobs-v126", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.DatabaseBackup{})
 	}},
 }
@@ -892,7 +899,8 @@ var yingceSchemaMigrations = []migration{
 		return tx.AutoMigrate(&model.OfficialAssetRecommendation{}, &model.OfficialAsset{})
 	}},
 	{version: 4, name: "official_recommendation_consent", checksum: "sha256:official-recommendation-consent-v64-20261031", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.OfficialAssetRecommendation{}) }},
-	{version: 5, name: "membership_cards", checksum: "sha256:yingce-membership-cards-v1", apply: migrateMembershipCards},
+	{version: 5, name: "browser_agent_client_failures", checksum: "sha256:browser-agent-client-failures-v1", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.ClientFailure{}) }},
+	{version: 6, name: "membership_cards", checksum: "sha256:yingce-membership-cards-v1", apply: migrateMembershipCards},
 }
 
 // migrateDramaCastVoiceLooks 为短剧设定补角色声音（声音库条目与样本音频）和造型（所属角色、造型名、默认适用章节）。
@@ -1445,6 +1453,9 @@ func MigrateSchema(db *gorm.DB) error {
 		if err := normalizeLegacyWorkbenchMigration(tx); err != nil {
 			return err
 		}
+		if err := relocateForkMigrations(tx); err != nil {
+			return err
+		}
 		plan, err := migrationsForDatabase(tx)
 		if err != nil {
 			return err
@@ -1591,19 +1602,23 @@ func ReadSchemaStatus(db *gorm.DB) (SchemaStatus, error) {
 	if !hasYingceMigrations {
 		return status, nil
 	}
-	var count int64
-	if err := db.Model(&yingceSchemaMigration{}).Count(&count).Error; err != nil {
+	var rows []yingceSchemaMigration
+	if err := db.Find(&rows).Error; err != nil {
 		return status, err
 	}
-	if count != int64(len(yingceSchemaMigrations)) {
+	if len(rows) != len(yingceSchemaMigrations) {
 		return status, nil
 	}
+	byVersion := make(map[int64]schemaMigration, len(rows))
+	for _, row := range rows {
+		byVersion[row.Version] = schemaMigration(row)
+	}
 	for _, item := range yingceSchemaMigrations {
-		var row yingceSchemaMigration
-		if err := db.First(&row, "version = ?", item.version).Error; err != nil {
-			return status, err
+		row, ok := byVersion[item.version]
+		if !ok {
+			return status, gorm.ErrRecordNotFound
 		}
-		if err := validateMigrationRecord(schemaMigration(row), item); err != nil {
+		if err := validateMigrationRecord(row, item); err != nil {
 			return status, err
 		}
 	}
@@ -1616,13 +1631,20 @@ func validateMigrationRecords(db *gorm.DB) error {
 	if err != nil {
 		return err
 	}
+	// Read each ledger once; per-record network round trips can exhaust health
+	// and monitoring deadlines on remote PostgreSQL deployments.
+	var rows []schemaMigration
+	if err := db.Find(&rows).Error; err != nil {
+		return fmt.Errorf("读取数据库迁移记录：%w", err)
+	}
+	byVersion := make(map[int64]schemaMigration, len(rows))
+	for _, row := range rows {
+		byVersion[row.Version] = row
+	}
 	for _, item := range plan {
-		var applied schemaMigration
-		if err := db.First(&applied, "version = ?", item.version).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("数据库缺少迁移记录 %d（%s）", item.version, item.name)
-			}
-			return fmt.Errorf("读取数据库迁移 %d：%w", item.version, err)
+		applied, ok := byVersion[item.version]
+		if !ok {
+			return fmt.Errorf("数据库缺少迁移记录 %d（%s）", item.version, item.name)
 		}
 		if err := validateMigrationRecord(applied, item); err != nil {
 			return err

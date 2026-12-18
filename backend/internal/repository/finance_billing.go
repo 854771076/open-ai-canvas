@@ -38,6 +38,9 @@ func reserveBillingOrder(tx *gorm.DB, order *model.BillingOrder) error {
 			return err
 		}
 	} else {
+		if order.MembershipID != "" {
+			return ErrTeamWalletForbidden
+		}
 		order.BillingAccountID = model.PersonalCreditAccountID(order.UserID)
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&account).Error; err != nil {
 			return err
@@ -323,10 +326,13 @@ func (r *Repository) SettleBillingOrder(id string, providerRequestID string) err
 	return r.settleBillingOrder(id, providerRequestID, nil)
 }
 
-// Lock the task before its order, as in retry. Measurement happened outside
-// the transaction, so recheck the delivery, payment and object identities.
+// 按团队、任务、订单顺序锁定，避免和结算及重试形成逆序锁；实测在事务外完成，
+// 此处必须再次核对交付内容、原付款额度及资源身份。
 func (r *Repository) SettleReviewedAudio(order *model.BillingOrder, task *model.Task, resource *model.Resource, durationMs int64, audit *model.AdminAuditEvent, note string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockTeamForBilling(tx, order.ID); err != nil {
+			return err
+		}
 		lock := clause.Locking{Strength: "UPDATE"}
 		var original model.Task
 		if err := tx.Clauses(lock).Where("id = ? AND user_id = ? AND billing_order_id = ? AND status = ? AND type = ? AND route_run = ? AND result_json = ?",
@@ -337,12 +343,21 @@ func (r *Repository) SettleReviewedAudio(order *model.BillingOrder, task *model.
 		if err := tx.Clauses(lock).First(&currentOrder, "id = ?", order.ID).Error; err != nil {
 			return err
 		}
-		if currentOrder.Status != order.Status || !currentOrder.UpdatedAt.Equal(order.UpdatedAt) || currentOrder.TaskID != task.ID || currentOrder.UserID != task.UserID ||
-			currentOrder.BillingAccountID != order.BillingAccountID || currentOrder.TeamID != "" || currentOrder.MembershipID != "" || currentOrder.BillingMode != "per_second" || currentOrder.Capability != "audio" {
+		contentUserID := currentOrder.UserID
+		if currentOrder.TeamID != "" && task.UserID == "t:"+currentOrder.TeamID {
+			contentUserID = task.UserID
+		}
+		if currentOrder.Status != order.Status || !currentOrder.UpdatedAt.Equal(order.UpdatedAt) || currentOrder.TaskID != task.ID || contentUserID != task.UserID || currentOrder.UserID != order.UserID ||
+			currentOrder.BillingAccountID != order.BillingAccountID || currentOrder.TeamID != order.TeamID || currentOrder.MembershipID != order.MembershipID || currentOrder.BillingMode != "per_second" || currentOrder.Capability != "audio" {
 			return ErrBillingStateConflict
 		}
 		var current model.Resource
-		if err := tx.Clauses(lock).First(&current, "id = ? AND user_id = ? AND status = ? AND kind = 'audio'", resource.ID, task.UserID, model.ResourceStatusReady).Error; err != nil {
+		resourceOwner := task.UserID
+		if currentOrder.TeamID != "" && resource.UserID == model.TeamContentKey(currentOrder.TeamID) {
+			// Agent 的任务归发起成员，但交付媒体归团队；不能据个人会话身份改查个人资源。
+			resourceOwner = resource.UserID
+		}
+		if err := tx.Clauses(lock).First(&current, "id = ? AND user_id = ? AND status = ? AND kind = 'audio'", resource.ID, resourceOwner, model.ResourceStatusReady).Error; err != nil {
 			return err
 		}
 		if current.Provider != resource.Provider || current.ObjectKey != resource.ObjectKey || current.StorageSettingID != resource.StorageSettingID || current.Endpoint != resource.Endpoint ||
@@ -350,7 +365,11 @@ func (r *Repository) SettleReviewedAudio(order *model.BillingOrder, task *model.
 			return ErrBillingStateConflict
 		}
 		var payer model.CreditAccount
-		if err := tx.Clauses(lock).First(&payer, "id = ? AND kind = ? AND user_id = ?", order.BillingAccountID, model.CreditAccountPersonal, task.UserID).Error; err != nil {
+		payerQuery := billingAccountQuery(tx, currentOrder)
+		if currentOrder.TeamID == "" {
+			payerQuery = payerQuery.Where("kind = ? AND user_id = ?", model.CreditAccountPersonal, currentOrder.UserID)
+		}
+		if err := payerQuery.Clauses(lock).First(&payer).Error; err != nil {
 			return err
 		}
 		repo := New(tx)

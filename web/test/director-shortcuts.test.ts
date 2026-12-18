@@ -5,15 +5,16 @@ import { PREVIS_INTERACTIVE_SELECTOR, PREVIS_SHORTCUT_GUIDE, blocksPrevisShortcu
 const press = (overrides: Partial<PrevisKeyEvent> & { key: string }): PrevisKeyEvent => ({ ...overrides });
 
 describe("变换模式快捷键", () => {
-    test("W/E/R 映射到平移/旋转/缩放", () => {
-        expect(resolvePrevisShortcut(press({ key: "w" }))).toEqual({ kind: "transform-mode", mode: "translate" });
-        expect(resolvePrevisShortcut(press({ key: "e" }))).toEqual({ kind: "transform-mode", mode: "rotate" });
-        expect(resolvePrevisShortcut(press({ key: "r" }))).toEqual({ kind: "transform-mode", mode: "scale" });
+    test("1/2/3/4 映射到选择/平移/旋转/缩放", () => {
+        expect(resolvePrevisShortcut(press({ key: "1" }))).toEqual({ kind: "transform-mode", mode: "select" });
+        expect(resolvePrevisShortcut(press({ key: "2" }))).toEqual({ kind: "transform-mode", mode: "translate" });
+        expect(resolvePrevisShortcut(press({ key: "3" }))).toEqual({ kind: "transform-mode", mode: "rotate" });
+        expect(resolvePrevisShortcut(press({ key: "4" }))).toEqual({ kind: "transform-mode", mode: "scale" });
     });
 
-    test("大写与 Shift 组合仍然生效", () => {
-        expect(resolvePrevisShortcut(press({ key: "W" }))).toEqual({ kind: "transform-mode", mode: "translate" });
-        expect(resolvePrevisShortcut(press({ key: "E", shiftKey: true }))).toEqual({ kind: "transform-mode", mode: "rotate" });
+    test("旧字母工具键不再触发，数字组合交还浏览器", () => {
+        for (const key of ["q", "w", "e", "r", "Q", "W", "E", "R"]) expect(resolvePrevisShortcut(press({ key }))).toBeNull();
+        expect(resolvePrevisShortcut(press({ key: "2", metaKey: true }))).toBeNull();
     });
 
     test("带 Ctrl/Cmd 时不再当作变换模式", () => {
@@ -34,8 +35,8 @@ describe("对象操作快捷键", () => {
         expect(resolvePrevisShortcut(press({ key: "Escape" }))).toEqual({ kind: "deselect" });
     });
 
-    test("Q 选择工具；F/A/C/P/? 对应聚焦、适配、切机位、截图、帮助；Ctrl/⌘+D 复制", () => {
-        expect(resolvePrevisShortcut(press({ key: "q" }))).toEqual({ kind: "transform-mode", mode: "select" });
+    test("1 选择工具；F/A/C/P/? 对应聚焦、适配、切机位、截图、帮助；Ctrl/⌘+D 复制", () => {
+        expect(resolvePrevisShortcut(press({ key: "1" }))).toEqual({ kind: "transform-mode", mode: "select" });
         expect(resolvePrevisShortcut(press({ key: "f" }))).toEqual({ kind: "focus-selected" });
         expect(resolvePrevisShortcut(press({ key: "a" }))).toEqual({ kind: "frame-scene" });
         expect(resolvePrevisShortcut(press({ key: "c" }))).toEqual({ kind: "toggle-camera-view" });
@@ -52,7 +53,7 @@ describe("对象操作快捷键", () => {
 
     test("快捷键说明表覆盖每个工具与解析出的按键", () => {
         const labels = PREVIS_SHORTCUT_GUIDE.flatMap((group) => group.items.map((item) => item.keys.join("+")));
-        for (const key of ["Q", "W", "E", "R", "F", "A", "C", "P", "?", "Space", "Esc", "Delete", "H"]) expect(labels).toContain(key);
+        for (const key of ["1", "2", "3", "4", "F", "A", "C", "P", "?", "Space", "Esc", "Delete", "H"]) expect(labels).toContain(key);
     });
 
     test("空格切换播放", () => {
@@ -85,7 +86,7 @@ describe("修饰键与未知键边界", () => {
     });
 
     test("未映射的键返回 null", () => {
-        for (const key of ["x", "1", "ArrowUp", "Tab", "", "F5"]) {
+        for (const key of ["x", "5", "ArrowUp", "Tab", "", "F5"]) {
             expect(resolvePrevisShortcut(press({ key }))).toBeNull();
         }
     });
@@ -93,7 +94,7 @@ describe("修饰键与未知键边界", () => {
 
 describe("交互控件语境不劫持按键", () => {
     test("isInteractiveTarget 为真时所有快捷键都不解析", () => {
-        for (const key of ["w", "Delete", "Backspace", "h", "Escape", " "]) {
+        for (const key of ["2", "Delete", "Backspace", "h", "Escape", " "]) {
             expect(resolvePrevisShortcut(press({ key, isInteractiveTarget: true }))).toBeNull();
         }
         expect(resolvePrevisShortcut(press({ key: "z", ctrlKey: true, isInteractiveTarget: true }))).toBeNull();
@@ -176,10 +177,10 @@ describe("blocksPrevisShortcut：交互祖先同样阻止全局快捷键", () =>
         expect(blocksPrevisShortcut("button")).toBe(false);
     });
 
-    test("普通 DIV 容器仍允许全局快捷键：视口空白处按 W/Delete 必须生效", () => {
+    test("普通 DIV 容器仍允许全局快捷键：视口空白处按 2/Delete 必须生效", () => {
         const viewportBackdrop = { tagName: "DIV", closest: () => null };
         expect(blocksPrevisShortcut(viewportBackdrop)).toBe(false);
-        expect(resolvePrevisShortcut(press({ key: "w", isInteractiveTarget: blocksPrevisShortcut(viewportBackdrop) }))).toEqual({ kind: "transform-mode", mode: "translate" });
+        expect(resolvePrevisShortcut(press({ key: "2", isInteractiveTarget: blocksPrevisShortcut(viewportBackdrop) }))).toEqual({ kind: "transform-mode", mode: "translate" });
         expect(resolvePrevisShortcut(press({ key: "Delete", isInteractiveTarget: blocksPrevisShortcut(viewportBackdrop) }))).toEqual({ kind: "delete-selected" });
     });
 });

@@ -69,8 +69,8 @@ type CanvasNodeToolbarProps = {
     onUpgradeVideoDraft?: (node: CanvasNodeData) => void;
     onRemakeVideo?: (node: CanvasNodeData) => void;
     onTrimVideoSegments: (node: CanvasNodeData) => void;
-    onEnhanceVideo?: (node: CanvasNodeData) => void;
-    onDepthVideo?: (node: CanvasNodeData) => void;
+    onProcessVideo?: (node: CanvasNodeData, operation: string) => void;
+    canProcessVideo?: (operation: string) => boolean;
     onVersions?: (node: CanvasNodeData) => void;
     onAdoptToDrama?: (node: CanvasNodeData) => void;
     onRefreshFromDrama?: (node: CanvasNodeData) => void;
@@ -146,8 +146,8 @@ export function CanvasNodeToolbar({
     onUpgradeVideoDraft,
     onRemakeVideo,
     onTrimVideoSegments,
-    onEnhanceVideo,
-    onDepthVideo,
+    onProcessVideo,
+    canProcessVideo,
     onVersions,
     onAdoptToDrama,
     onRefreshFromDrama,
@@ -346,8 +346,8 @@ export function CanvasNodeToolbar({
         onNodeUpgradeVideoDraft: onUpgradeVideoDraft,
         onNodeRemakeVideo: onRemakeVideo,
         onNodeTrimVideoSegments: onTrimVideoSegments,
-        onNodeEnhanceVideo: onEnhanceVideo,
-        onNodeDepthVideo: onDepthVideo,
+        onNodeProcessVideo: onProcessVideo,
+        canProcessVideo,
         onNodeReversePrompt: onReversePrompt,
         onNodeToggleFreeResize: onToggleFreeResize,
         onNodeDownloadSubtitles: onDownloadSubtitles,

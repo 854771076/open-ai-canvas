@@ -177,6 +177,8 @@ func normalizedDramaSkillRef(value *DramaSkillRef) *DramaSkillRef {
 
 type DramaSettings struct {
 	production.Settings
+	// AutomaticFinal 仅由显式生产授权启动，旧作品和手工制作保持本机成片。
+	AutomaticFinal bool `json:"automaticFinal,omitempty"`
 	// PromptSkill 为空时按内置格式撰写段视频提示词。
 	PromptSkill *DramaSkillRef `json:"promptSkill,omitempty"`
 	// BibleSkill / ScriptSkill 是资产提取与分镜拆分的写作技能，为空按内置规则；输出结构始终由系统固定。
@@ -374,8 +376,9 @@ type CreateDramaRequest struct {
 
 // DramaDraftForm 是创建页里设置之外、回填所需的表单内容：导入的原始正文（按当前分集方式重新拆章）和画风 ID。
 type DramaDraftForm struct {
-	SourceText string `json:"sourceText"`
-	StyleID    string `json:"styleId,omitempty"`
+	SourceText          string `json:"sourceText"`
+	StyleID             string `json:"styleId,omitempty"`
+	DestinationCanvasID string `json:"destinationCanvasId,omitempty"`
 }
 
 // DramaDraftView 是草稿回填创建页所需的全部内容；SelectedChapters 是加入制作的章节下标（从 0 起）。

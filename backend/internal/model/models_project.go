@@ -60,7 +60,7 @@ type Resource struct {
 	ThumbnailHeight   int    `json:"thumbnailHeight"`
 	// UploadKey 是客户端逻辑上传身份的摘要；NULL 表示不参与幂等约束。
 	UploadKey *string `json:"-" gorm:"size:64;uniqueIndex:idx_resources_user_upload_key,priority:2"`
-	// 导入副本保留已校验的文件摘要；没有摘要的旧文件仍由完整包读取时校验。
+	// 远程导入在首次存储前固定内容摘要，失败重试也不能更换同一上传身份的字节。
 	ContentSHA256 string    `json:"-" gorm:"size:64"`
 	Error         string    `json:"error"`
 	CreatedAt     time.Time `json:"createdAt" gorm:"index:idx_resources_user_created,priority:2"`

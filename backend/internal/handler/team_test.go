@@ -231,6 +231,23 @@ func verifyTeamSessionRoutes(t *testing.T, db *gorm.DB, dir string) {
 	call(owner, "POST", transferPath+"/imports/"+teamImport.ID+"/commit", nil, 200, nil)
 	verifyWorkspaceAssetLifecycle(t, db, call, team.ID, owner, member, source.ID)
 	call(other, "GET", workspace+"/tasks", nil, 403, nil)
+	actionInput, err := json.Marshal(gin.H{"workspace": gin.H{"actorId": member, "teamId": team.ID, "membershipId": spaces[0].MembershipID, "billingSource": "team"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actionTask := model.Task{ID: "team-action-task", UserID: model.TeamContentKey(team.ID), Type: "canvas_image", Status: model.TaskStatusQueued, InputJSON: string(actionInput)}
+	if err := db.Create(&actionTask).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"cancel", "retry", "recover-media", "query-provider"} {
+		call(other, "POST", workspace+"/tasks/"+actionTask.ID+"/"+action, nil, 403, nil)
+		call(owner, "POST", workspace+"/tasks/"+actionTask.ID+"/"+action, nil, 403, nil)
+	}
+	call(member, "POST", workspace+"/tasks/"+actionTask.ID+"/cancel", nil, 200, nil)
+	// 状态或业务类型不匹配应进入业务错误，不能因为缺少路由返回 404。
+	for _, action := range []string{"recover-media", "query-provider"} {
+		call(member, "POST", workspace+"/tasks/"+actionTask.ID+"/"+action, nil, 400, nil)
+	}
 	call(owner, "POST", base+"/leave", nil, 409, nil)
 	call(owner, "DELETE", base+"/members/"+spaces[0].MembershipID, nil, 200, nil)
 	call(member, "PATCH", canvasPath+"/operations", save, 403, nil)

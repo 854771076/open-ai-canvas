@@ -1,0 +1,1162 @@
+{
+  "id": "repro-scene-1",
+  "version": 1,
+  "title": "P0 复现场景",
+  "background": "#d8dde3",
+  "environmentIntensity": 0.7,
+  "gridVisible": true,
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "updatedAt": "2026-01-01T00:00:00.000Z",
+  "objects": [
+    {
+      "id": "repro-box-1",
+      "name": "立方体 A",
+      "kind": "primitive",
+      "primitive": "box",
+      "transform": {
+        "position": [
+          0,
+          0.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "color": "#8795a5",
+      "visible": true,
+      "castShadow": true,
+      "receiveShadow": true,
+      "keyframes": []
+    },
+    {
+      "id": "repro-sphere-1",
+      "name": "球体 B",
+      "kind": "primitive",
+      "primitive": "sphere",
+      "transform": {
+        "position": [
+          2.2,
+          0.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "color": "#6f8fb8",
+      "visible": true,
+      "castShadow": true,
+      "receiveShadow": true,
+      "keyframes": []
+    },
+    {
+      "id": "repro-cylinder-1",
+      "name": "圆柱 C",
+      "kind": "primitive",
+      "primitive": "cylinder",
+      "transform": {
+        "position": [
+          -2.2,
+          0.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "color": "#b8926f",
+      "visible": true,
+      "castShadow": true,
+      "receiveShadow": true,
+      "keyframes": []
+    },
+    {
+      "id": "agent-wall",
+      "name": "测试墙体",
+      "kind": "prop",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "color": "#888888",
+      "visible": true,
+      "castShadow": true,
+      "receiveShadow": true,
+      "keyframes": [],
+      "propId": "wall",
+      "variant": 0,
+      "params": {
+        "length": 8,
+        "height": 3,
+        "thickness": 0.3,
+        "material": "plaster",
+        "top": "none"
+      }
+    },
+    {
+      "id": "agent-layout",
+      "name": "测试森林",
+      "kind": "layout",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "color": "#8795a5",
+      "visible": true,
+      "castShadow": true,
+      "receiveShadow": true,
+      "keyframes": [],
+      "layout": {
+        "template": "forest",
+        "size": 200,
+        "seed": 1,
+        "density": 0.5,
+        "crowd": false
+      }
+    }
+  ],
+  "cameras": [
+    {
+      "aperture": 2.8,
+      "focusDistance": 5,
+      "near": 0.05,
+      "far": 500,
+      "keyframes": [],
+      "fov": 50,
+      "id": "repro-camera-1",
+      "name": "主摄影机",
+      "transform": {
+        "position": [
+          4.8,
+          2.7,
+          6.8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "target": [
+        0,
+        1,
+        0
+      ],
+      "focalLength": 35
+    }
+  ],
+  "lights": [
+    {
+      "type": "directional",
+      "castShadow": true,
+      "id": "repro-light-1",
+      "name": "主光",
+      "color": "#ffffff",
+      "transform": {
+        "position": [
+          4,
+          6,
+          4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "intensity": 2.4
+    }
+  ],
+  "shots": [
+    {
+      "shotSize": "medium",
+      "cameraMove": "static",
+      "prompt": "",
+      "cameraId": "repro-camera-1",
+      "id": "repro-shot-1",
+      "name": "镜头 1",
+      "duration": 4,
+      "fps": 24
+    },
+    {
+      "shotSize": "medium",
+      "cameraMove": "static",
+      "prompt": "",
+      "cameraId": "repro-camera-1",
+      "id": "second-shot",
+      "name": "第二镜",
+      "duration": 4,
+      "fps": 24
+    }
+  ],
+  "activeShotId": "repro-shot-1",
+  "directorDocument": {
+    "format": "director-desk",
+    "version": 3,
+    "name": "P0 复现场景",
+    "projectId": "repro-scene-1",
+    "activeSceneId": "repro-shot-1",
+    "previs": {
+      "id": "repro-scene-1",
+      "version": 1,
+      "title": "P0 复现场景",
+      "background": "#d8dde3",
+      "environmentIntensity": 0.7,
+      "gridVisible": true,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    "scenes": [
+      {
+        "id": "repro-shot-1",
+        "name": "镜头 1",
+        "previsShot": {
+          "shotSize": "medium",
+          "cameraMove": "static",
+          "prompt": "",
+          "cameraId": "repro-camera-1",
+          "implicitAspect": true
+        },
+        "state": {
+          "duration": 4,
+          "fps": 24,
+          "aspect": "9:16",
+          "room": {
+            "enabled": false,
+            "width": 8,
+            "depth": 6,
+            "height": 2.8
+          },
+          "entities": [
+            {
+              "id": "repro-box-1",
+              "kind": "prop",
+              "asset": "world:primitive",
+              "name": "立方体 A",
+              "color": "#8795a5",
+              "position": [
+                0,
+                0.5,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "worldAsset": {
+                "type": "primitive",
+                "primitive": "box"
+              },
+              "previs": {
+                "type": "object",
+                "extra": {
+                  "kind": "primitive",
+                  "primitive": "box",
+                  "castShadow": true,
+                  "receiveShadow": true,
+                  "keyframes": []
+                }
+              },
+              "rotationAnimation": {
+                "pivot": [
+                  0,
+                  0,
+                  0
+                ],
+                "keys": [
+                  {
+                    "time": 0,
+                    "degrees": [
+                      0,
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "time": 2,
+                    "degrees": [
+                      0,
+                      90,
+                      0
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "id": "repro-sphere-1",
+              "kind": "prop",
+              "asset": "world:primitive",
+              "name": "球体 B",
+              "color": "#6f8fb8",
+              "position": [
+                2.2,
+                0.5,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "worldAsset": {
+                "type": "primitive",
+                "primitive": "sphere"
+              },
+              "previs": {
+                "type": "object",
+                "extra": {
+                  "kind": "primitive",
+                  "primitive": "sphere",
+                  "castShadow": true,
+                  "receiveShadow": true,
+                  "keyframes": []
+                }
+              }
+            },
+            {
+              "id": "repro-cylinder-1",
+              "kind": "prop",
+              "asset": "world:primitive",
+              "name": "圆柱 C",
+              "color": "#b8926f",
+              "position": [
+                -2.2,
+                0.5,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "worldAsset": {
+                "type": "primitive",
+                "primitive": "cylinder"
+              },
+              "previs": {
+                "type": "object",
+                "extra": {
+                  "kind": "primitive",
+                  "primitive": "cylinder",
+                  "castShadow": true,
+                  "receiveShadow": true,
+                  "keyframes": []
+                }
+              }
+            },
+            {
+              "id": "agent-wall",
+              "kind": "prop",
+              "asset": "world:wall",
+              "name": "测试墙体",
+              "color": "#888888",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "worldAsset": {
+                "type": "prop",
+                "propId": "wall",
+                "variant": 0,
+                "params": {
+                  "length": 8,
+                  "height": 3,
+                  "thickness": 0.3,
+                  "material": "plaster",
+                  "top": "none"
+                }
+              },
+              "previs": {
+                "type": "object",
+                "extra": {
+                  "kind": "prop",
+                  "castShadow": true,
+                  "receiveShadow": true,
+                  "keyframes": []
+                }
+              }
+            },
+            {
+              "id": "agent-layout",
+              "kind": "prop",
+              "asset": "world:layout",
+              "name": "测试森林",
+              "color": "#8795a5",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "worldAsset": {
+                "type": "layout",
+                "layout": {
+                  "template": "forest",
+                  "size": 200,
+                  "seed": 1,
+                  "density": 0.5,
+                  "crowd": false
+                }
+              },
+              "previs": {
+                "type": "object",
+                "extra": {
+                  "kind": "layout",
+                  "castShadow": true,
+                  "receiveShadow": true,
+                  "keyframes": []
+                }
+              }
+            },
+            {
+              "id": "repro-camera-1",
+              "kind": "camera",
+              "asset": "camera",
+              "name": "主摄影机",
+              "color": "#d5d5d0",
+              "position": [
+                4.8,
+                2.7,
+                6.8
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": {
+                "aim": "target",
+                "focal": 35,
+                "target": [
+                  0,
+                  1,
+                  0
+                ],
+                "targetId": "",
+                "targetHeight": 1.2,
+                "mode": "free",
+                "offset": [
+                  0,
+                  1.6,
+                  -1.8
+                ],
+                "inheritRotation": true,
+                "hideWalls": []
+              },
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "previs": {
+                "type": "camera",
+                "importedFocal": 35,
+                "extra": {
+                  "aperture": 2.8,
+                  "focusDistance": 5,
+                  "near": 0.05,
+                  "far": 500,
+                  "keyframes": [],
+                  "fov": 50
+                }
+              }
+            },
+            {
+              "id": "repro-light-1",
+              "kind": "prop",
+              "asset": "light-sun",
+              "name": "主光",
+              "color": "#ffffff",
+              "position": [
+                4,
+                6,
+                4
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "light": {
+                "intensity": 2.4,
+                "range": 20,
+                "angle": 40,
+                "penumbra": 0.3,
+                "width": 3,
+                "height": 2,
+                "shadows": true
+              },
+              "previs": {
+                "type": "light",
+                "extra": {
+                  "type": "directional",
+                  "castShadow": true
+                }
+              }
+            }
+          ],
+          "cuts": [
+            {
+              "time": 0,
+              "cameraId": "repro-camera-1"
+            }
+          ],
+          "references": [],
+          "lighting": {
+            "defaultLights": false,
+            "ambient": 0.7,
+            "exposure": 1.05,
+            "background": "#d8dde3",
+            "groundColor": "#88847e",
+            "quality": "medium"
+          }
+        }
+      },
+      {
+        "id": "second-shot",
+        "name": "第二镜",
+        "previsShot": {
+          "shotSize": "medium",
+          "cameraMove": "static",
+          "prompt": "",
+          "cameraId": "repro-camera-1",
+          "implicitAspect": true
+        },
+        "state": {
+          "duration": 4,
+          "fps": 24,
+          "aspect": "9:16",
+          "room": {
+            "enabled": false,
+            "width": 8,
+            "depth": 6,
+            "height": 2.8
+          },
+          "entities": [
+            {
+              "id": "repro-box-1",
+              "kind": "prop",
+              "asset": "world:primitive",
+              "name": "立方体 A",
+              "color": "#8795a5",
+              "position": [
+                0,
+                0.5,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "worldAsset": {
+                "type": "primitive",
+                "primitive": "box"
+              },
+              "previs": {
+                "type": "object",
+                "extra": {
+                  "kind": "primitive",
+                  "primitive": "box",
+                  "castShadow": true,
+                  "receiveShadow": true,
+                  "keyframes": []
+                }
+              }
+            },
+            {
+              "id": "repro-sphere-1",
+              "kind": "prop",
+              "asset": "world:primitive",
+              "name": "球体 B",
+              "color": "#6f8fb8",
+              "position": [
+                2.2,
+                0.5,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "worldAsset": {
+                "type": "primitive",
+                "primitive": "sphere"
+              },
+              "previs": {
+                "type": "object",
+                "extra": {
+                  "kind": "primitive",
+                  "primitive": "sphere",
+                  "castShadow": true,
+                  "receiveShadow": true,
+                  "keyframes": []
+                }
+              }
+            },
+            {
+              "id": "repro-cylinder-1",
+              "kind": "prop",
+              "asset": "world:primitive",
+              "name": "圆柱 C",
+              "color": "#b8926f",
+              "position": [
+                -2.2,
+                0.5,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "worldAsset": {
+                "type": "primitive",
+                "primitive": "cylinder"
+              },
+              "previs": {
+                "type": "object",
+                "extra": {
+                  "kind": "primitive",
+                  "primitive": "cylinder",
+                  "castShadow": true,
+                  "receiveShadow": true,
+                  "keyframes": []
+                }
+              }
+            },
+            {
+              "id": "agent-wall",
+              "kind": "prop",
+              "asset": "world:wall",
+              "name": "测试墙体",
+              "color": "#888888",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "worldAsset": {
+                "type": "prop",
+                "propId": "wall",
+                "variant": 0,
+                "params": {
+                  "length": 8,
+                  "height": 3,
+                  "thickness": 0.3,
+                  "material": "plaster",
+                  "top": "none"
+                }
+              },
+              "previs": {
+                "type": "object",
+                "extra": {
+                  "kind": "prop",
+                  "castShadow": true,
+                  "receiveShadow": true,
+                  "keyframes": []
+                }
+              }
+            },
+            {
+              "id": "agent-layout",
+              "kind": "prop",
+              "asset": "world:layout",
+              "name": "测试森林",
+              "color": "#8795a5",
+              "position": [
+                0,
+                0,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "worldAsset": {
+                "type": "layout",
+                "layout": {
+                  "template": "forest",
+                  "size": 200,
+                  "seed": 1,
+                  "density": 0.5,
+                  "crowd": false
+                }
+              },
+              "previs": {
+                "type": "object",
+                "extra": {
+                  "kind": "layout",
+                  "castShadow": true,
+                  "receiveShadow": true,
+                  "keyframes": []
+                }
+              }
+            },
+            {
+              "id": "repro-camera-1",
+              "kind": "camera",
+              "asset": "camera",
+              "name": "主摄影机",
+              "color": "#d5d5d0",
+              "position": [
+                4.8,
+                2.7,
+                6.8
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": {
+                "aim": "target",
+                "focal": 35,
+                "target": [
+                  0,
+                  1,
+                  0
+                ],
+                "targetId": "",
+                "targetHeight": 1.2,
+                "mode": "free",
+                "offset": [
+                  0,
+                  1.6,
+                  -1.8
+                ],
+                "inheritRotation": true,
+                "hideWalls": []
+              },
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "previs": {
+                "type": "camera",
+                "importedFocal": 35,
+                "extra": {
+                  "aperture": 2.8,
+                  "focusDistance": 5,
+                  "near": 0.05,
+                  "far": 500,
+                  "keyframes": [],
+                  "fov": 50
+                }
+              }
+            },
+            {
+              "id": "repro-light-1",
+              "kind": "prop",
+              "asset": "light-sun",
+              "name": "主光",
+              "color": "#ffffff",
+              "position": [
+                4,
+                6,
+                4
+              ],
+              "rotation": [
+                0,
+                0,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "visible": true,
+              "locked": false,
+              "height": 1.75,
+              "build": "normal",
+              "gender": "male",
+              "path": null,
+              "face": "path",
+              "faceTarget": "",
+              "clips": [],
+              "pose": {},
+              "poseKeys": [],
+              "camera": null,
+              "count": 12,
+              "spacing": 0.75,
+              "seed": 42,
+              "reference": "",
+              "light": {
+                "intensity": 2.4,
+                "range": 20,
+                "angle": 40,
+                "penumbra": 0.3,
+                "width": 3,
+                "height": 2,
+                "shadows": true
+              },
+              "previs": {
+                "type": "light",
+                "extra": {
+                  "type": "directional",
+                  "castShadow": true
+                }
+              }
+            }
+          ],
+          "cuts": [
+            {
+              "time": 0,
+              "cameraId": "repro-camera-1"
+            }
+          ],
+          "references": [],
+          "lighting": {
+            "defaultLights": false,
+            "ambient": 0.7,
+            "exposure": 1.05,
+            "background": "#d8dde3",
+            "groundColor": "#88847e",
+            "quality": "medium"
+          }
+        }
+      }
+    ],
+    "resources": []
+  }
+}

@@ -209,7 +209,8 @@ describe("异步世界引擎输出使用最新权威状态", () => {
         expect(hook).toContain("const sourceNode = nodesRef.current.find((item) => item.id === sourceNodeId);");
         expect(hook).toContain("const latestScene = outputProject?.previsScenes.find");
         expect(hook).toContain("mergePrevisOutputPreview(latestScene");
-        expect(hook).toContain("savePrevisScene(mergedScene);");
+        expect(hook).toContain("const completedScene = mergePrevisOutputPreview(currentScene");
+        expect(hook).toContain("upsertPrevisSceneById(currentPrevisScenes(projectId, previsScenes), completedScene)");
         expect(hook).not.toContain("savePrevisScene({ ...output.scene");
     });
 });

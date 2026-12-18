@@ -400,6 +400,8 @@ export function applyAgentEvent(
             duration: Number(result.duration || 0),
             fps: Number(result.fps || 0),
             previewRequestId: String(result.previewRequestId || payload.callId || ""),
+            execution: String(result.execution || ""),
+            directorSourceHash: String(result.directorSourceHash || ""),
         });
         setMessages((current) =>
             appendUniqueMessage(current, {

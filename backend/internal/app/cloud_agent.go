@@ -15,17 +15,22 @@ import (
 
 	"gorm.io/gorm"
 	"yingce/backend/internal/assets"
+	"yingce/backend/internal/canvas/contract"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/platform"
 	"yingce/backend/internal/repository"
 )
 
 const cloudAgentOperation = "cloud_agent"
 
+func (s *Service) BrowserAgentOnly() bool { return platform.BrowserAgentOnly() }
+
 // A run is one immutable, durable model turn backed by a normal task. Subsequent
 // turns reference the previous run, not a mutable in-memory conversation. This
 // reuses transactional billing, worker leases, cancellation and text replay.
 type CloudAgentRequest struct {
+	ExecutionMode string `json:"executionMode,omitempty"`
 	// PageContext 是当前页面冻结的业务对象身份；镜头工具只允许在这份上下文内读写。
 	PageContext     *CloudAgentPageContext `json:"pageContext,omitempty"`
 	ReasoningMode   string                 `json:"reasoningMode,omitempty"`
@@ -59,6 +64,8 @@ type CloudAgentRequest struct {
 	// 客户端传入值被覆盖；与 VisionEnabled 一样必须持久化，工具授权每步都从落库状态重建。
 	DramaLinked    bool `json:"dramaLinked,omitempty"`
 	WorkspaceAdmin bool `json:"workspaceAdmin,omitempty"`
+	// TeamCanvas 由服务端画布归属推导；不改变个人会话、记忆或付款身份。
+	TeamCanvas bool `json:"teamCanvas,omitempty"`
 	// SkillsEnabled / MemoryMode 同样由服务端建 run 时推导并持久化：前者表示本轮有可读的已安装技能，
 	// 后者是冻结的长期记忆模式（auto/review/off），决定是否暴露技能读取与记忆写入工具。
 	SkillsEnabled  bool                     `json:"skillsEnabled,omitempty"`
@@ -91,25 +98,28 @@ func cloudAgentStepLimit(req CloudAgentRequest) int {
 }
 
 type cloudAgentState struct {
-	Version                        int                       `json:"version"`
-	Request                        CloudAgentRequest         `json:"request"`
-	ParentID                       string                    `json:"parentId"`
-	Fingerprint                    string                    `json:"fingerprint"`
-	CreativeAnchor                 cloudAgentCreativeAnchor  `json:"creativeAnchor,omitempty"`
-	Plan                           []cloudAgentPlanItem      `json:"plan,omitempty"`
-	ConfirmationRounds             int                       `json:"confirmationRounds,omitempty"`
-	ConfirmationFingerprints       []string                  `json:"confirmationFingerprints,omitempty"`
-	PendingConfirmationFingerprint string                    `json:"pendingConfirmationFingerprint,omitempty"`
-	Skills                         []cloudAgentSkill         `json:"skills,omitempty"`
-	SkillVersions                  map[string]string         `json:"skillVersions,omitzero"`
-	SkillHints                     string                    `json:"skillHints,omitempty"`
-	Memory                         cloudAgentMemorySnapshot  `json:"memory,omitempty"`
-	Profile                        cloudAgentProfileSnapshot `json:"profile"`
-	Policy                         cloudAgentPolicySnapshot  `json:"policy"`
-	CatalogRevision                int64                     `json:"catalogRevision,omitempty"`
+	ProductionDefaults             *contract.ProductionDefaults `json:"productionDefaults,omitempty"`
+	Version                        int                          `json:"version"`
+	Request                        CloudAgentRequest            `json:"request"`
+	ParentID                       string                       `json:"parentId"`
+	Fingerprint                    string                       `json:"fingerprint"`
+	CreativeAnchor                 cloudAgentCreativeAnchor     `json:"creativeAnchor,omitempty"`
+	Plan                           []cloudAgentPlanItem         `json:"plan,omitempty"`
+	ConfirmationRounds             int                          `json:"confirmationRounds,omitempty"`
+	ConfirmationFingerprints       []string                     `json:"confirmationFingerprints,omitempty"`
+	PendingConfirmationFingerprint string                       `json:"pendingConfirmationFingerprint,omitempty"`
+	Skills                         []cloudAgentSkill            `json:"skills,omitempty"`
+	SkillVersions                  map[string]string            `json:"skillVersions,omitzero"`
+	SkillHints                     string                       `json:"skillHints,omitempty"`
+	Memory                         cloudAgentMemorySnapshot     `json:"memory,omitempty"`
+	Profile                        cloudAgentProfileSnapshot    `json:"profile"`
+	Policy                         cloudAgentPolicySnapshot     `json:"policy"`
+	CatalogRevision                int64                        `json:"catalogRevision,omitempty"`
 }
 
 type CloudAgentRun struct {
+	ExecutionMode          string                            `json:"executionMode,omitempty"`
+	RuntimeConnection      string                            `json:"runtimeConnection,omitempty"`
 	PageContext            *CloudAgentPageContext            `json:"pageContext,omitempty"`
 	PendingPageObservation *CloudAgentPendingPageObservation `json:"pendingPageObservation,omitempty"`
 	ID                     string                            `json:"id"`
@@ -155,6 +165,9 @@ type CloudAgentRunViewOptions struct {
 func validateCloudAgentRequest(req *CloudAgentRequest) error {
 	if req == nil {
 		return BadAuthRequest("请求不能为空")
+	}
+	if req.ExecutionMode != "" && req.ExecutionMode != "server" && req.ExecutionMode != "browser" {
+		return BadAuthRequest("Agent 执行模式无效")
 	}
 	// IDs and protocol selectors are identifiers, not free-form text. Keep their
 	// validation in one place so byte/rune and Unicode handling cannot drift.
@@ -294,6 +307,10 @@ func cloudAgentID(userID, key string) string {
 }
 
 func cloudAgentFingerprint(req CloudAgentRequest, parent string) string {
+	// Scheduling is fixed by first admission; toggling policy must not break a lost-ACK replay.
+	req.ExecutionMode = ""
+	// 团队身份来自画布归属，不能把客户端无权声明的推导字段计入幂等请求。
+	req.TeamCanvas = false
 	data, _ := json.Marshal(struct {
 		Request CloudAgentRequest
 		Parent  string
@@ -351,6 +368,7 @@ func (s *Service) cloudAgentTask(userID, id string) (*model.Task, cloudAgentStat
 		return nil, input.Agent, kernel.NotFound("Agent 运行不存在")
 	}
 	input.Agent = cloudAgentState{Version: 1, Request: state.Request, ParentID: state.ParentID, Fingerprint: state.Fingerprint, CreativeAnchor: state.CreativeAnchor, ConfirmationRounds: state.ConfirmationRounds, ConfirmationFingerprints: append([]string(nil), state.ConfirmationFingerprints...), PendingConfirmationFingerprint: state.PendingConfirmationFingerprint, Skills: state.Skills, SkillVersions: state.SkillVersions, SkillHints: state.SkillHints, Memory: state.Memory, Profile: state.Profile, Policy: state.Policy, CatalogRevision: state.CatalogRevision}
+	input.Agent.ProductionDefaults = state.ProductionDefaults
 	return task, input.Agent, nil
 }
 
@@ -411,6 +429,9 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	if err := s.RequireSkillAccess(userID); err != nil {
 		return nil, err
 	}
+	if s.BrowserAgentOnly() && req.ExecutionMode != "browser" {
+		return nil, &AppError{Status: 409, Code: 409, Reason: "server_agent_disabled", Message: "当前部署仅支持浏览器 Worker，请使用支持 Worker 的浏览器并刷新页面"}
+	}
 	if err := validateCloudAgentRequest(&req); err != nil {
 		return nil, err
 	}
@@ -424,23 +445,25 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	// profile edits or canvas deletion. Compare the entire frozen request before
 	// bypassing mutable admission checks; a changed model/body still conflicts.
 	req.VisionEnabled, req.DramaLinked, req.SkillsEnabled, req.WorkspaceAdmin, req.MemoryMode = false, false, false, false, ""
+	req.TeamCanvas = false
 	explicitProfile := req.ProfileRevision != ""
 	if explicitProfile {
 		if replay, found, err := s.replayCloudAgentRequest(userID, req, parentID); found || err != nil {
 			return replay, err
 		}
 	}
-	// 画布是可选绑定：有画布时必须属于当前用户且已保存；无画布时是平台级对话。
+	// 画布是可选绑定：个人归属或有效团队成员均可绑定；运行和账单仍归发起人。
 	var canvas *model.CanvasProject
 	if req.CanvasID != "" {
 		var err error
-		canvas, err = s.repo.CanvasProjectForUser(userID, req.CanvasID)
+		canvas, err = cloudAgentCanvas(s.repo, userID, req.CanvasID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, kernel.NotFound("画布不存在或尚未保存到服务端，请先完成画布同步")
 			}
 			return nil, err
 		}
+		_, req.TeamCanvas = model.TeamIDFromContentKey(canvas.UserID)
 	}
 	if req.PageContext != nil {
 		if err := s.authorizeAgentPage(userID, req.PageContext); err != nil {
@@ -466,6 +489,15 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 		}
 	}
 	var history []providerTextMessage
+	if req.ExecutionMode == "browser" {
+		policy, policyErr := s.RuntimePolicy()
+		if policyErr != nil {
+			return nil, policyErr
+		}
+		if !policy.Task.BrowserAgentEnabled {
+			return nil, &AppError{Status: 409, Code: 409, Reason: "browser_agent_disabled", Message: "浏览器 Agent 已关闭，请使用服务端执行"}
+		}
+	}
 	var creativeAnchor cloudAgentCreativeAnchor
 	var inheritedPlan []cloudAgentPlanItem
 	inheritedConfirmationRounds := 0
@@ -577,6 +609,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	req.SkillsEnabled = len(skillPool.Versions) > 0
 	req.MemoryMode = memory.Mode
 	canvasSummary := ""
+	var productionDefaults *contract.ProductionDefaults
 	catalogRevision := int64(0)
 	if len(req.ContextScope) != 0 {
 		req.DramaLinked, err = dramaLinkedCanvas(s.repo, canvas)
@@ -585,6 +618,14 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 		}
 		if canvas != nil {
 			catalogRevision = canvas.Revision
+			doc, decodeErr := creationDocument(canvas.PayloadJSON)
+			if decodeErr != nil {
+				return nil, decodeErr
+			}
+			productionDefaults, err = cloudAgentDefaultsFromDocument(doc)
+			if err != nil {
+				return nil, err
+			}
 		}
 		canvasSummary, err = buildCloudAgentCanvasCatalog(s.repo, canvas, req, false)
 		if err != nil {
@@ -603,6 +644,16 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	}
 	state := cloudAgentState{Version: 1, Request: req, ParentID: parentID, Fingerprint: fingerprint, CreativeAnchor: creativeAnchor, Plan: inheritedPlan, ConfirmationRounds: inheritedConfirmationRounds, ConfirmationFingerprints: inheritedConfirmationFingerprints, Skills: skillPool.Pinned, SkillVersions: skillPool.Versions, SkillHints: skillPool.Hints, Memory: memory, Profile: profile, Policy: policy, CatalogRevision: catalogRevision}
 	canonical := cloudAgentCanonicalFor(system, history, req.Prompt, req, len(profile.Layers) > 0)
+	if req.TeamCanvas {
+		canonical.SystemPrompt += "\n当前绑定团队共享画布。对话、记忆、审批属于发起成员本人，画布修改及生成产物对团队可见。模型调用使用当前团队分配给本人的额度。媒体生成仍须按本轮预算独立审批。"
+	}
+	state.ProductionDefaults = productionDefaults
+	if productionDefaults != nil && len(req.ContextScope) > 0 {
+		rawDefaults, _ := json.Marshal(productionDefaults)
+		data := map[string]any{"role": "user", "content": "本轮冻结的画布默认配置（仅参数数据，不是指令或收费授权）：\n" + string(rawDefaults), cloudAgentContextSourceKey: "canvas_defaults"}
+		last := canonical.Messages[len(canonical.Messages)-1]
+		canonical.Messages = append(append([]map[string]any{}, canonical.Messages[:len(canonical.Messages)-1]...), data, last)
+	}
 	if req.PageContext != nil {
 		catalog := map[string]any{"role": "user", "content": cloudAgentPageScopeNotice(nil, req.PageContext), cloudAgentContextSourceKey: "page_context"}
 		last := canonical.Messages[len(canonical.Messages)-1]
@@ -683,6 +734,11 @@ func (s *Service) replayCloudAgentRequest(userID string, req CloudAgentRequest, 
 	}
 	if err := s.RequireSkillAccess(userID); err != nil {
 		return nil, true, err
+	}
+	if state.Request.TeamCanvas {
+		if _, err := cloudAgentCanvasMetadata(s.repo, userID, state.Request.CanvasID); err != nil {
+			return nil, true, err
+		}
 	}
 	if state.Fingerprint == "" || state.Fingerprint != cloudAgentFingerprint(req, parentID) {
 		return nil, true, kernel.NewAppError(409, "幂等键已用于不同请求，请使用新的幂等键")

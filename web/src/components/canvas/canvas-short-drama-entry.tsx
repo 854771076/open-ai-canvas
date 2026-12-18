@@ -278,6 +278,12 @@ export function CanvasFreeformEmptyState({ commands }: { commands: CanvasCreateC
                 style={{ background: theme.node.fill, borderColor: theme.node.edge, boxShadow: theme.node.shadow, color: theme.node.text }}
             >
                 <h2 className="text-base font-semibold">自由空白画布</h2>
+                <Link to="/projects/new?production=1" className="mt-3 text-sm underline" onPointerDown={(event) => event.stopPropagation()}>
+                    一键生产短剧成片
+                </Link>
+                <Link to="/settings?section=production" className="mt-2 text-xs underline" onPointerDown={(event) => event.stopPropagation()}>
+                    Agent 生产接入与运行
+                </Link>
                 <p className="mt-1 text-xs" style={{ color: theme.node.muted }}>
                     不预设流程，从任意一种素材开始创作。
                 </p>

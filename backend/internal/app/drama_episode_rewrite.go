@@ -67,6 +67,9 @@ func (s *Service) prepareDramaRewriteSteps(userID string, req RewriteDramaEpisod
 }
 
 func (s *Service) RewriteDramaEpisode(userID, projectID, episodeID string, req RewriteDramaEpisodeRequest) (DramaEpisodeDetail, error) {
+	if err := s.EnsureDramaManualWrite(userID, projectID); err != nil {
+		return DramaEpisodeDetail{}, err
+	}
 	project, row, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return DramaEpisodeDetail{}, err

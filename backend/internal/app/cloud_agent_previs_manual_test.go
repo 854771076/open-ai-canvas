@@ -103,6 +103,9 @@ func TestCloudAgentPrevisManualExamplesMatchTools(t *testing.T) {
 				if operation.Motion != "" && !slices.Contains(cloudAgentPrevisMotionIDs, operation.Motion) {
 					t.Fatalf("manual %s uses unknown motion %q", topic.ID, operation.Motion)
 				}
+				if operation.Action != "" && !slices.Contains(cloudAgentDirectorActionIDs, operation.Action) {
+					t.Fatalf("manual %s uses unknown native action %q", topic.ID, operation.Action)
+				}
 				if operation.LayoutTemplate != "" && !slices.Contains(cloudAgentPrevisLayoutIDs, operation.LayoutTemplate) {
 					t.Fatalf("manual %s uses unknown layout %q", topic.ID, operation.LayoutTemplate)
 				}

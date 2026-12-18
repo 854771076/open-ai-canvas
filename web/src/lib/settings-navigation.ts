@@ -1,4 +1,10 @@
-export type SettingsSection = "profile" | "channels" | "models" | "preferences" | "prompts" | "storage";
+export type SettingsSection = "profile" | "channels" | "models" | "preferences" | "prompts" | "storage" | "production";
+
+// 独立确认页面不应被模型配置引导或悬浮 Agent 入口遮挡。
+export function isProductionConsentPage(pathname: string, search: string) {
+    const params = new URLSearchParams(search);
+    return pathname === "/settings" && params.get("section") === "production" && (params.get("authorize") === "1" || Boolean(params.get("mediaSource")));
+}
 
 export function settingsPath(section?: SettingsSection, continueCreation = false) {
     const params = new URLSearchParams({ section: section ?? (continueCreation ? "channels" : "profile") });

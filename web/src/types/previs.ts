@@ -1,4 +1,13 @@
+import type { PrevisSculptRecipe } from "./previs-sculpt";
+
 export type PrevisVec3 = [number, number, number];
+/** Agent 与手动编辑器共用的有界三角拓扑；kind=mesh 时作为场景主数据保存。 */
+export type PrevisMeshData = {
+    version: 1;
+    vertices: PrevisVec3[];
+    triangles: Array<[number, number, number]>;
+    colors: string[];
+};
 export type PrevisQuat = [number, number, number, number];
 
 export type PrevisActorArchetype = "adult" | "child" | "elderly" | "man" | "woman" | "monster";
@@ -18,7 +27,7 @@ export type PrevisTransform = {
 
 export type PrevisPrimitiveKind = "box" | "sphere" | "cylinder" | "plane" | "character";
 /** prop = 程序化道具目录里的单个道具；layout = 按模板和种子展开的整片布景（街区、城镇、园林）。 */
-export type PrevisObjectKind = "primitive" | "model" | "actor" | "billboard" | "prop" | "layout";
+export type PrevisObjectKind = "primitive" | "model" | "actor" | "billboard" | "prop" | "layout" | "sculpt" | "mesh";
 
 export type PrevisWeather = "clear" | "cloudy" | "overcast" | "rain" | "storm" | "snow" | "fog";
 export type PrevisGroundType = "grass" | "forest" | "sand" | "redsoil" | "snow" | "water" | "city" | "warm" | "white" | "gray";
@@ -54,7 +63,8 @@ export type PrevisLayout = {
     removed?: number[];
 };
 export type PrevisPose = "neutral" | "stand" | "t_pose" | "walk" | "run" | "sit" | "squat" | "kneel_single" | "kneel_double" | "hands_hips" | "lean" | "bow" | "think" | "fight" | "kick" | "throw" | "push" | "wave" | "reach" | "arms_crossed" | "phone";
-export type PrevisCameraMove = "static" | "push_in" | "pull_out" | "pan_left" | "pan_right" | "tilt_up" | "tilt_down" | "orbit_left" | "orbit_right" | "handheld";
+export const PREVIS_CAMERA_MOVE_IDS = ["static", "push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "orbit_left", "orbit_right", "handheld"] as const;
+export type PrevisCameraMove = (typeof PREVIS_CAMERA_MOVE_IDS)[number];
 export type PrevisShotSize = "extreme_wide" | "wide" | "full" | "medium" | "close_up" | "extreme_close_up";
 /** auto = 自适应：取景与输出跟随当前视口宽高比。 */
 export type PrevisAspectRatio = "auto" | "2.39:1" | "21:9" | "16:9" | "4:3" | "1:1" | "3:4" | "9:16";
@@ -313,6 +323,13 @@ export type PrevisObject = {
     storageKey?: string;
     url?: string;
     mimeType?: string;
+    /** 网格编辑器生成的静态 GLB 保持米制尺寸，不再执行普通导入模型的两米归一化。 */
+    meshEditable?: boolean;
+    /** 模型局部空间的真实包围盒，用于网格素材的取景、放置和贴地。 */
+    modelBounds?: { min: PrevisVec3; max: PrevisVec3 };
+    /** 自由造型的可编辑主数据；几何仅为配方的派生产物。 */
+    sculpt?: PrevisSculptRecipe;
+    mesh?: PrevisMeshData;
     keyframes: PrevisKeyframe[];
     motionPath?: PrevisMotionPath;
     /** kind=prop 时的程序化道具目录 ID；见 previs-prop-catalog.ts。 */
@@ -388,6 +405,8 @@ export type PrevisEnvironment = {
 };
 
 export type PrevisScene = {
+    /** V3 原生文档为编辑权威；下方字段是现有画布与 Agent 的派生读取视图。 */
+    directorDocument?: unknown;
     id: string;
     version: 1;
     title: string;
@@ -409,17 +428,41 @@ export type PrevisScene = {
     updatedAt: string;
 };
 
+/** 输出来源使用浏览器实例内修订号，不替代服务端 snapshotHash 或写入 CAS。 */
+export type PrevisDirectorOutput = {
+    version: 1;
+    sceneId: string;
+    shotId: string;
+    instanceId: string;
+    revision: number;
+    view: "camera" | "director";
+    capture: "render" | "viewport";
+    renderMode: PrevisRenderMode;
+    depthNear?: number;
+    depthFar?: number;
+    range: { start: number; end: number };
+    duration: number;
+    fps: number;
+    width: number;
+    height: number;
+    cameraId: string;
+    segments: Array<{ start: number; end: number; cameraId: string; name: string }>;
+};
 export type PrevisCanvasExport = {
     sceneId: string;
     shotId: string;
     title: string;
     prompt: string;
-} & ({ kind: "prompt" } | { kind: "screenshot"; image: Blob; renderMode: PrevisRenderMode; timecode: string; duration: number });
+    directorOutput?: PrevisDirectorOutput;
+    expectedDirectorScene?: PrevisScene;
+} & ({ kind: "prompt" } | { kind: "screenshot"; image: Blob; renderMode: PrevisRenderMode; timecode: string; duration: number } | { kind: "video"; video: Blob; renderMode: PrevisRenderMode; timecode: string; duration: number });
 
 export type PrevisSceneOutput = {
     scene: PrevisScene;
     shot: PrevisShot;
     prompt: string;
+    directorOutput?: PrevisDirectorOutput;
+    expectedDirectorScene?: PrevisScene;
     beauty: Blob;
     depth?: Blob;
     normal?: Blob;

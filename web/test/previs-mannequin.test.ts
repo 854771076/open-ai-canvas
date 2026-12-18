@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Box3, Vector3, type Object3D } from "three";
+import { Box3, Group, Vector3, type Object3D } from "three";
 import { GLTFLoader } from "three-stdlib";
 
 import { buildPrevisMannequin, isPrevisStandardActor, resolvePrevisMannequinProfile } from "../src/lib/canvas/previs/previs-mannequin";
@@ -48,6 +48,30 @@ describe("标准人偶路由", () => {
 });
 
 describe("标准人偶骨架与贴地", () => {
+    test("父级变换改变后首次同步即稳定，重复同一姿态不会再修正贴地", () => {
+        const mannequin = build("child"),
+            parent = new Group();
+        parent.add(mannequin.root);
+        const pose = evaluatePrevisActorPose({ pose: "sit", keyframes: [] }, 0);
+        try {
+            for (const scale of [
+                [1.1, 0.8, 0.9],
+                [0.75, 1.3, 1.1],
+            ]) {
+                parent.position.set(2, 1, -3);
+                parent.rotation.set(0.2, 0.7, -0.1);
+                parent.scale.fromArray(scale);
+                mannequin.applyPose(pose);
+                const first = mannequin.root.position.clone();
+                const joints = PREVIS_MANNEQUIN_BONES.map((bone) => mannequin.joints[bone].getWorldPosition(new Vector3()));
+                mannequin.applyPose(pose);
+                expect(mannequin.root.position.distanceTo(first)).toBeLessThan(1e-8);
+                PREVIS_MANNEQUIN_BONES.forEach((bone, index) => expect(mannequin.joints[bone].getWorldPosition(new Vector3()).distanceTo(joints[index])).toBeLessThan(1e-8));
+            }
+        } finally {
+            mannequin.dispose();
+        }
+    });
     test("骨架包含全部主干骨骼，rig 一一映射", () => {
         const mannequin = build();
         for (const bone of PREVIS_MANNEQUIN_BONES) {

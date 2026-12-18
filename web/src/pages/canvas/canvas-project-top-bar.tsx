@@ -53,6 +53,10 @@ type CanvasTopBarProps = Pick<CanvasProjectHeadingProps, "view" | "onViewChange"
     onShare?: () => void;
     shortcutRequestNonce: number;
     onEnterFocusMode: () => void;
+    onAutomaticDrama?: () => void;
+    automaticDramaDisabled?: boolean;
+    automaticDramaBusy?: boolean;
+    automaticDramaHint?: string;
     shortDramaGuide?: { progress: CanvasShortDramaProgress; collapsed: boolean; onToggle: () => void };
 };
 
@@ -185,7 +189,24 @@ export function CanvasProjectHeading({
     );
 }
 
-export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch, onImportLibTV, onImportTapNow, onImportJimeng, onImportCanvas, onShare, shortcutRequestNonce, onEnterFocusMode, shortDramaGuide }: CanvasTopBarProps) {
+export function CanvasTopBar({
+    projectHeading,
+    view,
+    onViewChange,
+    onOpenSearch,
+    onImportLibTV,
+    onImportTapNow,
+    onImportJimeng,
+    onImportCanvas,
+    onShare,
+    shortcutRequestNonce,
+    onEnterFocusMode,
+    onAutomaticDrama,
+    automaticDramaDisabled,
+    automaticDramaBusy,
+    automaticDramaHint,
+    shortDramaGuide,
+}: CanvasTopBarProps) {
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
     const dockStyle = canvasDockStyle(theme, theme.node.text);
     const user = useUserStore((state) => state.user);
@@ -220,6 +241,7 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                                         { key: "search", icon: <Search className="size-4" />, label: "搜索节点", onClick: onOpenSearch },
                                         { key: "focus", icon: <Focus className="size-4" />, label: "进入专注模式", onClick: onEnterFocusMode },
                                         ...(onShare ? [{ key: "share", icon: <Share2 className="size-4" />, label: "分享画布", onClick: onShare }] : []),
+                                        ...(onAutomaticDrama ? [{ key: "drama", icon: <Clapperboard className="size-4" />, label: "自动制作短剧", disabled: automaticDramaDisabled || automaticDramaBusy, onClick: onAutomaticDrama }] : []),
                                         ...(shortDramaGuide ? [{ key: "guide", icon: <Clapperboard className="size-4" />, label: shortDramaGuide.collapsed ? "展开短剧流程" : "收起短剧流程", onClick: shortDramaGuide.onToggle }] : []),
                                         { type: "divider" },
                                         ...(onImportCanvas ? [{ key: "canvas-zip", icon: <CopyPlus className="size-4" />, label: "导入画布 ZIP", onClick: onImportCanvas }] : []),
@@ -237,6 +259,22 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                         </>
                     ) : (
                         <>
+                            {onAutomaticDrama && (
+                                <CanvasTopBarTooltip label={automaticDramaHint || "把选中的文本交给短剧自动生产，成片回到本画布"}>
+                                    <Button
+                                        type="text"
+                                        className="canvas-topbar-action !h-10 !rounded-xl !px-2"
+                                        style={{ color: theme.node.text }}
+                                        disabled={automaticDramaDisabled}
+                                        loading={automaticDramaBusy}
+                                        icon={<Clapperboard className="size-4" />}
+                                        onClick={onAutomaticDrama}
+                                        aria-label="自动制作短剧"
+                                    >
+                                        <span className="hidden lg:inline">自动制作短剧</span>
+                                    </Button>
+                                </CanvasTopBarTooltip>
+                            )}
                             {/* <CanvasTopBarTooltip label="搜索画布节点">
                         <Button
                             type="text"

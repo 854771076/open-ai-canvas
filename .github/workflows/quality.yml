@@ -89,6 +89,12 @@ jobs:
         if: matrix.shard == 'rest'
         working-directory: backend/agent-runtime/pi
         run: node --test *.test.mjs
+      - name: Install media tools for integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffprobe -version
       - name: Checkout Redis source for integration tests
         uses: actions/checkout@v4
         with:

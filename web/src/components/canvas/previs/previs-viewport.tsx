@@ -18,7 +18,6 @@ import {
     MeshNormalMaterial,
     MeshStandardMaterial,
     BoxGeometry,
-    ConeGeometry,
     MOUSE,
     Object3D,
     OrthographicCamera,
@@ -60,6 +59,7 @@ import {
     type PrevisLoadSignal,
 } from "@/lib/canvas/previs/previs-recovery";
 import { disposePrevisAdoptionFailure, disposePrevisHelper, disposePrevisModelResources, disposePrevisObject3D, resolvePrevisLoadOwnership } from "@/lib/canvas/previs/previs-resources";
+import { createPrevisFlyingSword } from "@/lib/canvas/previs/previs-flying-sword";
 import { resolvePrevisActorColor, previsTransformPathLength, finitePrevisTransformKeyframes, interpolatePrevisKeyframeLift, interpolatePrevisTransform } from "@/lib/canvas/previs/previs-scene";
 import { previsMotionPathDisplayPoints } from "@/lib/canvas/previs/previs-motion-path";
 import {
@@ -89,6 +89,8 @@ import { evaluatePrevisTravel } from "@/lib/canvas/previs/previs-travel";
 import { evaluatePrevisCamera, samplePrevisCameraPath } from "@/lib/canvas/previs/previs-camera-moves";
 import { PrevisLayoutVisual, PrevisPropVisual } from "./previs-prop-view";
 import { PrevisWorldView } from "./previs-world-view";
+import { PrevisSculptVisual } from "./previs-sculpt-view";
+import { usePrevisFreeNavigation } from "./use-previs-free-navigation";
 
 export type PrevisOrbitControls = ComponentRef<typeof OrbitControls>;
 
@@ -115,6 +117,8 @@ type PrevisViewportProps = {
     renderMode: PrevisRenderMode;
     playhead: number;
     playing: boolean;
+    navigationEnabled?: boolean;
+    navigationSpeed?: number;
     /** 动画模式下显示演员与摄影机 Transform 关键帧形成的空间路径。 */
     showMotionPaths?: boolean;
     /** 取景模式。省略即自由视角，保持接线前的行为不变。 */
@@ -306,6 +310,8 @@ export const PrevisViewport = forwardRef<PrevisViewportHandle, PrevisViewportPro
                     renderMode={props.renderMode}
                     playhead={props.playhead}
                     playing={props.playing}
+                    navigationEnabled={props.navigationEnabled}
+                    navigationSpeed={props.navigationSpeed}
                     showMotionPaths={props.showMotionPaths}
                     viewMode={props.viewMode}
                     onSelectObject={props.onSelectObject}
@@ -388,7 +394,7 @@ const PrevisCanvasSurface = memo(function PrevisCanvasSurface(props: PrevisCanva
     const onPointerMissed = useCallback(() => onSelectObject(null), [onSelectObject]);
 
     return (
-        <Canvas shadows frameloop="demand" dpr={previsCanvasDpr} camera={previsCanvasCamera} gl={previsCanvasGl} onPointerMissed={onPointerMissed}>
+        <Canvas shadows="percentage" frameloop="demand" dpr={previsCanvasDpr} camera={previsCanvasCamera} gl={previsCanvasGl} onPointerMissed={onPointerMissed}>
             <Suspense fallback={null}>
                 <PrevisSceneContent
                     scene={props.scene}
@@ -398,6 +404,8 @@ const PrevisCanvasSurface = memo(function PrevisCanvasSurface(props: PrevisCanva
                     renderMode={props.renderMode}
                     playhead={props.playhead}
                     playing={props.playing}
+                    navigationEnabled={props.navigationEnabled}
+                    navigationSpeed={props.navigationSpeed}
                     showMotionPaths={props.showMotionPaths}
                     viewMode={props.viewMode}
                     onSelectObject={props.onSelectObject}
@@ -513,6 +521,8 @@ function PrevisSceneContent({
     playhead,
     showMotionPaths = false,
     viewMode = PREVIS_DEFAULT_VIEW_MODE,
+    navigationEnabled = false,
+    navigationSpeed = 3,
     onSelectObject,
     onSelectBone,
     onGroundClick,
@@ -544,8 +554,8 @@ function PrevisSceneContent({
 }: PrevisCanvasSurfaceProps) {
     // 画轨迹时笔画常从对象、摄影机或已有路径点上起笔：这期间不显示 gizmo、不拖机身、不拖路径点，
     // 按下只用来画，否则同一次拖动会同时移动物体并画线。
-    const transformMode = trajectoryDrawing ? "select" : requestedTransformMode;
-    const onMovePathWaypoint = trajectoryDrawing ? undefined : requestedMovePathWaypoint;
+    const transformMode = trajectoryDrawing || navigationEnabled ? "select" : requestedTransformMode;
+    const onMovePathWaypoint = trajectoryDrawing || navigationEnabled ? undefined : requestedMovePathWaypoint;
     const { gl, camera, scene: threeScene, invalidate, set, size } = useThree();
     const orbitRef = useRef<PrevisOrbitControls>(null);
     const [transforming, setTransforming] = useState(false);
@@ -568,6 +578,7 @@ function PrevisSceneContent({
     });
     const [camCamera] = useState(() => new PerspectiveCamera(previsCanvasCamera.fov, 1, previsCanvasCamera.near, previsCanvasCamera.far));
     const [orthoCamera] = useState(() => new OrthographicCamera(-1, 1, 1, -1, 0.05, 500));
+    usePrevisFreeNavigation(navigationEnabled && viewMode === "free" && !transforming && !trajectoryDrawing, freeCamera, orbitRef, navigationSpeed);
     // CAM 与正交轴向的取景解算都是纯函数：mode 不匹配时各自返回 null，互不冲突。
     // 活动相机不直接看 viewMode：CAM 取景失败必须回落 free，否则会露出从未写入的 camCamera。
     // CAM 视口满铺容器，但镜头画幅由安全框表达：按「安全框内正好是镜头取景」反推容器 fov。
@@ -1078,7 +1089,7 @@ function PrevisSceneContent({
                 ref={orbitRef}
                 makeDefault
                 camera={freeCamera}
-                enabled={!transforming && effectiveViewport.orbit}
+                enabled={!transforming && !navigationEnabled && effectiveViewport.orbit}
                 target={PREVIS_FREE_ORBIT_TARGET}
                 minDistance={orbitMinDistance}
                 maxDistance={orbitMaxDistance}
@@ -2119,6 +2130,7 @@ function PrevisObjectVisual({
         return <PrevisModel object={object} selected={selected} selectedBone={selectedBone} playhead={playhead} onSelectBone={onSelectBone} onBoneTransform={onBoneTransform} onActorRigReady={onActorRigReady} onLoadStateChange={onLoadStateChange} />;
     if (object.kind === "billboard" && object.url) return <PrevisBillboard object={object} selected={selected} />;
     if (object.kind === "prop" && object.propId) return <PrevisPropVisual object={object} selected={selected} />;
+    if (object.kind === "sculpt" || object.kind === "mesh") return <PrevisSculptVisual object={object} />;
     if (object.kind === "layout" && object.layout) return <PrevisLayoutVisual object={object} selected={selected} playhead={playhead} onPickInstance={onPickLayoutInstance} />;
     const material = <meshStandardMaterial color={selected ? "#ffcc00" : object.color} roughness={0.68} metalness={0.05} emissive={selected ? "#ffaa00" : "#000000"} emissiveIntensity={selected ? 0.4 : 0} />;
     return (
@@ -2270,7 +2282,7 @@ function PrevisModel({
                             // 采纳后 source 的 Object3D 层级可被 GC，共享 GPU 资源由 owned clone 持有，
                             // 最终只在 clone 的 cleanup 里释放一次；这里绝不 dispose source。
                             clone = SkeletonUtils.clone(gltf.scene);
-                            normalizeModel(clone, object.castShadow, object.receiveShadow);
+                            if (!object.meshEditable) normalizeModel(clone, object.castShadow, object.receiveShadow);
                             const nextRig = inferPrevisRig(
                                 clone,
                                 gltf.animations.map((clip) => clip.name),
@@ -2579,32 +2591,6 @@ function PrevisMarkersView({ markers }: { markers: NonNullable<PrevisScene["mark
             ))}
         </group>
     );
-}
-
-/** 御剑用的飞剑：剑身沿演员前方（+Z），微微发光；默认隐藏。 */
-function createPrevisFlyingSword() {
-    const group = new Group();
-    group.name = "previs-flying-sword";
-    group.visible = false;
-    const blade = new MeshStandardMaterial({ color: "#dfe9f5", metalness: 0.85, roughness: 0.18, emissive: "#7cc8ff", emissiveIntensity: 0.35 });
-    const metal = new MeshStandardMaterial({ color: "#b8913f", metalness: 0.7, roughness: 0.3 });
-    const parts: Array<[BoxGeometry, MeshStandardMaterial, [number, number, number]]> = [
-        [new BoxGeometry(0.16, 0.025, 1.5), blade, [0, 0, 0.35]],
-        [new BoxGeometry(0.42, 0.05, 0.06), metal, [0, 0, -0.42]],
-        [new BoxGeometry(0.05, 0.05, 0.3), metal, [0, 0, -0.6]],
-    ];
-    for (const [geometry, material, position] of parts) {
-        const mesh = new Mesh(geometry, material);
-        mesh.position.set(...position);
-        mesh.castShadow = true;
-        group.add(mesh);
-    }
-    const tip = new Mesh(new ConeGeometry(0.08, 0.28, 4), blade);
-    tip.rotation.set(Math.PI / 2, Math.PI / 4, 0);
-    tip.scale.set(1, 1, 0.16);
-    tip.position.set(0, 0, 1.24);
-    group.add(tip);
-    return group;
 }
 
 /** 骨骼 gizmo 与对象 gizmo 共用事务接线，取消时恢复骨骼 quaternion。 */

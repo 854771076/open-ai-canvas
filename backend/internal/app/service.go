@@ -133,7 +133,9 @@ const taskLogPayloadLimit = 4000
 type CreateTaskRequest struct {
 	creationPrepare *creationTaskPreparation
 	admission       *taskAdmission
-	workbenchKind   string
+	// workspace 由团队入口或 Agent 根据服务端成员关系构造，客户端 JSON 不能指定付款身份。
+	workspace     *teamTaskContext
+	workbenchKind string
 	// callerHoldsStorageMu 只给已经持有 Service.storageMu 的内部调用设置。
 	// 文件容量检查不能再锁一次，否则审批改参数会自锁。
 	callerHoldsStorageMu  bool
@@ -152,10 +154,12 @@ type CreateTaskRequest struct {
 }
 
 type TaskListOptions struct {
-	Limit         int
-	ProjectID     string
-	ActiveOnly    bool
-	WorkbenchKind string
+	CharacterAssetID string
+	BeforeTaskID     string
+	Limit            int
+	ProjectID        string
+	ActiveOnly       bool
+	WorkbenchKind    string
 }
 
 func New(repo *repository.Repository, dataDir string) *Service {
@@ -222,6 +226,23 @@ func (s *Service) StartWorker() {
 	s.startConsumptionReportWorker()
 	s.startFeishuFeedbackWorker()
 	s.startDatabaseBackupWorker()
+	s.runWorkerLoop(func(ctx context.Context) {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			if err := s.repo.CleanupAssistantTransient(time.Now()); err != nil {
+				slog.Warn("admin assistant transient cleanup failed", "error", err)
+			}
+			if err := s.repo.PurgeClientFailures(time.Now().Add(-14 * 24 * time.Hour)); err != nil {
+				slog.Warn("client failure retention cleanup failed", "error", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	})
 	go s.syncAgentSessionLimit()
 	s.runWorkerLoop(func(ctx context.Context) {
 		ticker := time.NewTicker(3 * time.Second)
@@ -286,7 +307,7 @@ func (s *Service) Tasks(userID string, limit int) ([]TaskSummary, error) {
 }
 
 func (s *Service) TasksWithOptions(userID string, options TaskListOptions) ([]TaskSummary, error) {
-	tasks, err := s.repo.TasksWithWorkbenchKind(userID, options.Limit, options.ProjectID, options.ActiveOnly, options.WorkbenchKind)
+	tasks, err := s.repo.TasksWithWorkbenchKind(userID, options.Limit, options.ProjectID, options.ActiveOnly, options.WorkbenchKind, repository.TaskIdentityFilter{CharacterAssetID: options.CharacterAssetID, BeforeTaskID: options.BeforeTaskID})
 	if err != nil {
 		return nil, err
 	}

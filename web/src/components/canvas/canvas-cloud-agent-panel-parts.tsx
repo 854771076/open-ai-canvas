@@ -14,6 +14,7 @@ import { useAgentLauncherPosition } from "./use-agent-launcher-position";
 import { resolveAgentLauncherAvatarHeight } from "@/lib/canvas/agent-launcher-position";
 import { matchPath, useLocation } from "react-router";
 import { workspacePagePath } from "@/lib/workspace-routes";
+import { isProductionConsentPage } from "@/lib/settings-navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { Live2DAvatar } from "./live2d-avatar";
@@ -23,7 +24,7 @@ import { useThemePack } from "@/themes/use-theme-pack";
 import { AgentOrb, agentOrbStateForAvatar } from "@/components/ui/agent-orb";
 import { ArrowDown, Brain, Check, ChevronDown, Clapperboard, Download, Ellipsis, LoaderCircle, Maximize2, MessageSquarePlus, Minus, PanelRight, PictureInPicture2, Scaling, Settings2, ShieldCheck, X, Blocks } from "lucide-react";
 import { agentModifierShortcut } from "@/lib/canvas/agent-outbox";
-import { Button, Input, Popover } from "antd";
+import { Button, Input, Popover, Select } from "antd";
 import { CanvasAnchoredDropdown as Dropdown } from "./canvas-anchored-dropdown";
 import type { AgentContextPhase, AgentContextUsageView } from "@/lib/canvas/agent-context-usage";
 import { AgentActivityFeed, AgentChatMessage, AgentWorkingMessage, type CloudAgentChatMessage } from "./canvas-cloud-agent-chat-ui";
@@ -39,7 +40,7 @@ import { Kbd } from "@/components/ui/base/kbd";
 import { ThinkingLevelSlider } from "@/components/thinking-level-slider";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { LEGACY_TEXT_THINKING_CONFIG, THINKING_LEVEL_LABELS, resolveThinkingLevel, thinkingLevelsFor } from "@/lib/text-thinking";
-import { agentImageApproval, agentVideoApproval, agentApprovalModel } from "@/lib/canvas/agent-media-approval";
+import { agentImageApproval, agentVideoApproval, agentApprovalModel, agentMediaSourceChoices } from "@/lib/canvas/agent-media-approval";
 import { mediaSettingIssues } from "@/lib/media-settings";
 import { agentApprovalPresentation } from "@/lib/canvas/agent-approval-presentation";
 import { CanvasAgentImageApprovalSettings } from "./canvas-agent-image-approval-settings";
@@ -56,7 +57,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     approvalPending,
     reducedMotion,
     status,
-    hidden = false,
+    hidden: externallyHidden = false,
     onOpen,
 }: {
     theme: CanvasTheme;
@@ -136,7 +137,10 @@ export const AgentLauncher = memo(function AgentLauncher({
     const showBuiltinPoster = appearanceResolved && !collapsed && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && (bundleManifestLoading || media);
     const aspectRatio = live ? 0.75 : bundleManifest ? bundleManifest.width / bundleManifest.height : appearance.avatarType === "bundle" ? 480 / 432 : 1;
     const largeAvatar = live || media || bundleManifestLoading;
-    const pathname = workspacePagePath(useLocation().pathname);
+    const location = useLocation();
+    const pathname = workspacePagePath(location.pathname);
+    // 授权页只隐藏悬浮入口，不卸载 Agent 面板或中断已有运行，避免形象遮住权限与确认按钮。
+    const hidden = externallyHidden || isProductionConsentPage(pathname, location.search);
     const inCanvasEditor = Boolean(matchPath("/canvas/:id", pathname));
     // 正文距右边缘 20px，额外留出滚动条和拖动热区。
     const capsule = themeCapsule && !inCanvasEditor && !collapsed && viewport.width >= 640;
@@ -912,8 +916,11 @@ export function ApprovalCard({
 }) {
     const [showReason, setShowReason] = useState(Boolean(approval.reason));
     const [mediaSettings, setMediaSettings] = useState<AgentMediaSettings>();
-    const imageApproval = agentImageApproval(approval.detail);
-    const videoApproval = agentVideoApproval(approval.detail);
+    const [sourceChoice, setSourceChoice] = useState<string>();
+    const sourceChoices = agentMediaSourceChoices(approval.detail);
+    const sourcePending = sourceChoices.length > 0;
+    const imageApproval = sourcePending ? null : agentImageApproval(approval.detail);
+    const videoApproval = sourcePending ? null : agentVideoApproval(approval.detail);
     const effectiveConfig = useEffectiveConfig();
     const currentSettings = mediaSettings || imageApproval || videoApproval;
     const mediaMode = videoApproval ? "video" : "image";
@@ -969,7 +976,17 @@ export function ApprovalCard({
                     无法确认具体目标，继续前请重新读取画布。
                 </div>
             )}
-            {imageApproval ? (
+            {sourcePending ? (
+                <label className="flex flex-col gap-2">
+                    <span>生成来源</span>
+                    <Select aria-label="生成来源" placeholder="请选择原片版本或独立新建" value={sourceChoice} onChange={setSourceChoice} disabled={submitting} options={sourceChoices.map((choice) => ({ value: choice.nodeId, label: choice.label }))} />
+                    {sourceChoice && onFocusNode ? (
+                        <Button size="small" disabled={submitting} onClick={() => onFocusNode(sourceChoice)}>
+                            定位所选来源
+                        </Button>
+                    ) : null}
+                </label>
+            ) : imageApproval ? (
                 <CanvasAgentImageApprovalSettings initial={imageApproval} value={mediaSettings} onChange={setMediaSettings} theme={theme} disabled={submitting} />
             ) : videoApproval ? (
                 <CanvasAgentVideoApprovalSettings initial={videoApproval} value={mediaSettings} onChange={setMediaSettings} theme={theme} disabled={submitting} />
@@ -1014,13 +1031,13 @@ export function ApprovalCard({
                 <button
                     type="button"
                     className="canvas-agent-approval-approve"
-                    disabled={submitting || Boolean(blockedReason) || Boolean(targetGenerating) || Boolean(settingsError)}
+                    disabled={submitting || Boolean(blockedReason) || Boolean(targetGenerating) || Boolean(settingsError) || (sourcePending && sourceChoice === undefined)}
                     onClick={() => {
-                        if (!settingsError) onApprove(mediaSettings);
+                        if (!settingsError && (!sourcePending || sourceChoice !== undefined)) onApprove(sourcePending ? { size: "", quality: "", inheritFromNodeId: sourceChoice } : mediaSettings);
                     }}
                 >
                     {submitting ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
-                    {submitting ? "正在提交" : targetGenerating ? "已在节点中生成" : "同意执行"}
+                    {submitting ? "正在提交" : targetGenerating ? "已在节点中生成" : sourcePending ? "确认来源并查看报价" : "同意执行"}
                 </button>
             </div>
         </section>

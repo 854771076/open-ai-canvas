@@ -44,7 +44,7 @@ let catalogInitialConfig: typeof defaultConfig | undefined;
 function resetModelCatalog() {
     catalogRequest = undefined;
     catalogInitialConfig = undefined;
-    useModelCatalogStore.setState({ status: "idle" });
+    useModelCatalogStore.setState({ status: "idle", refreshedAt: 0 });
 }
 
 export function suspendUserSession() {
@@ -194,7 +194,7 @@ export function refreshSystemChannels(): Promise<void> {
                 useConfigStore.getState().updateConfig("displayGroupOrder", catalog.displayGroupOrder);
             }
             catalogInitialConfig = undefined;
-            useModelCatalogStore.setState({ status: "ready" });
+            useModelCatalogStore.setState({ status: "ready", refreshedAt: Date.now() });
         } catch (error) {
             if (isCurrentSession(generation, userId)) useModelCatalogStore.setState({ status: "error" });
             throw error;

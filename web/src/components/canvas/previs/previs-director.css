@@ -1,0 +1,185 @@
+.pv-director-browser {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+}
+.pv-director-input {
+    width: 100%;
+    min-height: var(--space-8);
+    padding: var(--space-2);
+    border: 1px solid var(--pd-b1);
+    border-radius: var(--r-md);
+    color: var(--pd-t0);
+    background: var(--pd-s1);
+}
+.pv-director-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+.pv-director-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+}
+.pv-director-card {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--pd-b1);
+    border-radius: var(--r-md);
+    color: var(--pd-t0);
+    background: var(--pd-s1);
+    text-align: center;
+}
+.pv-director-card:hover {
+    background: var(--pd-s3);
+}
+.pv-director-card img {
+    width: 100%;
+    height: var(--space-20);
+    object-fit: contain;
+}
+.pv-director-card small {
+    color: var(--pd-t2);
+}
+.pv-director-card:focus-visible,
+.pv-director-input:focus-visible {
+    outline: 2px solid var(--control-focus-ring);
+    outline-offset: 2px;
+}
+.pv-director-output-menu {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+    color: var(--pd-t0);
+}
+.pv-director-output-menu p {
+    margin: 0;
+    font-size: var(--fs-caption);
+}
+.pv-director-output-menu button {
+    min-height: var(--space-9);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--pd-b1);
+    border-radius: var(--r-md);
+    background: var(--pd-s1);
+    color: var(--pd-t0);
+}
+.pv-director-output-menu button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.pv-director-output-menu button:focus-visible {
+    outline: 2px solid var(--control-focus-ring);
+    outline-offset: 2px;
+}
+
+.pv-timeline-navigation {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    color: var(--previs-dock-fg);
+    background: var(--previs-sequencer-surface);
+}
+.pv-timeline-navigation input {
+    width: var(--space-20);
+}
+.pv-timeline-navigation input,
+.pv-timeline-navigation select {
+    border: 1px solid var(--previs-sequencer-border);
+    border-radius: var(--r-sm);
+    background: var(--previs-sequencer-surface);
+    color: inherit;
+}
+.pv-navigation-hint {
+    position: absolute;
+    top: var(--pf-top);
+    left: calc(var(--pf-toolbar) + var(--space-6));
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    max-width: calc(100% - var(--pf-toolbar) - var(--space-8));
+    padding: var(--space-3);
+    border-radius: var(--r-md);
+    background: var(--pd-s1);
+    color: var(--pd-t0);
+    font-size: var(--fs-caption);
+    z-index: 20;
+}
+.pv-camera-monitor {
+    position: absolute;
+    top: calc(var(--pf-top) + var(--space-3));
+    right: calc(var(--pf-inspector) + var(--space-6));
+    width: min(320px, calc(100% - var(--space-6)));
+    padding: var(--space-2);
+    border: 1px solid var(--pd-b1);
+    border-radius: var(--r-lg);
+    background: var(--pd-s1);
+    color: var(--pd-t0);
+    box-shadow: var(--pd-shadow-floating);
+    z-index: var(--z-toolbar);
+}
+.pv-camera-monitor header {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+}
+.pv-camera-monitor select {
+    flex: 1;
+    min-width: 0;
+}
+.pv-camera-monitor button,
+.pv-camera-monitor select {
+    padding: var(--space-1);
+    border: 1px solid var(--pd-b1);
+    border-radius: var(--r-sm);
+    background: var(--pd-s1);
+    color: inherit;
+}
+.pv-camera-monitor button:focus-visible,
+.pv-camera-monitor select:focus-visible {
+    outline: 2px solid var(--control-focus-ring);
+    outline-offset: 2px;
+}
+.pv-camera-monitor canvas {
+    width: 100%;
+    height: clamp(120px, 24vh, 220px);
+    object-fit: contain;
+    display: block;
+}
+.pv-camera-monitor small {
+    font-size: var(--fs-tiny);
+    color: var(--pd-t2);
+}
+.pv-motion-preview {
+    border: 1px solid var(--pd-b1);
+    border-radius: var(--r-md);
+    padding: var(--space-2);
+    color: var(--pd-t0);
+}
+.pv-motion-preview svg {
+    display: block;
+    width: 100%;
+}
+.pv-dock__mode {
+    display: none;
+}
+@container previs-workbench (max-width: 860px) {
+    .pv-dock__mode {
+        display: block;
+        width: auto;
+        min-width: var(--space-16);
+    }
+    .pv-camera-monitor {
+        right: var(--space-3);
+        top: calc(var(--pf-top) + var(--space-12));
+    }
+}

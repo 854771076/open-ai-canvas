@@ -185,6 +185,10 @@ func (s *Service) resumeTaskMedia(ctx context.Context, task *model.Task) (map[st
 }
 
 func (s *Service) materializeTaskMedia(ctx context.Context, task *model.Task, config providerConfig, checkpoint *mediaCheckpoint) (result map[string]interface{}, err error) {
+	contentOwner, err := taskContentOwner(task)
+	if err != nil {
+		return nil, err
+	}
 	defer func() {
 		var failure *mediaRecoveryError
 		if err != nil && !errors.As(err, &failure) {
@@ -207,7 +211,7 @@ func (s *Service) materializeTaskMedia(ctx context.Context, task *model.Task, co
 		if err := ctx.Err(); err != nil {
 			return nil, &mediaRecoveryError{stage: task.MediaStage, retryable: true, cause: err}
 		}
-		resource, err := s.resourceForUploadKey(task.UserID, mediaUploadKey(task.ID, index))
+		resource, err := s.resourceForUploadKey(contentOwner, mediaUploadKey(task.ID, index))
 		if err != nil {
 			return nil, &mediaRecoveryError{stage: "register", retryable: true, cause: err}
 		}
@@ -235,7 +239,7 @@ func (s *Service) materializeTaskMedia(ctx context.Context, task *model.Task, co
 				}
 			}
 			stage := "local_save"
-			_, _, oss, settingErr := s.activeResourceOSSSetting(task.UserID)
+			_, _, oss, settingErr := s.activeResourceOSSSetting(contentOwner)
 			if settingErr != nil {
 				return nil, &mediaRecoveryError{stage: "upload", cause: settingErr}
 			}
@@ -390,8 +394,8 @@ func (s *Service) RecoverTaskMedia(userID, id string) (*model.Task, error) {
 		if err != nil {
 			return nil, err
 		}
-		if order.UserID != task.UserID || order.TaskID != task.ID {
-			return nil, BadAuthRequest("任务与计费订单归属不一致")
+		if err := validateTaskBillingIdentity(task, order); err != nil {
+			return nil, err
 		}
 		if order.Status == model.BillingStatusRefunded {
 			return nil, BadAuthRequest("原任务已退款，请联系管理员处理作品，不会自动重新扣费")
@@ -490,8 +494,8 @@ func (s *Service) AdminRecoverTaskMedia(actor *model.User, logID string, refunde
 		if err != nil {
 			return nil, err
 		}
-		if order.UserID != task.UserID || order.TaskID != task.ID {
-			return nil, BadAuthRequest("任务与计费订单归属不一致")
+		if err := validateTaskBillingIdentity(task, order); err != nil {
+			return nil, err
 		}
 		billingStatus = string(order.Status)
 		if order.Status == model.BillingStatusRefunded {

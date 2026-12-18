@@ -1,4 +1,5 @@
 import { translate } from "@/i18n";
+import { isPrevisDataRenderMode, PREVIS_RENDER_LABELS } from "@/lib/canvas/previs/previs-render-modes";
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 import { nanoid } from "nanoid";
@@ -14,7 +15,8 @@ import type { DramaPrevisRequest } from "@/lib/canvas/drama-previs";
 import { dramaCastAssetCategory, dramaSegmentPrompt } from "@/lib/canvas/drama-canvas-projection";
 import { ensureDramaCanvasAssets } from "@/services/drama-canvas";
 import { resourceFileUrl } from "@/services/api/resources";
-import { mergePrevisOutputPreview, upsertPrevisSceneById } from "@/lib/canvas/previs/previs-session";
+import { mergePrevisOutputPreview, preserveDirectorOutputReferences, upsertPrevisSceneById } from "@/lib/canvas/previs/previs-session";
+import { directorSceneSignature } from "@/lib/canvas/previs/director-save-queue";
 import { PREVIS_DEFAULT_WORLD } from "@/lib/canvas/previs/previs-world";
 import { uploadImage } from "@/services/image-storage";
 import { uploadMediaFile } from "@/services/file-storage";
@@ -148,15 +150,24 @@ export function useCanvasPrevis({
 
     /** 每次保存都基于 store 中最新 previsScenes upsert，避免旧闭包数组覆盖并发保存。 */
     const savePrevisScene = useCallback(
-        (scene: PrevisScene) => {
-            updateProject(projectId, { previsScenes: upsertPrevisSceneById(currentPrevisScenes(projectId, previsScenes), scene) });
+        (scene: PrevisScene, expected?: PrevisScene) => {
+            const scenes = currentPrevisScenes(projectId, previsScenes);
+            const current = scenes.find((item) => item.id === scene.id);
+            if (expected && (!current || (directorSceneSignature(current) !== directorSceneSignature(expected) && directorSceneSignature(current) !== directorSceneSignature(scene)))) throw Error("场景已被其他操作修改，本次编辑未覆盖新版本");
+            const next = current ? preserveDirectorOutputReferences(scene, current) : scene;
+            updateProject(projectId, { previsScenes: upsertPrevisSceneById(scenes, next) });
+            if (next.directorDocument)
+                setNodes((nodes) =>
+                    nodes.map((node) => (node.metadata?.previsSceneId === next.id && !next.shots.some((shot) => shot.id === node.metadata?.previsShotId) ? { ...node, metadata: { ...node.metadata, previsShotId: next.activeShotId } } : node)),
+                );
         },
-        [previsScenes, projectId, updateProject],
+        [previsScenes, projectId, setNodes, updateProject],
     );
 
     const applyPrevisOutput = useCallback(
         async (output: PrevisSceneOutput) => {
             const outputProjectId = projectId;
+            const outputScope = getActiveUserScope();
             if (projectIdRef.current !== outputProjectId) throw new Error(translate("canvasPage.previs.projectSwitched"));
             const sourceNodeAtStart = nodesRef.current.find((item) => item.id === previsNodeId);
             if (!sourceNodeAtStart || sourceNodeAtStart.metadata?.previsSceneId !== output.scene.id) throw new Error(translate("canvasPage.previs.shotMissing"));
@@ -172,8 +183,18 @@ export function useCanvasPrevis({
             const outputProject = useCanvasStore.getState().projects.find((item) => item.id === outputProjectId);
             const sourceNode = nodesRef.current.find((item) => item.id === sourceNodeId);
             const latestScene = outputProject?.previsScenes.find((item) => item.id === output.scene.id);
-            if (projectIdRef.current !== outputProjectId || !outputProject || !sourceNode || sourceNode.metadata?.previsSceneId !== output.scene.id || !latestScene || !latestScene.shots.some((shot) => shot.id === output.shot.id))
+            if (
+                projectIdRef.current !== outputProjectId ||
+                getActiveUserScope() !== outputScope ||
+                !outputProject ||
+                !sourceNode ||
+                sourceNode.metadata?.previsSceneId !== output.scene.id ||
+                !latestScene ||
+                !latestScene.shots.some((shot) => shot.id === output.shot.id)
+            )
                 throw new Error(translate("canvasPage.previs.changedDuringOutput"));
+            if (output.directorOutput && [image, videoUpload, depthImage, depthVideoUpload].some((item) => item?.pendingRemoteUpload)) throw Error("导演产物尚未上传到服务端，请重试");
+            if (output.expectedDirectorScene && directorSceneSignature(latestScene) !== directorSceneSignature(output.expectedDirectorScene)) throw Error("导演工程已变化，本次产物未覆盖当前镜头");
             const previewId = sourceNode.metadata?.previsPreviewNodeId || `image-previs-${Date.now()}`;
             const mergedScene = mergePrevisOutputPreview(latestScene, { sceneId: output.scene.id, shotId: output.shot.id, previewNodeId: previewId });
             if (!mergedScene) throw new Error(translate("canvasPage.previs.shotChangedDuringOutput"));
@@ -192,6 +213,7 @@ export function useCanvasPrevis({
                     ...existingPreview?.metadata,
                     ...imageMetadata(image),
                     prompt: output.prompt,
+                    previsDirectorOutput: output.directorOutput,
                     workflowKind: "reference_set",
                     assetTags: ["世界引擎构图", `镜头:${sourceNode.title}`],
                     producedModel: undefined,
@@ -217,6 +239,7 @@ export function useCanvasPrevis({
                         ...existingVideo?.metadata,
                         ...videoMetadata(videoUpload),
                         prompt: output.prompt,
+                        previsDirectorOutput: output.directorOutput,
                         workflowKind: "reference_video",
                         assetTags: ["世界引擎白膜", `镜头:${sourceNode.title}`],
                         producedModel: undefined,
@@ -302,6 +325,7 @@ export function useCanvasPrevis({
                 prompt: output.prompt,
                 videoCameraMoveId: resolvePrevisShotCameraMove(output.scene, output.shot),
                 videoCameraMovePrompt: output.prompt,
+                previsDirectorOutput: output.directorOutput,
                 referenceAssetNodeIds,
             };
             const producedIds = new Set([previewId, videoUpload ? clayVideoId : null, depthImage ? depthId : null, depthVideoUpload ? depthVideoId : null].filter((id): id is string => Boolean(id)));
@@ -309,20 +333,40 @@ export function useCanvasPrevis({
             const assetIds = new Map<string, string>();
             for (const mediaNode of mediaNodes) {
                 const result = await ensureCanvasNodeAsset({ canvasId: projectId, domainProjectId, node: mediaNode, source: "canvas-manual" });
+                if (getActiveUserScope() !== outputScope) throw Error(translate("canvasPage.previs.changedDuringOutput"));
+                if (output.directorOutput && result.syncPending) throw Error("导演产物素材尚未同步到服务端，请重试");
                 assetIds.set(mediaNode.id, result.assetId);
             }
-            const finalizedNodes = nextNodes.map((item) => {
+            const currentScene = useCanvasStore
+                .getState()
+                .projects.find((item) => item.id === outputProjectId)
+                ?.previsScenes.find((item) => item.id === output.scene.id);
+            if (projectIdRef.current !== outputProjectId || !currentScene?.shots.some((shot) => shot.id === output.shot.id) || !nodesRef.current.some((item) => item.id === sourceNodeId && item.metadata?.previsSceneId === output.scene.id))
+                throw Error(translate("canvasPage.previs.changedDuringOutput"));
+            if (output.expectedDirectorScene && directorSceneSignature(currentScene) !== directorSceneSignature(output.expectedDirectorScene)) throw Error("导演工程已变化，本次产物未覆盖当前镜头");
+            const produced = new Map(nextNodes.filter((item) => producedIds.has(item.id)).map((item) => [item.id, item]));
+            const currentNodes = nodesRef.current.map((item) => {
+                const replacement = produced.get(item.id);
+                return replacement ? { ...replacement, position: item.position } : item;
+            });
+            currentNodes.push(...[...produced.values()].filter((item) => !currentNodes.some((current) => current.id === item.id)));
+            const finalizedNodes = currentNodes.map((item) => {
                 const assetId = assetIds.get(item.id);
                 if (assetId) return { ...item, metadata: { ...item.metadata, assetId } };
                 return item.id === sourceNode.id ? { ...item, metadata: { ...item.metadata, ...previsMetadata } } : item;
             });
             nodesRef.current = finalizedNodes;
-            connectionsRef.current = nextConnections;
+            connectionsRef.current = [
+                ...connectionsRef.current,
+                ...nextConnections.filter((item) => producedIds.has(item.fromNodeId) && item.toNodeId === sourceNodeId && !connectionsRef.current.some((current) => current.fromNodeId === item.fromNodeId && current.toNodeId === item.toNodeId)),
+            ];
             setNodes(finalizedNodes);
-            setConnections(nextConnections);
-            savePrevisScene(mergedScene);
+            setConnections(connectionsRef.current);
+            // 这是画布产物回执，不能走编辑器保存时保留旧关联的路径，否则新预览会被旧值覆盖。
+            const completedScene = mergePrevisOutputPreview(currentScene, { sceneId: output.scene.id, shotId: output.shot.id, previewNodeId: previewId })!;
+            updateProject(projectId, { previsScenes: upsertPrevisSceneById(currentPrevisScenes(projectId, previsScenes), completedScene) });
         },
-        [connectionsRef, previsNodeId, domainProjectId, nodesRef, projectId, savePrevisScene, setConnections, setNodes],
+        [connectionsRef, previsNodeId, domainProjectId, nodesRef, projectId, previsScenes, updateProject, setConnections, setNodes],
     );
 
     const addPrevisToCanvas = useCallback(
@@ -335,6 +379,7 @@ export function useCanvasPrevis({
                 const source = nodesRef.current.find((item) => item.id === sourceNodeId);
                 const currentScene = project?.previsScenes.find((item) => item.id === output.sceneId);
                 if (!source || source.metadata?.previsSceneId !== output.sceneId || !currentScene?.shots.some((shot) => shot.id === output.shotId)) throw new Error(translate("canvasPage.previs.shotMissing"));
+                if (output.expectedDirectorScene && directorSceneSignature(currentScene) !== directorSceneSignature(output.expectedDirectorScene)) throw Error("导演工程已变化，请重新导出");
                 return source;
             };
             validateSource();
@@ -345,18 +390,38 @@ export function useCanvasPrevis({
                 const text = createCanvasNode(CanvasNodeType.Text, { x: 0, y: 0 }, { content: output.prompt, status: "success" });
                 text.title = `${output.title} · 提示词`;
                 added.push(text);
+            } else if (output.kind === "video") {
+                // 控制视频独立交付，等待用户接到兼容输入，不挤占镜头成片与普通参考链。
+                const uploaded = await uploadMediaFile(output.video, `previs-${output.renderMode}`);
+                validateSource();
+                if (uploaded.pendingRemoteUpload) throw Error("控制视频尚未上传到服务端，请重试");
+                const node = createCanvasNode(
+                    CanvasNodeType.Video,
+                    { x: 0, y: 0 },
+                    { ...videoMetadata(uploaded), prompt: output.prompt, previsDirectorOutput: output.directorOutput, assetTags: ["导演台控制视频", PREVIS_RENDER_LABELS[output.renderMode]], workflowKind: "reference_video" },
+                );
+                node.title = `${output.title} · ${PREVIS_RENDER_LABELS[output.renderMode]} · ${output.timecode}`;
+                if (uploaded.width && uploaded.height) Object.assign(node, fitNodeSize(uploaded.width, uploaded.height));
+                const asset = await ensureCanvasNodeAsset({ canvasId: projectId, domainProjectId, node, source: "canvas-manual" });
+                validateSource();
+                if (asset.syncPending) throw Error("控制视频素材尚未同步到服务端，请重试");
+                node.metadata = { ...node.metadata, assetId: asset.assetId };
+                added.push(node);
             } else {
+                const control = isPrevisDataRenderMode(output.renderMode);
                 const image = await uploadImage(output.image);
                 validateSource();
-                const picture = createCanvasNode(CanvasNodeType.Image, { x: 0, y: 0 }, { ...imageMetadata(image), prompt: output.prompt, assetTags: ["预演台截图"] });
-                picture.title = `${output.title} · ${output.timecode}`;
+                if ((control || output.directorOutput) && image.pendingRemoteUpload) throw Error(control ? "控制图尚未上传到服务端，请重试" : "导演截图尚未上传到服务端，请重试");
+                const picture = createCanvasNode(CanvasNodeType.Image, { x: 0, y: 0 }, { ...imageMetadata(image), prompt: output.prompt, previsDirectorOutput: output.directorOutput, assetTags: ["预演台截图", PREVIS_RENDER_LABELS[output.renderMode]] });
+                picture.title = control ? `${output.title} · ${PREVIS_RENDER_LABELS[output.renderMode]} · ${output.timecode}` : `${output.title} · ${output.timecode}`;
                 Object.assign(picture, fitImageNodeSize(image.width, image.height));
                 const asset = await ensureCanvasNodeAsset({ canvasId: projectId, domainProjectId, node: picture, source: "canvas-manual" });
                 validateSource();
+                if ((control || output.directorOutput) && asset.syncPending) throw Error("控制图素材尚未同步到服务端，请重试");
                 picture.metadata = { ...picture.metadata, assetId: asset.assetId };
                 added.push(picture);
                 // 深度、法线和骨架截图仅作为控制素材，避免误当普通首帧提交。
-                if (output.renderMode === "beauty" || output.renderMode === "clay") {
+                if (!control) {
                     const video = createCanvasNode(
                         CanvasNodeType.Video,
                         { x: 0, y: 0 },
@@ -367,6 +432,7 @@ export function useCanvasPrevis({
                             referenceAssetNodeIds: [picture.id],
                             prompt: output.prompt,
                             composerContent: output.prompt,
+                            previsDirectorOutput: output.directorOutput,
                             seconds: String(output.duration),
                             status: NODE_STATUS_IDLE,
                         },

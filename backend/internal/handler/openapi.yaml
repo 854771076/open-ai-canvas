@@ -131,6 +131,496 @@ paths:
       responses:
         '200': { description: encrypted .zip.age artifact }
         '404': { $ref: '#/components/responses/Error' }
+  /production/setup:
+    get:
+      tags: [integration]
+      summary: 普通用户生产接入地址、安装提示词及能力
+      responses: {"200": {description: data 包含 site、mcpUrl、skillUrl、installerUrl、installPrompt、enabled、reason、authMethods、scopeOptions 和本人有效 teams；enabled 只表示短剧生产}}
+  /production/tokens:
+    get:
+      tags: [integration]
+      summary: 浏览器读取本人有限生产凭据，不返回 Token 原文
+      responses: {"200": {description: data.items 最多 50 条}}
+    post:
+      tags: [integration]
+      summary: 同源浏览器签发有限生产 Token，原文仅返回一次
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, days]
+              properties:
+                name: {type: string, maxLength: 80}
+                days: {type: integer, minimum: 1, maximum: 365}
+                scopes: {type: array, items: {type: string, enum: [production, 'canvas:read', 'canvas:write', 'canvas:generate']}, description: 缺省仅 production；编辑需要读取，生成还需要编辑}
+                workspaces:
+                  type: array
+                  maxItems: 30
+                  description: 显式空间授权，读取画布至少选择一项；各生成空间独立累计预算
+                  items:
+                    type: object
+                    required: [workspaceId, read]
+                    properties:
+                      workspaceId: {type: string, description: personal 或本人有权访问的团队 ID}
+                      read: {type: boolean}
+                      write: {type: boolean}
+                      generate: {type: boolean}
+                      budgetMicrocredits: {type: integer, format: int64, minimum: 1}
+                      maxTasks: {type: integer, minimum: 1, maximum: 5000}
+                      maxVideoSeconds: {type: integer, minimum: 0, maximum: 36000}
+                budgetMicrocredits: {type: integer, format: int64, minimum: 1, maximum: 1000000000000}
+                maxTasks: {type: integer, minimum: 1, maximum: 5000}
+                maxVideoSeconds: {type: integer, minimum: 0, maximum: 36000}
+      responses: {"200": {description: data 包含 credential 和一次性 token，禁止缓存}, "403": {description: Token 本身不能签发新凭据}}
+  /production/tokens/{id}:
+    parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+    delete:
+      tags: [integration]
+      summary: 同源浏览器撤销本人生产 Token
+      responses: {"200": {description: 已撤销，不撤回已准入的任务}}
+  /production/call:
+    post:
+      tags: [integration]
+      summary: 页面和 Skill 共用生产工具入口
+      description: 业务参数以真实 tools/list 为准。画布工具的 arguments 为 workspaceId、canvasId、arguments、idempotencyKey 信封，写操作需要稳定幂等键，生成先预检再冻结提交。短剧预检可传 draftProjectId；启动使用 previewId、digest、idempotencyKey；控制使用 runId、action、expectedRevision、idempotencyKey。身份、空间和额度由服务端校验。
+      security: [{sessionCookie: []}, {productionBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tool, arguments]
+              additionalProperties: false
+              properties:
+                tool: {type: string}
+                arguments: {type: object}
+      responses: {"200": {description: 标准业务信封}, "409": {description: 额度、预览、修订冲突或操作不允许}, "429": {description: 账号限流}}
+  /production/mcp:
+    post:
+      tags: [integration]
+      summary: 普通用户个人及团队画布与短剧生产 Streamable HTTP MCP
+      security: [{productionBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object}}}}
+      responses: {"200": {description: MCP JSON-RPC 响应，业务失败使用 isError}, "401": {description: 凭据已失效或缺失，WWW-Authenticate 提供生产 OAuth resource_metadata 地址}}
+  /.well-known/oauth-protected-resource/api/production/mcp:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产 MCP OAuth 资源元数据
+      responses: {"200": {description: 标准 OAuth 资源元数据，不使用业务信封}}
+  /.well-known/oauth-authorization-server/api/production/oauth:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产 OAuth 授权服务器元数据
+      responses: {"200": {description: 授权端点、Token 端点、动态注册、S256 和作用域}}
+  /production/oauth/resource-metadata:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产资源元数据的 API 别名
+      responses: {"200": {description: 标准 OAuth 资源元数据}}
+  /production/oauth/metadata:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产授权服务器元数据的 API 别名
+      responses: {"200": {description: 标准 OAuth 授权服务器元数据}}
+  /production/oauth/register:
+    post:
+      tags: [integration]
+      security: []
+      summary: 动态注册独立生产客户端
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_name, redirect_uris]
+              properties:
+                client_name: {type: string, maxLength: 80}
+                redirect_uris: {type: array, minItems: 1, maxItems: 10, items: {type: string}}
+                token_endpoint_auth_method: {type: string, enum: [none]}
+                grant_types: {type: array, items: {type: string, enum: [authorization_code, refresh_token]}}
+                response_types: {type: array, items: {type: string, enum: [code]}}
+                scope: {type: string, enum: [production]}
+      responses: {"201": {description: 标准 OAuth 客户端元数据}, "400": {description: invalid_client_metadata}, "429": {description: 注册限流}}
+  /production/oauth/authorize:
+    get:
+      tags: [integration]
+      security: []
+      summary: 将 S256 授权码请求转向本人生产额度确认页
+      description: 使用标准 client_id、redirect_uri、response_type=code、code_challenge、code_challenge_method=S256、state、scope=production 和可选 resource 查询参数。回调地址在确认时精确校验，用户未登录时先登录再继续。
+      responses: {"302": {description: 跳转 /settings 的生产授权页}, "400": {description: 授权请求过大}}
+  /production/oauth/consent:
+    get:
+      tags: [integration]
+      security: [{sessionCookie: []}]
+      summary: 预览生产客户端、回调和权限，参数同 authorize
+      responses: {"200": {description: 标准信封，客户端名称、回调、生产资源与 scope}, "400": {description: 无效客户端、回调、资源或 PKCE}, "401": {description: 需要本人登录}}
+    post:
+      tags: [integration]
+      security: [{sessionCookie: []}]
+      summary: 本人浏览器确认或拒绝有限生产授权
+      description: 正文包含 authorize 参数及显式 approve。同意时提供 days、scopes 和显式 workspaces；production 需要顶层预算，各允许生成的空间需要独立预算，只读无需预算。额度和有效期由服务端冻结，拒绝时回传 access_denied。仅允许同源会话，Bearer 不能签发。
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [client_id, redirect_uri, response_type, code_challenge, code_challenge_method, approve]}}}}
+      responses: {"200": {description: 标准信封中的 redirectUrl，只携带授权码和 state}, "400": {description: 请求或额度无效}, "403": {description: 非本人浏览器或跨站操作}}
+  /production/oauth/token:
+    post:
+      tags: [integration]
+      security: []
+      summary: 兑换生产授权码或刷新访问凭据
+      description: 授权码 5 分钟内仅可兑换一次，绑定客户端、精确回调、资源和 S256。访问凭据最长 1 小时，刷新轮换沿用原累计额度和授权到期时间；刷新重放撤销原授权。
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type, client_id]
+              properties:
+                grant_type: {type: string, enum: [authorization_code, refresh_token]}
+                client_id: {type: string}
+                code: {type: string}
+                redirect_uri: {type: string}
+                code_verifier: {type: string}
+                resource: {type: string}
+                refresh_token: {type: string}
+                scope: {type: string, enum: [production]}
+      responses: {"200": {description: 标准 access_token、token_type、expires_in、refresh_token、scope 及 credential_id，不使用业务信封，禁止缓存}, "400": {description: invalid_grant 或 invalid_request}, "429": {description: 兑换限流}}
+  /production/canvas-resources/{id}:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: string}}
+      - {in: query, name: workspaceId, required: true, schema: {type: string}}
+    get:
+      tags: [integration]
+      summary: 下载明确授权空间的画布资源，支持 Range
+      security: [{productionBearer: []}]
+      responses: {"200": {description: 媒体文件或受权交付}, "206": {description: 部分内容}, "403": {description: 无该空间读取权限}, "404": {description: 资源不存在或不属于此空间}}
+  /production/runs/{runId}/resources/{resourceId}:
+    parameters:
+      - {in: path, name: runId, required: true, schema: {type: string}}
+      - {in: path, name: resourceId, required: true, schema: {type: string}}
+    get:
+      tags: [integration]
+      summary: 按运行归属下载成片，沿用资源分发合同
+      security: [{sessionCookie: []}, {productionBearer: []}]
+      responses: {"200": {description: 成片二进制}, "206": {description: 范围响应}, "307": {description: 对象存储签名跳转，调用方不得跨域转发 Bearer}, "404": {description: 非当前运行产物或不可访问}}
+  /production/skill/latest:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产 Skill 内容版本、哈希、大小和兼容清单
+      responses: {"200": {description: 标准信封，禁止缓存}}
+  /production/skill/install.py:
+    get:
+      tags: [integration]
+      security: []
+      summary: 后端托管的无凭据生产 Skill 安装客户端
+      responses: {"200": {description: Python 标准库客户端，禁止缓存}}
+  /production/skill/releases/{version}:
+    parameters: [{in: path, name: version, required: true, schema: {type: string}}]
+    get:
+      tags: [integration]
+      security: []
+      summary: 下载指定内容版本的 Skill ZIP
+      responses: {"200": {description: immutable ZIP}, "304": {description: 哈希未变化}, "404": {description: 当前服务不提供此版本}}
+  /characters/{assetId}/representations:
+    put:
+      summary: 替换角色形象表达并创建不可变版本
+      parameters:
+        - { in: path, name: assetId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [representations]
+              properties:
+                expectedVersionId: { type: string, description: 与 operationId 成对提交的角色当前版本 }
+                operationId: { type: string, maxLength: 100, description: 相同内容重试使用相同标识 }
+                definition: { type: object, additionalProperties: true }
+                representations:
+                  type: array
+                  items:
+                    type: object
+                    required: [role, resourceId]
+                    properties:
+                      role: { type: string }
+                      resourceId: { type: string }
+                      metadata: { type: object, additionalProperties: true }
+      responses:
+        '200': { description: 角色当前详情；相同操作重放不新增版本 }
+        '400': { description: 请求或生成来源无效 }
+        '409': { description: character_version_conflict 或 idempotency_conflict }
+  /.well-known/oauth-protected-resource/api/admin-assistant/mcp:
+    servers: [{url: /}]
+    get:
+      tags: [auth]
+      security: []
+      summary: 管理 MCP OAuth 受保护资源元数据
+      responses: {"200": {description: resource、authorization_servers、scopes_supported 与 bearer_methods_supported}}
+  /.well-known/oauth-authorization-server/api/admin-assistant/oauth:
+    servers: [{url: /}]
+    get:
+      tags: [auth]
+      security: []
+      summary: 管理 OAuth 授权服务器元数据
+      responses: {"200": {description: issuer、授权与令牌端点、动态注册及 PKCE S256 能力}}
+  /admin-assistant/mcp:
+    post:
+      tags: [admin]
+      summary: 管理 MCP Streamable HTTP 入口
+      description: 仅提供 admin_list_operations、admin_describe_operation、admin_execute_operation；逐请求校验管理员 Token，危险写入需网页确认。
+      security: [{adminAssistantBearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object}}}}
+      responses:
+        "200": {description: MCP JSON-RPC 响应或事件流}
+        "401": {description: 需要 Bearer Token，WWW-Authenticate 返回资源元数据地址}
+    get:
+      tags: [admin]
+      summary: 管理 MCP HTTP 传输协商
+      security: [{adminAssistantBearer: []}]
+      responses: {"405": {description: 无状态模式不提供独立事件流}}
+  /admin/official-assets/resources/import-url:
+    post:
+      tags: [admin, resources]
+      summary: 导入官方素材所需的网络媒体资源
+      description: 仅管理员登录会话。Agent OAuth 通过管理操作 ImportOfficialAssetResourceURL 调用，要求 official-assets:write、稳定幂等键及网页确认。仅接收实际图片、视频和音频；沿用出站 SSRF、上传配额和存储限制。资源归属固定为当前管理员。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url, uploadKey]
+              properties:
+                url: {type: string, format: uri, description: 媒体文件直链，最多 8192 字节}
+                uploadKey: {type: string, description: 8–160 字节，同一素材重试保持不变，改变内容须使用新键}
+      responses:
+        "200":
+          description: data 为持久资源对象，data.id 可作为 CreateOfficialAsset 的 resourceId；包含实际 kind、mimeType 及可探测的图片尺寸。导入不会自动创建或发布官方素材。
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Envelope"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "502": {$ref: "#/components/responses/Error"}
+        "504": {$ref: "#/components/responses/Error"}
+  /admin-assistant/setup:
+    get:
+      tags: [admin]
+      summary: 管理接入地址与可授权模块
+      responses: {"200": {description: data 包含 mcpUrl、skillUrl 和 scopes}}
+  /admin-assistant/tokens:
+    get:
+      tags: [admin]
+      summary: 当前管理员个人 Token 列表（不返回密钥）
+      parameters: [{in: query, name: page, schema: {type: integer, minimum: 1, maximum: 10000, default: 1}}]
+      responses: {"200": {description: data.items 为 Token 元数据和 scopes，每页 50 条，data.hasMore 指示下一页}}
+    post:
+      tags: [admin]
+      summary: 创建管理 Token，仅同源 Cookie 会话
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 120}
+                scopes: {type: array, items: {type: string}, description: 缺省授予模块只读权限}
+                approvalMode: {type: string, enum: [full_access, request_approval], default: request_approval, description: 全权委托覆盖当前账号全部管理能力并免逐操作确认；省略保留模块授权和危险操作确认}
+                days: {type: integer, minimum: 1, maximum: 365, default: 30}
+      responses: {"200": {description: data.token 仅此一次返回明文，data.credential 为元数据}}
+  /admin-assistant/tokens/{id}:
+    parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+    delete:
+      tags: [admin]
+      summary: 撤销本人 Token，仅同源 Cookie 会话
+      responses: {"200": {description: Token 立即失效}}
+  /admin-assistant/grants:
+    get:
+      tags: [admin]
+      summary: 当前管理员 OAuth 授权列表
+      parameters: [{in: query, name: page, schema: {type: integer, minimum: 1, maximum: 10000, default: 1}}]
+      responses: {"200": {description: data.items 为授权元数据，每页 50 条，data.hasMore 指示下一页，不返回刷新令牌}}
+  /admin-assistant/tokens/{id}/authorization:
+    parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+    put:
+      tags: [admin]
+      summary: 修改本人有效个人 Token 的授权方式，仅同源 Cookie 会话
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [approvalMode], properties: {approvalMode: {type: string, enum: [full_access, request_approval]}}}}}}
+      responses: {"200": {description: 模式立即生效；全权委托授予全部模块权限；切回逐次确认保留模块范围}, "404": {description: 非本人凭据、不存在、已撤销或已过期}}
+  /admin-assistant/grants/{id}/authorization:
+    parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+    put:
+      tags: [admin]
+      summary: 修改本人有效 OAuth 授权方式，仅同源 Cookie 会话
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [approvalMode], properties: {approvalMode: {type: string, enum: [full_access, request_approval]}}}}}}
+      responses: {"200": {description: 同步 grant 与其访问令牌，无需客户端重新登录；后续刷新保留当前模式}, "404": {description: 非本人授权、不存在、已撤销或已过期}}
+  /admin-assistant/grants/{id}:
+    parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+    delete:
+      tags: [admin]
+      summary: 撤销本人 OAuth grant，仅同源 Cookie 会话
+      responses: {"200": {description: grant 下全部访问及刷新令牌失效}}
+  /admin-assistant/calls:
+    get:
+      tags: [admin]
+      summary: 本人调用和确认记录
+      parameters: [{in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}]
+      responses: {"200": {description: data.items 每页最多 50 项，不返回原始敏感参数}}
+  /admin-assistant/calls/{id}:
+    parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+    get:
+      tags: [admin]
+      summary: 本人调用详情和脱敏预览
+      responses: {"200": {description: 调用状态、参数指纹、预览、来源及有效期}}
+  /admin-assistant/calls/{id}/confirm:
+    parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+    post:
+      tags: [admin]
+      summary: 网页确认或拒绝危险调用，不能用 Bearer 自行确认
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [approve], properties: {approve: {type: boolean}}}}}}
+      responses: {"200": {description: 仅变更审批状态，客户端需用原参数和幂等键重试执行}, "409": {description: 已处理或过期}}
+  /admin-assistant/operations:
+    get:
+      tags: [admin]
+      summary: 发现 Token 获准的管理操作
+      security: [{adminAssistantBearer: []}]
+      parameters:
+        - {in: query, name: module, schema: {type: string}}
+        - {in: query, name: keyword, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer, default: 1}}
+      responses: {"200": {description: data.items、total、page 和 pageSize，每页 40 项}}
+  /admin-assistant/operations/{operation}:
+    parameters: [{in: path, name: operation, required: true, schema: {type: string}}]
+    get:
+      tags: [admin]
+      summary: 管理操作 Schema、模块及风险描述
+      security: [{adminAssistantBearer: []}]
+      responses: {"200": {description: data 包含 method、module、write、highRisk、inputSchema 和 routes}}
+  /admin-assistant/operations/{operation}/execute:
+    parameters: [{in: path, name: operation, required: true, schema: {type: string}}]
+    post:
+      tags: [admin]
+      summary: 与 MCP 共用的管理执行服务
+      security: [{adminAssistantBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                arguments: {type: object, description: 参数结构由对应操作 describe 返回}
+                idempotencyKey: {type: string, minLength: 8, maxLength: 160, description: 写入必须提供，同一写入始终复用}
+      responses:
+        "200": {description: data.status 为 succeeded、failed、pending_confirmation、rejected、expired 或 unknown；逐次确认模式的危险调用含 confirmationUrl，全权委托自动执行；unknown 禁止自动换键重试}
+        "409": {description: 幂等键参数不一致或执行状态冲突}
+  /admin-assistant/attachments:
+    post:
+      tags: [admin]
+      summary: 上传绑定 Token 或 OAuth grant 的临时附件
+      security: [{adminAssistantBearer: []}]
+      parameters: [{in: header, name: X-Filename, schema: {type: string}, description: URL 编码的文件名}]
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses: {"200": {description: data 为附件 ID、文件名、大小和到期时间，最大 32 MiB，1 小时有效}}
+  /admin-assistant/attachments/{id}:
+    parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+    get:
+      tags: [admin]
+      summary: 同凭据鉴权下载临时附件
+      security: [{adminAssistantBearer: []}]
+      responses: {"200": {description: 二进制附件}, "404": {description: 不存在、不属于此凭据或已过期}}
+  /admin-assistant/skill/latest:
+    get:
+      tags: [admin]
+      security: []
+      summary: 公开查询当前 Skill 静态发行版，禁止缓存
+      responses: {"200": {description: data 包含 name、version、serverVersion、apiVersion、sha256、size 和 downloadUrl}}
+  /admin-assistant/skill/install.py:
+    get:
+      tags: [admin]
+      security: []
+      summary: 下载随服务发布的 Python 标准库安装客户端，无凭据且禁止缓存
+      responses: {"200": {description: text/x-python，与 Skill 包内客户端相同；install --destination 安装并校验最新版 Skill}}
+  /admin-assistant/skill/releases/{version}:
+    parameters: [{in: path, name: version, required: true, schema: {type: string}, description: 内容版本加 .zip}]
+    get:
+      tags: [admin]
+      security: []
+      summary: 下载不可变 Skill ZIP，无凭据
+      responses: {"200": {description: application/zip，immutable 缓存}, "304": {description: ETag 匹配}, "404": {description: 当前服务不提供此版本}}
+  /admin-assistant/oauth/resource-metadata:
+    get:
+      tags: [auth]
+      security: []
+      summary: OAuth 受保护资源元数据
+      responses: {"200": {description: 标准 JSON，包含 resource、authorization_servers 和 scopes_supported}}
+  /admin-assistant/oauth/metadata:
+    get:
+      tags: [auth]
+      security: []
+      summary: OAuth 授权服务元数据
+      responses: {"200": {description: 标准 JSON，支持 code、refresh_token 和 PKCE S256}}
+  /admin-assistant/oauth/register:
+    post:
+      tags: [auth]
+      security: []
+      summary: 限流的公开 OAuth 客户端动态注册
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [client_name, redirect_uris], properties: {client_name: {type: string}, redirect_uris: {type: array, items: {type: string}}, token_endpoint_auth_method: {type: string, enum: [none]}, grant_types: {type: array, items: {type: string}}, response_types: {type: array, items: {type: string}}}}}}}
+      responses: {"201": {description: 标准客户端注册 JSON，client_id 和精确回调}, "400": {description: invalid_client_metadata}}
+  /admin-assistant/oauth/authorize:
+    get:
+      tags: [auth]
+      security: []
+      summary: 跳转 Canvas 登录及网页授权页
+      description: 标准查询参数 client_id、redirect_uri、response_type=code、resource、scope、state、code_challenge、code_challenge_method=S256。
+      responses: {"302": {description: 站点同源授权页面}}
+  /admin-assistant/oauth/consent:
+    get:
+      tags: [auth]
+      summary: 验证授权请求并显示客户端和权限预览
+      description: 查询参数与 authorize 一致，需要管理员 Cookie 会话。
+      responses: {"200": {description: data 为客户端、回调、资源及权限}}
+    post:
+      tags: [auth]
+      summary: 同源 Cookie 管理员确认或拒绝 OAuth 授权
+      requestBody: {required: true, content: {application/json: {schema: {type: object, description: authorize 查询字段加必填布尔 approve；approvalMode 只由同源授权页选择，OAuth authorize 查询不接受提权, properties: {approve: {type: boolean}, approvalMode: {type: string, enum: [full_access, request_approval], default: request_approval}}}}}}
+      responses: {"200": {description: data.redirectUrl 为精确登记的客户端回调}}
+  /admin-assistant/oauth/token:
+    post:
+      tags: [auth]
+      security: []
+      summary: PKCE 换码或轮换刷新令牌
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type, client_id, resource]
+              properties:
+                grant_type: {type: string, enum: [authorization_code, refresh_token]}
+                client_id: {type: string}
+                resource: {type: string}
+                code: {type: string}
+                redirect_uri: {type: string}
+                code_verifier: {type: string}
+                refresh_token: {type: string}
+                scope: {type: string}
+      responses: {"200": {description: 标准 OAuth JSON，access_token、token_type、expires_in、refresh_token 和 scope}, "400": {description: invalid_grant，不泄露内部错误}}
   /teams:
     get:
       tags: [teams]
@@ -200,9 +690,33 @@ paths:
     parameters: [{ $ref: '#/components/parameters/TeamID' }]
     post:
       tags: [teams, tasks]
-      summary: 使用创建任务的参数估算系统文本模型的积分上限，不创建任务或冻结积分
+      summary: 估算团队系统模型生成费用并返回计费来源，不创建任务或冻结积分
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateTaskRequest' } } } }
-      responses: { '200': { description: 'data.maxChargeMicrocredits 为按成员模型权限计算的微积分上限' } }
+      responses: { '200': { description: '系统文本、图片、视频、音频报价；data.billingSource 为 team，maxChargeMicrocredits 为本人团队额度扣费上限。' } }
+  /teams/{teamId}/workspace/tasks/{id}/retry:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员重试团队任务，保留原付款身份且不超过原确认上限
+      responses: { '200': { description: 重新排队的任务 }, '403': { description: 非原发起人或成员资格已失效 }, '409': { description: 当前报价超过原确认上限，需要重新报价生成 } }
+  /teams/{teamId}/workspace/tasks/{id}/cancel:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员取消尚未提交上游的团队任务
+      responses: { '200': { description: 已取消的任务 }, '403': { description: 非原发起人或成员资格已失效 } }
+  /teams/{teamId}/workspace/tasks/{id}/recover-media:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员恢复团队媒体保存，沿用原订单且不重新生成
+      responses: { '200': { description: 重新排队保存的任务 }, '403': { description: 非原发起人或成员资格已失效 } }
+  /teams/{teamId}/workspace/tasks/{id}/query-provider:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员查询失败团队视频的上游状态并恢复产物
+      responses: { '200': { description: 上游状态和恢复结果 }, '403': { description: 非原发起人或成员资格已失效 } }
   /teams/{teamId}/wallet/ledger:
     parameters: [{ $ref: '#/components/parameters/TeamID' }]
     get: { tags: [teams], summary: 分页查询团队明细，普通成员仅见本人团队账, responses: { '200': { description: entries、total、page、limit } } }
@@ -3025,7 +3539,7 @@ paths:
       description: 有效登录用户的 skills 为 true，tools 包含技能读取、检索与推荐工具；实际运行仍按当前用户的技能库、偏好与权限裁剪，技能管理不属于 Agent 工具权限。
       responses:
         "200":
-          description: 信封 data 包含 version、permissionModes、contextScopes、skills、writeTools、billing、maxHistoryPairs、maxSteps、maxHistoryBytes、capabilitySetVersion、capabilitySetHash、nodeTypes、tools；maxHistoryPairs 为跨轮保留的用户对话轮数，maxSteps 为 0 表示无固定模型调用上限，历史仍受 maxHistoryBytes 限制
+          description: 信封 data 包含 version、browserAgentEnabled、browserAgentOnly、permissionModes、contextScopes、skills、writeTools、billing、maxHistoryPairs、maxSteps、maxHistoryBytes、capabilitySetVersion、capabilitySetHash、nodeTypes、tools；browserAgentOnly 为 true 时仅允许浏览器编排；maxHistoryPairs 为跨轮保留的用户对话轮数，maxSteps 为 0 表示无固定模型调用上限，历史仍受 maxHistoryBytes 限制
   /agent/skills/usage:
     get:
       tags: [agent]
@@ -3885,6 +4399,108 @@ paths:
           description: 会话 ID、limit 或分页游标无效
         "404":
           description: 会话不存在或不属于当前用户
+  /agent/browser-runs:
+    get:
+      tags: [agent]
+      summary: 发现本人未结束的浏览器 Agent 会话
+      responses:
+        "200": { description: 信封 data 为 runId 数组；关闭开关后仍可恢复旧 browser 会话 }
+  /agent/runs/{id}/runtime/state:
+    parameters:
+      - $ref: "#/components/parameters/AgentRunID"
+    get:
+      tags: [agent]
+      summary: 读取浏览器 Agent 状态
+      responses:
+        "200": { description: 信封 data 为 BrowserAgentState }
+        "409": { description: 此运行使用服务端模式 }
+  /agent/runs/{id}/runtime/claim:
+    parameters:
+      - $ref: "#/components/parameters/AgentRunID"
+    post:
+      tags: [agent]
+      summary: 原子领取浏览器执行租约
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BrowserAgentControl" }
+      responses:
+        "200": { description: 信封 data 为 BrowserAgentState；租约 45 秒，过期接管递增 epoch }
+        "409": { description: 其他 owner 持有有效租约，或协议不兼容（reason=browser_protocol_mismatch） }
+  /agent/runs/{id}/runtime/heartbeat:
+    parameters:
+      - $ref: "#/components/parameters/AgentRunID"
+    post:
+      tags: [agent]
+      summary: 续租未过期的 owner 和 epoch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BrowserAgentControl" }
+      responses:
+        "200": { description: 信封 data 为 BrowserAgentState }
+        "409": { description: 执行权或协议版本已失效 }
+  /agent/runs/{id}/runtime/step:
+    parameters:
+      - $ref: "#/components/parameters/AgentRunID"
+    post:
+      tags: [agent]
+      summary: 接受服务端签发的单步动作
+      description: stepId 使用 nextAction 返回值。不接受客户端消息历史、工具参数或执行成功标志；后台独立完成并归档，旧 step 重传不创建新任务。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BrowserAgentControl" }
+      responses:
+        "200": { description: 信封 data 为 BrowserAgentState }
+        "409": { description: 阶段已改变、租约失效或版本不兼容 }
+  /agent/client-failures:
+    post:
+      tags: [agent]
+      summary: 持久化当前用户的客户端失败元数据
+      description: 字段白名单，64 KiB，每批 1–20 条，每用户每分钟 12 批；eventId 幂等。禁止任意错误文本、消息正文、完整堆栈和 URL。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [events]
+              properties:
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { $ref: "#/components/schemas/BrowserAgentClientFailure" }
+      responses:
+        "200": { description: data.acceptedEventIds 为已持久化的事件 ID 数组 }
+    get:
+      tags: [agent]
+      summary: 查询本人最近 14 天失败日志（最多 200 条）
+      parameters:
+        - in: query
+          name: runId
+          schema: { type: string }
+      responses:
+        "200": { description: 信封 data 为当前用户事件数组 }
+  /admin/agent/client-failures:
+    get:
+      tags: [agent]
+      summary: 管理员查询客户端失败日志（最多 200 条）
+      parameters:
+        - in: query
+          name: userId
+          schema: { type: string }
+        - in: query
+          name: runId
+          schema: { type: string }
+      responses:
+        "200": { description: 信封 data 为事件数组 }
+        "403": { description: 非管理员 }
   /agent/runs:
     post:
       tags: [agent]
@@ -3904,7 +4520,7 @@ paths:
         "403":
           description: Agent 历史额度不足时 code=40301、reason=agent_history_capacity_exceeded；购买文件空间不会增加此额度
         "409":
-          description: 幂等键已用于不同请求，或画布已有另一轮 Agent 占用。占用拒绝的 reason 为 canvas_agent_busy，details 包含 canvasId 和 agent（runId、status、cleanupPending），用于立即更新占用状态；未创建任务或预留积分，不自动重试。
+          description: 幂等键已用于不同请求，或画布已有另一轮 Agent 占用。占用拒绝的 reason 为 canvas_agent_busy，details 包含 canvasId 和 agent（runId、status、cleanupPending），用于立即更新占用状态；仅浏览器部署拒绝服务端模式时 reason 为 server_agent_disabled。未创建任务或预留积分，不自动重试。
   /agent/runs/{id}:
     parameters:
       - $ref: "#/components/parameters/AgentRunID"
@@ -3950,7 +4566,7 @@ paths:
         "200":
           description: 信封 data.run（新的 ID）
         "409":
-          description: 父轮仍在执行、幂等键冲突，或画布已有另一轮 Agent 占用。旧父轮已有后续轮次时 reason 为 agent_conversation_stale_parent，客户端应同步最新历史，不能自动重发。原请求幂等回放优先于旧父轮检查。占用拒绝的 reason 为 canvas_agent_busy，details 包含 canvasId 和 agent（runId、status、cleanupPending），用于立即更新占用状态；不自动重试。
+          description: 父轮仍在执行、幂等键冲突，或画布已有另一轮 Agent 占用。旧父轮已有后续轮次时 reason 为 agent_conversation_stale_parent，客户端应同步最新历史，不能自动重发。原请求幂等回放优先于旧父轮检查。占用拒绝的 reason 为 canvas_agent_busy，details 包含 canvasId 和 agent（runId、status、cleanupPending），用于立即更新占用状态；仅浏览器部署拒绝服务端模式时 reason 为 server_agent_disabled。不自动重试。
   /agent/runs/{id}/interjections:
     parameters:
       - $ref: "#/components/parameters/AgentRunID"
@@ -4120,9 +4736,13 @@ paths:
                 mediaSettings:
                   type: object
                   additionalProperties: false
-                  description: 仅 approve 图片生成审批可传；替换本次模型、画幅和质量，重新强校验，不修改提示词、引用或目标。logicalModelId 与 channelId + channelModelKey 二选一。
-                  required: [size, quality]
+                  description: 来源确认阶段传 inheritFromNodeId，空字符串表示独立新建；仅确认来源，不提交收费任务，随后返回新的规格报价审批。常规图片或视频审批可替换模型和规格，不能改变来源。logicalModelId 与 channelId + channelModelKey 二选一。
+                  anyOf:
+                    - required: [inheritFromNodeId]
+                    - required: [size, quality]
                   properties:
+                    inheritFromNodeId:
+                      type: string
                     logicalModelId:
                       type: string
                     channelId:
@@ -4133,6 +4753,20 @@ paths:
                       type: string
                     quality:
                       type: string
+                    processingParameters:
+                      type: object
+                      additionalProperties: false
+                      description: 视频处理公开参数；按当前操作及模型能力重新准入、报价和审批，分辨率仍使用 quality。
+                      properties:
+                        fps:
+                          type: integer
+                        bitrateLevel:
+                          type: string
+                          enum: [low, medium, high]
+                        bitrate:
+                          type: integer
+                          minimum: 10
+                          maximum: 150000
       responses:
         "200":
           description: 信封 data.accepted
@@ -5582,6 +6216,10 @@ paths:
     get:
       tags: [tasks]
       summary: 当前空间的生成任务
+      parameters:
+        - { in: query, name: characterAssetId, schema: { type: string }, description: 按梳妆台角色筛选，先筛选再分页 }
+        - { in: query, name: before, schema: { type: string }, description: 当前空间上一页末尾任务 ID，读取更早记录 }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses: { '200': { $ref: '#/components/responses/Envelope' } }
     post:
       tags: [tasks]
@@ -5898,6 +6536,14 @@ components:
       schema:
         type: string
   securitySchemes:
+    productionBearer:
+      type: http
+      scheme: bearer
+      description: 有限生产手动 Token 或本服务签发的生产 OAuth access token，与后台管理凭据隔离
+    adminAssistantBearer:
+      type: http
+      scheme: bearer
+      description: Canvas 管理个人 Token 或本服务签发的 OAuth access token
     sessionCookie:
       type: apiKey
       in: cookie
@@ -6168,6 +6814,7 @@ components:
       additionalProperties: false
       required: [name, transport, serverUrl]
       properties:
+        approvalMode: { type: string, enum: [full_access, request_approval], default: request_approval, description: 按连接选择全权委托或逐次确认；不扩大可调用工具、用户与参数范围 }
         name: { type: string, minLength: 1, maxLength: 100 }
         templateId:
           {
@@ -6243,6 +6890,7 @@ components:
           updatedAt,
         ]
       properties:
+        approvalMode: { type: string, enum: [full_access, request_approval], description: 当前连接的执行确认方式 }
         id: { type: string }
         scope: { type: string, enum: [user, platform] }
         templateId: { type: string }
@@ -6659,7 +7307,7 @@ components:
       required: [type]
       properties:
         idempotencyKey: { type: string, description: 团队提交必须提供的单次操作标识 }
-        maxChargeMicrocredits: { type: integer, format: int64, minimum: 0, description: 团队提交时确认的报价上限 }
+        maxChargeMicrocredits: { type: integer, format: int64, minimum: 0, description: 必须确认的团队额度报价上限 }
         projectId: { type: string }
         type: { type: string }
         operation: { type: string }
@@ -6917,6 +7565,8 @@ components:
         operation:
           type: string
           description: 可选生成操作，必须符合所选模型的能力合同
+        processingParameters:
+          $ref: "#/components/schemas/MediaProcessingParameters"
         inputs:
           type: object
           description: 按素材类型统计的参考数量，如 image、video、audio；另受所选模型的数量上限约束
@@ -6941,6 +7591,20 @@ components:
             format: int64
             minimum: 1
             maximum: 3600000
+    MediaProcessingParameters:
+      type: object
+      additionalProperties: false
+      description: 视频处理公开参数；精确帧率用于候选渠道校验，计价档由服务端解析。分辨率沿用当前接口的规格字段。
+      properties:
+        fps:
+          type: integer
+        bitrateLevel:
+          type: string
+          enum: [low, medium, high]
+        bitrate:
+          type: integer
+          minimum: 10
+          maximum: 150000
     ImagePricing:
       type: object
       required: [inputPriceMicrocredits, freeInputImages, outputTiers]
@@ -7316,11 +7980,63 @@ components:
           type: integer
           minimum: 0
           description: 待更新层的数字 revision；首次创建为 0
+    BrowserAgentControl:
+      type: object
+      additionalProperties: false
+      required: [protocolVersion, owner, epoch]
+      properties:
+        protocolVersion: { type: integer, enum: [1] }
+        owner: { type: string, minLength: 1, maxLength: 80 }
+        epoch: { type: integer, format: int64, minimum: 0 }
+        stepId: { type: string, description: step 接口必填，来自服务端 nextAction }
+    BrowserAgentState:
+      type: object
+      properties:
+        runtimeProtocolVersion: { type: integer, enum: [1] }
+        checkpointVersion: { type: integer, enum: [1] }
+        epoch: { type: integer, format: int64 }
+        leaseUntil: { type: string, format: date-time }
+        revision: { type: integer, format: int64 }
+        status: { type: string }
+        runtimeConnection: { type: string, enum: [connected, disconnected] }
+        nextAction:
+          type: object
+          properties:
+            kind: { type: string, enum: [model, tool, compact, settle, wait_task, wait_approval, wait_user, done] }
+            stepId: { type: string }
+    BrowserAgentClientFailure:
+      type: object
+      additionalProperties: false
+      required: [eventId, code, phase, buildCommit, occurredAt, frames]
+      properties:
+        eventId: { type: string, maxLength: 96 }
+        runId: { type: string, maxLength: 80 }
+        stepId: { type: string, maxLength: 160 }
+        code: { type: string, enum: [worker_load_failed, worker_crashed, worker_message_failed, worker_unhandled, runtime_request_failed, runtime_protocol_mismatch] }
+        phase: { type: string, enum: [startup, claim, state, step, heartbeat, worker] }
+        buildCommit: { type: string, pattern: '^(unknown|dev|[a-fA-F0-9]{7,64})$' }
+        epoch: { type: integer, format: int64, minimum: 0 }
+        httpStatus: { type: integer, minimum: 0, maximum: 599 }
+        occurredAt: { type: string, format: date-time }
+        frames:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              file: { type: string, maxLength: 164 }
+              line: { type: integer, minimum: 0, maximum: 10000000 }
+              column: { type: integer, minimum: 0, maximum: 10000000 }
     CloudAgentRequest:
       type: object
       additionalProperties: false
       required: [prompt, permissionMode, contextScope, budget, idempotencyKey]
       properties:
+        executionMode:
+          type: string
+          enum: [server, browser]
+          description: 默认共存部署省略时走服务端路径；browser 必须开启资源与策略开关，否则返回 409 browser_agent_disabled。仅浏览器部署强制启用 browser，server 或省略模式均返回 409 server_agent_disabled。模式在本轮创建后固定。
         canvasId:
           type: string
           maxLength: 80

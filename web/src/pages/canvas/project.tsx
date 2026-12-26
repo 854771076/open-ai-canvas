@@ -3252,7 +3252,7 @@ function CanvasViewportPage() {
             onRedo={redoCanvas}
             syncIcon={<CanvasSyncStatus projectId={projectId} />}
             onOpenSearch={() => setNodeSearchOpen(true)}
-            onOpenProductionDefaults={() => setProductionDefaultsOpen(true)}
+            onOpenCanvasSettings={() => setProductionDefaultsOpen(true)}
             projectContext={
                 shortDramaEnabled && currentProject?.projectId
                     ? {
@@ -3404,7 +3404,7 @@ function CanvasViewportPage() {
                                 onSave={(next) => {
                                     updateProject(projectId, { productionDefaults: next });
                                     setProductionDefaultsOpen(false);
-                                    message.success("画布生成默认已保存，仅影响当前画布的后续生成");
+                                    message.success("画布设置已保存，仅影响当前画布的后续生成");
                                 }}
                                 onChooseStyle={() => setStylePickerOpen(true)}
                                 onClearStyle={() => {

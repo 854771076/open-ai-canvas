@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, Image as ImageIcon, Palette, RotateCcw, Type, Video, Volume2, X } from "lucide-react";
+import { Check, Image as ImageIcon, Palette, RotateCcw, Settings, Type, Video, Volume2, X } from "lucide-react";
 
 import { AudioSettingsPanel } from "@/components/audio-settings-panel";
 import { ImageSettingsPanel } from "@/components/image-settings-panel";
@@ -159,11 +159,11 @@ export function CanvasProductionDefaultsDialog({ open, defaults, styleApplying, 
                 <aside className="cd-rail">
                     <div className="cd-brand">
                         <span className="cd-brand-mark">
-                            <Palette className="size-[18px]" strokeWidth={2.1} />
+                            <Settings className="size-[18px]" strokeWidth={2.1} />
                         </span>
                         <div className="cd-brand-copy">
-                            <div className="cd-brand-title">画布生成默认</div>
-                            <div className="cd-brand-sub">CANVAS PRESET</div>
+                            <div className="cd-brand-title">画布设置</div>
+                            <div className="cd-brand-sub">CANVAS SETTINGS</div>
                         </div>
                     </div>
                     <p className="cd-rail-lead">给这张画布一套稳定的创作基调。后续新运行与新节点会继承它，显式填写仍然优先。</p>
@@ -197,7 +197,7 @@ export function CanvasProductionDefaultsDialog({ open, defaults, styleApplying, 
                             <h2 className="cd-title">{title.title}</h2>
                             <p className="cd-subtitle">{title.subtitle}</p>
                         </div>
-                        <button type="button" className="cd-close" aria-label="关闭画布生成默认" onClick={onClose}>
+                        <button type="button" className="cd-close" aria-label="关闭画布设置" onClick={onClose}>
                             <X className="size-4" />
                         </button>
                     </header>
@@ -246,7 +246,7 @@ export function CanvasProductionDefaultsDialog({ open, defaults, styleApplying, 
                                             {style?.prompt || "当前画布没有默认画风。已有画风节点不会自动成为默认；只有在这里选择或由 Agent 写入后，才会固定默认画风并用于后续 Agent 媒体生成。"}
                                         </div>
                                     </div>
-                                    <p className="cd-style-note">画风的选择与清除立即生效；图片、视频、音频、文本的修改需点击底部「保存画布默认」。</p>
+                                    <p className="cd-style-note">画风的选择与清除立即生效；图片、视频、音频、文本的修改需点击底部「保存画布设置」。</p>
                                 </div>
                             </section>
                         ) : (
@@ -333,7 +333,7 @@ export function CanvasProductionDefaultsDialog({ open, defaults, styleApplying, 
                                 取消
                             </button>
                             <button type="button" className="cd-btn cd-btn-amber" onClick={() => onSave(cleanDefaults(draft, style))}>
-                                保存画布默认
+                                保存画布设置
                             </button>
                         </div>
                     </footer>

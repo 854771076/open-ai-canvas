@@ -705,7 +705,7 @@ Agent 流式工具调用失败时，任务的 `diagnostic.agentToolStream` 可�
 
 
 
-画布 `productionDefaults` 是可选公开参数对象（上限 64 KiB）：`image`、`video`、`audio` 各由 `modelSelection` 和 `options` 组成，`options` 复用画布生成合同并包含音频情绪控制字段；`text` 只保存文本默认 `modelSelection`；`style` 保存画布默认画风快照 `{presetId,title,prompt,description?,tags?,negativePrompt?}`，由画布设置面板复用现有画风中心选择并同步到画风节点。可通过现有 operations 的 `set_field` 更新，携带 `field: productionDefaults`、`beforeValue` 和 `value`，并沿用请求幂等与冲突处理；置为 `null` 清除画布覆盖。创建及完整文档写入也校验该对象，不接受 API Key、预算、权限或模式不适用的选项。参数能否被具体模型执行仍由任务准入校验。
+画布 `productionDefaults` 是可选公开参数对象（上限 64 KiB）：`image`、`video`、`audio` 各由 `modelSelection` 和 `options` 组成，`options` 复用画布生成合同并包含音频情绪控制字段；`text` 只保存文本默认 `modelSelection`；`style` 保存画布设置画风快照 `{presetId,title,prompt,description?,tags?,negativePrompt?}`，由画布设置面板复用现有画风中心选择并同步到画风节点。可通过现有 operations 的 `set_field` 更新，携带 `field: productionDefaults`、`beforeValue` 和 `value`，并沿用请求幂等与冲突处理；置为 `null` 清除画布覆盖。创建及完整文档写入也校验该对象，不接受 API Key、预算、权限或模式不适用的选项。参数能否被具体模型执行仍由任务准入校验。
 
 Agent 通过 `canvas_defaults_read` 读取当前值、`defaultsHash` 与本轮冻结的 `runDefaults`；`canvas_defaults_update` 使用最新 `defaultsHash` 与 `mode` 更新：`image/video/audio` 提供完整 `defaults`，`text` 提供 `text.modelSelection`，`style` 提供 `style`，或以 `inherit: true` 清除该模式覆盖。Agent 生成图片/视频时优先使用节点与本次调用参数，缺省时继承媒体默认值并附带本轮冻结的画风提示词；文本默认模型对新建文本节点生效。服务端校验归属和写权限，配置变化发出 `canvas_updated` 事件以刷新画布。默认值不构成媒体收费授权。
 

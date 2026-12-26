@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button } from "antd";
 import { Check, Image as ImageIcon, Palette, RotateCcw, Type, Video, Volume2, X } from "lucide-react";
 
 import { AudioSettingsPanel } from "@/components/audio-settings-panel";
@@ -13,6 +12,7 @@ import type { MediaDefaults, ModelSelection, Options, ProductionDefaults, StyleD
 import { applyCanvasProductionDefaults, defaultModelValueForMode, modelSelectionFromConfigValue, type CanvasProductionDefaultsMode } from "@/lib/canvas/production-defaults";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import "./canvas-production-defaults-dialog.css";
 
 type CanvasProductionDefaultsDialogProps = {
     open: boolean;
@@ -27,13 +27,21 @@ type CanvasProductionDefaultsDialogProps = {
 
 type TabKey = "style" | CanvasProductionDefaultsMode;
 
-const tabs: Array<{ key: TabKey; label: string; icon: typeof Palette }> = [
-    { key: "style", label: "画风", icon: Palette },
-    { key: "image", label: "图片", icon: ImageIcon },
-    { key: "video", label: "视频", icon: Video },
-    { key: "audio", label: "音频", icon: Volume2 },
-    { key: "text", label: "文本", icon: Type },
+const tabs: Array<{ key: TabKey; label: string; hint: string; icon: typeof Palette }> = [
+    { key: "style", label: "画风", hint: "统一画风", icon: Palette },
+    { key: "image", label: "图片", hint: "模型与画幅", icon: ImageIcon },
+    { key: "video", label: "视频", hint: "时长与声音", icon: Video },
+    { key: "audio", label: "音频", hint: "音色与情绪", icon: Volume2 },
+    { key: "text", label: "文本", hint: "文本模型", icon: Type },
 ];
+
+const tabTitles: Record<TabKey, { title: string; subtitle: string }> = {
+    style: { title: "画风", subtitle: "为这张画布定下统一的影像气质。直接复用现有画风节点与风格档案，不另造一份画风资产。" },
+    image: { title: "图片默认", subtitle: "固定后续图片生成的默认模型与画面规格；节点或本次调用显式填写的值仍然优先。" },
+    video: { title: "视频默认", subtitle: "为后续视频生成准备默认模型、画幅、清晰度、时长与声音开关。" },
+    audio: { title: "音频默认", subtitle: "设定后续配音与朗读的默认音色、语速、格式、情绪等声音取向。" },
+    text: { title: "文本默认", subtitle: "只固定新建文本节点使用的默认模型；提示词与思考强度仍由节点或用户配置决定。" },
+};
 
 function cloneDefaults(defaults?: ProductionDefaults): ProductionDefaults {
     if (!defaults) return {};
@@ -133,6 +141,9 @@ export function CanvasProductionDefaultsDialog({ open, defaults, currentStyleTit
 
     const activeModelSelection = mode ? (mode === "text" ? draft.text?.modelSelection : draft[mode]?.modelSelection) : undefined;
     const activeModelValue = resolveGenerationSelection(config, activeModelSelection);
+    const activeTab = tabs.find((item) => item.key === tab) || tabs[0];
+    const ActiveTabIcon = activeTab.icon;
+    const title = tabTitles[tab];
 
     const toggleOverride = () => {
         if (!mode) return;
@@ -144,152 +155,188 @@ export function CanvasProductionDefaultsDialog({ open, defaults, currentStyleTit
     };
 
     return (
-        <AppModal open={open} centered closable={false} footer={null} width="min(760px, calc(100vw - 24px))" onCancel={onClose} flush>
-            <div className="flex max-h-[min(760px,calc(100dvh-32px))] min-h-0 flex-col overflow-hidden bg-background text-foreground">
-                <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-4">
-                    <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-base font-semibold">
-                            <span className="grid size-8 place-items-center rounded-lg border border-border bg-foreground/5">
-                                <Palette className="size-4" />
-                            </span>
-                            画布生成默认
+        <AppModal open={open} centered closable={false} footer={null} width="min(920px, calc(100vw - 24px))" onCancel={onClose} flush>
+            <div className="cd-shell">
+                <aside className="cd-rail">
+                    <div className="cd-brand">
+                        <span className="cd-brand-mark">
+                            <Palette className="size-[18px]" strokeWidth={2.1} />
+                        </span>
+                        <div className="cd-brand-copy">
+                            <div className="cd-brand-title">画布生成默认</div>
+                            <div className="cd-brand-sub">CANVAS PRESET</div>
                         </div>
-                        <p className="mt-1.5 text-xs leading-5 text-foreground/60">这里只覆盖当前画布。显式节点/本次调用参数优先；已有节点和已开始的运行不会被追改。</p>
                     </div>
-                    <Button type="text" shape="circle" icon={<X className="size-4" />} onClick={onClose} aria-label="关闭画布生成默认" />
-                </header>
-
-                <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-4 py-2" role="tablist" aria-label="画布默认配置分类">
-                    {tabs.map((item) => {
-                        const Icon = item.icon;
-                        const active = tab === item.key;
-                        return (
-                            <button
-                                key={item.key}
-                                type="button"
-                                role="tab"
-                                aria-selected={active}
-                                onClick={() => setTab(item.key)}
-                                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors"
-                                style={{ background: active ? "var(--button-secondary-bg)" : "transparent", color: active ? "var(--foreground)" : "var(--foreground-60)" }}
-                            >
-                                <Icon className="size-3.5" />
-                                {item.label}
-                            </button>
-                        );
-                    })}
-                </div>
-
-                <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-                    {tab === "style" ? (
-                        <section className="space-y-4" aria-label="画布默认画风">
-                            <div className="rounded-xl border border-border p-4">
-                                <div className="flex flex-wrap items-start justify-between gap-3">
-                                    <div className="min-w-0">
-                                        <div className="text-sm font-medium">画布默认画风</div>
-                                        <p className="mt-1 text-xs leading-5 text-foreground/60">复用当前画布的画风节点和画风档案，Agent 生成图片/视频时会附带这份画风提示词；不会另存一套重复的画风资产。</p>
-                                    </div>
-                                    <div className="flex shrink-0 items-center gap-2">
-                                        {style && (
-                                            <Button size="small" icon={<RotateCcw className="size-3.5" />} onClick={onClearStyle}>
-                                                清除默认
-                                            </Button>
-                                        )}
-                                        <Button type="primary" size="small" loading={styleApplying} icon={<Palette className="size-3.5" />} onClick={onChooseStyle}>
-                                            {style || currentStyleTitle ? "更换画风" : "选择画风"}
-                                        </Button>
-                                    </div>
-                                </div>
-                                <div className="mt-4 rounded-lg border border-border bg-foreground/[0.03] p-3">
-                                    <div className="flex items-center gap-2 text-xs font-medium">
-                                        <span className="size-1.5 rounded-full" style={{ background: style ? "var(--status-success)" : "var(--status-loading)" }} />
-                                        {style ? `已固定：${style.title}` : currentStyleTitle ? `当前画风节点：${currentStyleTitle}（未固定为画布默认）` : "尚未选择画布默认画风"}
-                                    </div>
-                                    {style?.prompt && <p className="mt-2 line-clamp-4 whitespace-pre-wrap break-words text-xs leading-5 text-foreground/65">{style.prompt}</p>}
-                                    {!style && <p className="mt-1.5 text-xs leading-5 text-foreground/55">不固定时沿用现有画风节点/项目画风或模型默认；选择或清除画风会立即同步到画布画风节点，无需等待底部保存。</p>}
-                                    {style && <p className="mt-1.5 text-xs leading-5 text-foreground/50">画风的选择与清除立即生效；本页其他模式的修改需点击底部保存。</p>}
-                                </div>
-                            </div>
-                        </section>
-                    ) : (
-                        <section className="space-y-4" aria-label={`${tabs.find((item) => item.key === tab)?.label || ""}默认配置`}>
-                            <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-4 py-3">
-                                <div>
-                                    <div className="text-sm font-medium">本画布覆盖{tabs.find((item) => item.key === tab)?.label}默认</div>
-                                    <p className="mt-0.5 text-xs leading-5 text-foreground/55">{draft[tab] ? "已启用；保存后仅影响当前画布的后续生成。" : "关闭时跟随用户级默认和模型能力默认。"}</p>
-                                </div>
-                                <button
-                                    type="button"
-                                    role="switch"
-                                    aria-checked={Boolean(draft[tab])}
-                                    aria-label={`本画布覆盖${tabs.find((item) => item.key === tab)?.label}默认`}
-                                    onClick={toggleOverride}
-                                    className="relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                                    style={{ background: draft[tab] ? "var(--status-success)" : "var(--border)" }}
-                                >
-                                    <span className="absolute top-0.5 grid size-5 place-items-center rounded-full bg-white shadow-sm transition-transform" style={{ transform: draft[tab] ? "translateX(22px)" : "translateX(2px)" }}>
-                                        {draft[tab] ? <Check className="size-3 text-emerald-600" /> : null}
+                    <p className="cd-rail-lead">给这张画布一套稳定的创作基调。后续新运行与新节点会继承它，显式填写仍然优先。</p>
+                    <nav className="cd-nav" role="tablist" aria-label="画布默认配置分类" aria-orientation="vertical">
+                        {tabs.map((item) => {
+                            const Icon = item.icon;
+                            const active = tab === item.key;
+                            const isSet = item.key === "style" ? Boolean(style) : Boolean(draft[item.key]);
+                            return (
+                                <button key={item.key} type="button" role="tab" aria-selected={active} className={`cd-nav-item ${active ? "is-active" : ""}`} onClick={() => setTab(item.key)}>
+                                    <span className="cd-nav-icon">
+                                        <Icon className="size-[15px]" />
+                                    </span>
+                                    <span className="cd-nav-copy">
+                                        <span className="cd-nav-label">{item.label}</span>
+                                        <span className="cd-nav-hint">{isSet ? `已覆盖 · ${item.hint}` : item.hint}</span>
                                     </span>
                                 </button>
-                            </div>
-
-                            {!draft[tab] ? (
-                                <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-xs leading-5 text-foreground/55">
-                                    本画布未设置{tabs.find((item) => item.key === tab)?.label}覆盖。打开上方开关后可固定默认模型或调整画面参数。
-                                </div>
-                            ) : (
-                                <div className="space-y-4">
-                                    <div className="rounded-xl border border-border p-4">
-                                        <div className="mb-2 flex items-center justify-between gap-2">
-                                            <div className="text-sm font-medium">默认模型</div>
-                                            {activeModelSelection && (
-                                                <Button type="link" size="small" className="!h-auto !p-0 text-xs" onClick={() => updateModel(undefined)}>
-                                                    清除固定模型
-                                                </Button>
-                                            )}
-                                        </div>
-                                        <ModelPicker
-                                            config={{ ...config, model: activeModelValue || defaultModelValueForMode(config, mode!) }}
-                                            value={activeModelValue || defaultModelValueForMode(config, mode!)}
-                                            capability={mode}
-                                            onChange={(value) => updateModel(modelSelectionFromConfigValue(config, value))}
-                                            variant="creation"
-                                            fullWidth
-                                            showSelectedPrice={false}
-                                            showOptionPrices={false}
-                                            placeholder="选择模型"
-                                        />
-                                        <p className="mt-2 text-xs leading-5 text-foreground/55">
-                                            {activeModelSelection
-                                                ? `已固定 ${activeModelSelection.kind === "channel" ? activeModelSelection.modelKey : activeModelSelection.logicalModelId}；Agent 新生成和手动新生成会优先使用这个模型。`
-                                                : "未固定：沿用用户级默认模型；下方参数按当前可用模型的默认能力预览。"}
-                                        </p>
-                                    </div>
-
-                                    {mode !== "text" && (
-                                        <div className="rounded-xl border border-border p-4">
-                                            <div className="mb-3 text-sm font-medium">{tabs.find((item) => item.key === tab)?.label}生成参数</div>
-                                            {mode === "image" && <ImageSettingsPanel config={previewConfig} theme={theme} onConfigChange={(key, value) => updateOptions(key, value)} className="space-y-3" showTitle={false} />}
-                                            {mode === "video" && <VideoSettingsPanel config={previewConfig} theme={theme} onConfigChange={(key, value) => updateOptions(key, value)} className="space-y-3" showTitle={false} />}
-                                            {mode === "audio" && <AudioSettingsPanel config={previewConfig} theme={theme} onConfigChange={(key, value) => updateOptions(key, value)} className="space-y-3" showTitle={false} />}
-                                        </div>
-                                    )}
-                                    {mode === "text" && <p className="rounded-xl border border-border px-4 py-3 text-xs leading-5 text-foreground/55">文本默认只固定模型选择；文本提示词、思考强度等仍由节点、Agent 对话或用户级配置决定。</p>}
-                                </div>
-                            )}
-                        </section>
-                    )}
-                </div>
-
-                <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-5 py-3">
-                    <span className="text-[var(--fs-tiny)] text-foreground/50">支持 Agent 通过 canvas_defaults_read / update 同步修改</span>
-                    <div className="flex items-center gap-2">
-                        <Button onClick={onClose}>取消</Button>
-                        <Button type="primary" onClick={() => onSave(cleanDefaults(draft, style))}>
-                            保存画布默认
-                        </Button>
+                            );
+                        })}
+                    </nav>
+                    <div className="cd-rail-foot">
+                        <strong>小影可同步修改</strong>
+                        仅影响后续新运行与新节点，不追改已有内容。
                     </div>
-                </footer>
+                </aside>
+
+                <div className="cd-main">
+                    <header className="cd-head">
+                        <div className="cd-head-copy">
+                            <h2 className="cd-title">{title.title}</h2>
+                            <p className="cd-subtitle">{title.subtitle}</p>
+                        </div>
+                        <button type="button" className="cd-close" aria-label="关闭画布生成默认" onClick={onClose}>
+                            <X className="size-4" />
+                        </button>
+                    </header>
+
+                    <div className="cd-body">
+                        {tab === "style" ? (
+                            <section className="cd-section" aria-label="画布默认画风">
+                                <div className="cd-style-stage">
+                                    <span className="cd-style-mark" aria-hidden="true">
+                                        风
+                                    </span>
+                                    <div className="cd-style-top">
+                                        <div className="cd-style-intro">
+                                            <span className="cd-style-label">画布画风</span>
+                                            <h3 className="cd-style-heading">{style ? style.title : currentStyleTitle ? currentStyleTitle : "尚未固定默认画风"}</h3>
+                                            <p className="cd-style-desc">复用当前画布的画风节点和画风档案。Agent 生成图片/视频时会附带这份画风提示词，不会另存一套重复的画风资产。</p>
+                                        </div>
+                                        <div className="cd-style-actions">
+                                            {style && (
+                                                <button type="button" className="cd-btn cd-btn-sm cd-btn-on-dark" onClick={onClearStyle}>
+                                                    <RotateCcw className="size-3.5" />
+                                                    清除默认
+                                                </button>
+                                            )}
+                                            <button type="button" className="cd-btn cd-btn-sm cd-btn-amber" disabled={styleApplying} onClick={onChooseStyle}>
+                                                <Palette className="size-3.5" />
+                                                {styleApplying ? "保存中…" : style || currentStyleTitle ? "更换画风" : "选择画风"}
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div className="cd-style-sheet">
+                                        <div className="cd-style-status">
+                                            <span className={`cd-style-state ${style ? "is-set" : ""}`}>{style ? "已固定为画布默认" : currentStyleTitle ? "正在沿用已有画风节点" : "跟随模型或项目默认"}</span>
+                                            <div className="cd-style-name">{style ? "风格执行规范已就绪" : currentStyleTitle ? currentStyleTitle : "未选择画风"}</div>
+                                            {style?.tags?.length ? (
+                                                <div className="cd-style-tags">
+                                                    {style.tags.slice(0, 5).map((tag) => (
+                                                        <span key={tag} className="cd-style-tag">
+                                                            {tag}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            ) : null}
+                                        </div>
+                                        <div className={`cd-style-prompt ${style?.prompt ? "" : "is-empty"}`}>{style?.prompt || "不固定时沿用现有画风节点、项目画风或模型默认。选择画风后，会同时更新画布默认与画布里的画风节点。"}</div>
+                                    </div>
+                                    <p className="cd-style-note">画风的选择与清除立即生效；图片、视频、音频、文本的修改需点击底部「保存画布默认」。</p>
+                                </div>
+                            </section>
+                        ) : (
+                            <section className="cd-section" aria-label={`${activeTab.label}默认配置`}>
+                                <div className={`cd-mode-bar ${draft[tab] ? "is-on" : ""}`}>
+                                    <div>
+                                        <div className="cd-mode-title">本画布覆盖{activeTab.label}默认</div>
+                                        <p className="cd-mode-copy">{draft[tab] ? "已启用。保存后只影响当前画布的后续生成；节点或本次调用显式填写的值仍然优先。" : "关闭时跟随用户级默认和模型能力默认，不为当前画布单独固定任何参数。"}</p>
+                                    </div>
+                                    <button type="button" role="switch" aria-checked={Boolean(draft[tab])} aria-label={`本画布覆盖${activeTab.label}默认`} className={`cd-switch ${draft[tab] ? "is-on" : ""}`} onClick={toggleOverride}>
+                                        <span className="cd-switch-thumb">{draft[tab] ? <Check className="size-3" strokeWidth={3} /> : null}</span>
+                                    </button>
+                                </div>
+
+                                {!draft[tab] ? (
+                                    <div className="cd-empty">
+                                        <div className="cd-empty-inner">
+                                            <span className="cd-empty-icon">
+                                                <ActiveTabIcon className="size-[18px]" />
+                                            </span>
+                                            <div className="cd-empty-title">这张画布还没有固定{activeTab.label}默认</div>
+                                            <p className="cd-empty-copy">打开上方开关后，可以为后续生成固定模型与{tab === "text" ? "模型选择" : "画面/声音参数"}；之后随时可以关闭恢复继承。</p>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="cd-stack">
+                                        <div className="cd-block">
+                                            <div className="cd-block-head">
+                                                <div className="cd-block-title">默认模型</div>
+                                                {activeModelSelection && (
+                                                    <button type="button" className="cd-btn cd-btn-link" onClick={() => updateModel(undefined)}>
+                                                        清除固定模型
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <ModelPicker
+                                                config={{ ...config, model: activeModelValue || defaultModelValueForMode(config, mode!) }}
+                                                value={activeModelValue || defaultModelValueForMode(config, mode!)}
+                                                capability={mode}
+                                                onChange={(value) => updateModel(modelSelectionFromConfigValue(config, value))}
+                                                variant="creation"
+                                                fullWidth
+                                                showSelectedPrice={false}
+                                                showOptionPrices={false}
+                                                placeholder="选择模型"
+                                            />
+                                            <p className="cd-model-hint">
+                                                {activeModelSelection
+                                                    ? `已固定 ${activeModelSelection.kind === "channel" ? activeModelSelection.modelKey : activeModelSelection.logicalModelId}。Agent 新生成和手动新生成都会优先使用这个模型；清除后跟随当前默认。`
+                                                    : "未固定模型：沿用用户级默认模型。下面按当前可用模型的默认能力预览参数。"}
+                                            </p>
+                                        </div>
+
+                                        {mode !== "text" ? (
+                                            <div className="cd-options">
+                                                <div className="cd-options-title">{activeTab.label}生成参数</div>
+                                                {mode === "image" && <ImageSettingsPanel config={previewConfig} theme={theme} onConfigChange={(key, value) => updateOptions(key, value)} className="space-y-3" showTitle={false} />}
+                                                {mode === "video" && <VideoSettingsPanel config={previewConfig} theme={theme} onConfigChange={(key, value) => updateOptions(key, value)} className="space-y-3" showTitle={false} />}
+                                                {mode === "audio" && <AudioSettingsPanel config={previewConfig} theme={theme} onConfigChange={(key, value) => updateOptions(key, value)} className="space-y-3" showTitle={false} />}
+                                            </div>
+                                        ) : (
+                                            <p className="cd-note">文本默认只固定模型选择。提示词、思考强度、上下文等仍由节点、Agent 对话或用户级配置决定；Agent 对话模型也不会被这里强制改写。</p>
+                                        )}
+                                    </div>
+                                )}
+                            </section>
+                        )}
+                    </div>
+
+                    <footer className="cd-footer">
+                        <div className="cd-status" aria-label="当前画布覆盖状态">
+                            {tabs.map((item) => {
+                                const isSet = item.key === "style" ? Boolean(style) : Boolean(draft[item.key]);
+                                return (
+                                    <button key={item.key} type="button" className={`cd-chip ${isSet ? "is-set" : ""}`} onClick={() => setTab(item.key)} aria-label={`${item.label}：${isSet ? "已覆盖" : "跟随默认"}`}>
+                                        <span className="cd-chip-dot" />
+                                        {item.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <div className="cd-footer-actions">
+                            <button type="button" className="cd-btn" onClick={onClose}>
+                                取消
+                            </button>
+                            <button type="button" className="cd-btn cd-btn-amber" onClick={() => onSave(cleanDefaults(draft, style))}>
+                                保存画布默认
+                            </button>
+                        </div>
+                    </footer>
+                </div>
             </div>
         </AppModal>
     );

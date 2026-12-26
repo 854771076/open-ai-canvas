@@ -103,6 +103,32 @@ func TestProductionMCPRealSDKTransportAndRevocation(t *testing.T) {
 			t.Fatalf("缺少生产工具 %s", name)
 		}
 	}
+	prompts, err := session.ListPrompts(ctx, &mcp.ListPromptsParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resources, err := session.ListResources(ctx, &mcp.ListResourcesParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guides := service.ProductionSkillGuides()
+	if len(prompts.Prompts) != len(guides) || len(resources.Resources) != len(guides) {
+		t.Fatalf("生产 MCP 向导入口不完整: prompts=%d resources=%d", len(prompts.Prompts), len(resources.Resources))
+	}
+	for _, guide := range guides {
+		prompt, err := session.GetPrompt(ctx, &mcp.GetPromptParams{Name: guide.PromptName})
+		if err != nil || len(prompt.Messages) != 1 {
+			t.Fatalf("读取生产向导 prompt %s 失败: %+v %v", guide.PromptName, prompt, err)
+		}
+		text, ok := prompt.Messages[0].Content.(*mcp.TextContent)
+		if !ok || !strings.Contains(text.Text, guide.Content) || !strings.Contains(text.Text, "仅以 tools/list 为准") {
+			t.Fatalf("生产向导 prompt %s 与内置指南不一致", guide.PromptName)
+		}
+		resource, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: guide.URI})
+		if err != nil || len(resource.Contents) != 1 || resource.Contents[0].Text != guide.Content || resource.Contents[0].MIMEType != "text/markdown" {
+			t.Fatalf("读取生产向导 resource %s 失败: %+v %v", guide.URI, resource, err)
+		}
+	}
 	out, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "production_capabilities", Arguments: map[string]any{}})
 	if err != nil {
 		t.Fatal(err)

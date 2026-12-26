@@ -234,10 +234,12 @@ Sculpt 配方、道具 params 和 mesh 字段错误会以 `invalid_tool_argument
 | `POST /api/agent/mcp/connections`、`PUT /api/agent/mcp/connections/:id` | 完整写入 `{name,templateId?,transport,serverUrl,parameters,enabled,allowedTools}`，返回连接视图；`transport` 为 `streamable_http` 或 `sse` |
 | `POST /api/agent/mcp/connections/:id/test` | 服务端真实握手并发现工具，返回最新连接视图；成功后需要重新选择允许工具，默认禁用；失败返回真实错误 |
 | `DELETE /api/agent/mcp/connections/:id` | 删除自己的连接，返回 `data.deleted=true` |
+| `POST /api/agent/mcp/usage-guide/update` | 当前用户已有至少一个可用 MCP 连接时，显式安装或刷新《MCP 工具使用规范》，返回 `{skillId,skillName,userCount,skippedCount}`；不改变用户已设置的 `manual` 模式 |
 | `GET /api/admin/mcp/catalog` | 管理员读取全部市场模板 |
 | `POST /api/admin/mcp/catalog`、`PUT /api/admin/mcp/catalog/:id` | `{name,description,homepage,transport,serverUrl,headers,parameters,published}`；`parameters[]` 定义 `{name,label,description,type,required,defaultValue?}`，`type` 为 `string` 或 `secret` |
 | `DELETE /api/admin/mcp/catalog/:id` | 仅删除未被连接引用的市场条目；被引用返回 409，可先下架 |
 | `/api/admin/mcp/connections`、`/:id`、`/:id/test` | 管理平台连接；写入额外接受 `allowedUserIds: string[]` 和 `toolPolicies: Record<string, JSONSchema>`；空用户名单默认拒绝，每个允许工具必须显式设置对象参数策略；普通用户返回 403 |
+| `POST /api/admin/mcp/usage-guide/update` | 管理员为全部平台连接的获授权用户显式安装或刷新《MCP 工具使用规范》，返回成功和跳过人数；普通用户返回 403 |
 
 连接视图包含 `id/scope/templateId/name/transport/serverUrl/enabled/parameters/configuredSecrets/tools/allowedTools/revision/lastTestAt/createdAt/updatedAt`；管理员视图还包含 `allowedUserIds/toolPolicies`。`tools[].inputSchema` 在列表中省略，完整 schema 通过 Agent 按单个工具发现。密钥值不回显，`configuredSecrets` 只有已配置的参数名。原连接省略密钥或传空串保留原值；更换服务地址或市场模板不自动转移旧凭据。无模板的自定义连接支持可选 `parameters.token` 作为 Bearer 凭据。
 

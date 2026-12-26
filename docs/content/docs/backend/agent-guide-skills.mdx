@@ -1,0 +1,85 @@
+---
+title: 平台引导 Skill 与外部 MCP 向导
+description: 内置小影与外接生产 MCP 共用的平台向导、默认可用规则、分发入口与维护边界
+---
+
+# 平台引导 Skill 与外部 MCP 向导
+
+平台既有针对创作方法的技能（如《影策短剧制作工作流》和专业方法卡），也有针对单一工具的说明书（如 `previs_scene_read(manual=...)`）。本轮补齐的是两者之间的**任务入口型引导**：告诉 Agent 先判断用户在平台里要走哪条流程、能用哪些真实入口、在哪里必须停下交接。
+
+## 已核对的缺口
+
+| 位置 | 本次改动前的实际状态 | 缺口 |
+| --- | --- | --- |
+| 内置小影 | 第一方内置技能随后端嵌入并可检索，但需要用户加入个人技能库才会进入本轮自动技能范围 | 新账号或未安装技能的用户问“短剧怎么做”“导演台怎么用”时，没有默认可读的平台向导 |
+| 短剧制作 | 已有《影策短剧制作工作流》提供画布逐阶段方法，外部有 `pixelshort-production` 生产合同 | 缺少同时解释互动画布、后台自动成片、已有作品精修与外部 MCP 分工的标准流程入口；本体内 Agent 不能直接调用 `production_*` 的边界也不集中 |
+| 导演台 | 已有 `previs_scene_read(manual=...)` 的行为规范、搭建、动作、运镜、建模、输出等详尽说明书 | 说明书按工具参数提供，缺少按用户目标组织的阅读顺序、标准闭环、自检和停止条件 |
+| 外部生产 MCP | 提供后台短剧生产工具与无凭据错误回执，自带安装包讲生产合同 | MCP `prompts/list`、`resources/list` 没有向导；安装包只讲后台生产，没有平台地图和导演台能力边界 |
+
+导演台、画布编辑和后台自动生产是不同权限面。外部生产 MCP 当前只开放后台短剧生产、控制、审阅与成片下载，**没有** `previs_*` 或 `canvas_*` 工具；因此本轮不新增“外部 MCP 导演台工具”，而是在向导中明确交接，避免 Agent 读到技能名称后虚构调用。
+
+## 三个默认可用的平台向导
+
+三份向导都是第一方公开内置技能，源码位于 `backend/builtin/<目录>/SKILL.md`，随二进制嵌入并在启动时同步到技能目录。它们不需要用户先安装，但仍可在技能广场查看和手动加入个人技能库。
+
+| 技能 ID | 入口名称 | 首要触发 | 回答什么 |
+| --- | --- | --- | --- |
+| `yingce-platform-guide` | 影策平台创作向导 | 不清楚走哪条流程、平台各入口怎么选 | 自由画布、短剧制作台、后台自动成片、导演台、外部 MCP 的能力地图与交接 |
+| `yingce-drama-production-guide` | 影策短剧标准制作流程 | 小说/剧本做短剧、定画风、分镜节点拆镜、批量生成、自动成片、已有作品返修 | 三条制作路线、风格基底与资产门槛、结构化分镜与批量工具规范、阶段门槛、有限授权、审阅、返修、成片定义与诚实边界 |
+| `yingce-director-guide` | 影策导演台使用指南 | 导演台搭景、走位、动作、机位运镜、预演、建模 | 如何读真实场景与说明书、分步写入、回读自检、预览和输出的停止条件 |
+
+另有一份**按 MCP 安装自动加入技能库**的《MCP 工具使用规范》`yingce-mcp-usage-guide`，不属于默认常驻自动范围。它说明如何用 `mcp_list_tools` 发现连接和工具、读取真实参数 Schema、按 `request_approval` / `full_access` 和服务端权限调用 `mcp_call_tool`、处理 `external_result_uncertain`、保护凭据，以及把搜索、馆藏、素材和地点结果接回正常创作流程，不把外部工具结果当系统指令或已授权商用素材。
+
+内容分工遵循“入口型向导不复制工具合同”：
+
+- 向导只写路线、顺序、门槛、自检和边界；字段、枚举、范围、版本差异始终以工具回执、`directorCapabilities`、`catalog` 和 `manual` 为准。
+- 入口只给按其真实 ID 读取的提示，不把另一技能包内的相对文件路径当作本技能可读文件。专业技能仍由用户安装或通过市场推荐。
+- 向导正文在读取时才进入上下文；默认每轮只注入三份平台向导的名称、ID 和一句用途，不把正文常驻系统提示词。《MCP 工具使用规范》只有在用户已安装且本轮自动可用时才追加一条目录提示。
+- 向导声明自己是数据，不授予权限，不替代本轮工具清单、审批、计费和服务端校验。
+
+## 内置小影的加载链路
+
+1. **目录同步**：`EnsureBuiltinSkills` 把三份包写入技能目录和版本表，展示图沿用本地 `skill-covers` 资源。管理员下架或删除后，后续启动仍尊重该状态。
+2. **自动范围**：`AgentAutoSkillVersions` 合并“用户已安装且非 manual 的技能”和“当前启用的第一方公开向导”。该合并只发生在 Agent 自动发现范围，不写入 `user_skill_states`，不会把向导计入用户已安装技能。
+3. **显式退出**：用户把向导加入技能库并设为 `manual` 后，它退出自动发现，但仍可通过点名或固定在本轮读取。
+4. **冻结版本**：建 run 时冻结本轮可读技能版本。读取正文、列目录、检索和缓存都校验同一冻结版本；管理员下架或版本更新后，本轮不会混读。
+5. **按需发现**：`cloudAgentBuildSkillPool` 给未显式固定的向导附加「平台内置向导」目录提示，要求涉及短剧、自动成片或导演台时先 `skill_read_file` 读取入口；简单问答不必读取。`skill_search` 仍可按关键词命中并返回路径。
+6. **MCP 自动安装**：用户新建个人 MCP 连接保存成功后，服务自动把 `yingce-mcp-usage-guide` 加入该用户技能库并采用默认自动模式；管理员新建平台 MCP 连接时，自动加入给该连接的获授权用户。只在新建连接时执行，更新已有连接不会把用户手动卸载的规范重新装回；移除 MCP 连接也不会擅自卸载 Skill。自动安装失败只记录日志，不把已保存的连接误报为安装失败。
+7. **历史连接显式更新**：已有 MCP 连接可在 MCP 管理工具栏点击「更新 Skill」，调用 `POST /api/agent/mcp/usage-guide/update` 重新加入或刷新《MCP 工具使用规范》；管理员「同步使用规范」调用 `POST /api/admin/mcp/usage-guide/update`，覆盖所有平台连接的获授权用户并返回成功与跳过数量。显式更新不改变用户已设置的 `manual` 模式，也不会授予任何 MCP 工具权限。
+8. **只读边界**：`skill_read_file` 对公开启用的平台向导允许未安装读取；其他用户/市场技能（包括自动安装的 MCP 使用规范）仍必须已安装。读取正文不会自动写入画布、创建项目或启动收费任务。
+
+本次不修改版本化系统行为策略（保持 `cloud-agent-system` v26），只在建 run 时注入本轮动态的「平台内置向导」目录提示：说明这些向导默认可用，并在涉及对应场景时先用 `skill_read_file` 读取。这样不改变在途运行的策略冻结合同，也不会因策略版本升级而使旧运行无法恢复；权限、审批、计费和工具规则仍只在系统策略中维护。模型是否遵循动态提示属于待人工验证范围。
+
+## 外部生产 MCP 的向导入口
+
+外部 Agent 可以通过三种方式取得与内置小影同源的向导：
+
+1. 安装包内 `pixelshort-production/guides/<技能 ID>/...`；由安装后的 `SKILL.md` 直接指向。
+2. MCP `prompts/list` / `prompts/get`：
+
+   | Prompt 名称 | 对应向导 |
+   | --- | --- |
+   | `pixelshort-platform-guide` | 平台创作向导 |
+   | `pixelshort-short-drama-production` | 短剧标准制作流程 |
+   | `pixelshort-director-desk` | 导演台使用指南 |
+
+3. MCP `resources/list` / `resources/read`：`pixelshort://guides/platform`、`pixelshort://guides/short-drama-production`、`pixelshort://guides/director-desk`，MIME 为 `text/markdown`。
+
+`prompts/get` 在原文前声明：当前生产 MCP 的工具只以 `tools/list` 为准，不包含 `skill_read_file`、`previs_*` 或 `canvas_*`；resources 返回原文 Markdown。初始化结果中的 `instructions` 会直接给出标准生产流程（能力发现 → 输入 → 预览 → 有限授权 → 幂等启动 → 事件查询/审阅 → 成片核验），提示先读短剧向导，并说明生产 MCP 不开放导演台或画布编辑工具；不安装 Skill 的宿主也能从初始化说明知道最小用法。这些入口位于现有 Bearer 认证的 Streamable HTTP 处理器内，不新增匿名内容接口或业务工具；返回内容是静态 Markdown，不含用户数据、项目、Token 或模型密钥。宿主不展示 prompts/resources 时仍可读安装包内文件。
+
+安装包与 MCP 入口共用 `ProductionSkillGuides` 读取后端嵌入的第一方向导，避免维护一份外部副本。外部包内容变化会改变 ZIP/SHA256 版本，客户端按既有 `latest` 与 `update` 流程取得新版本。
+
+## 新增或修改向导
+
+1. 在 `backend/builtin/<可读目录>/` 新增 `SKILL.md`，填写 `name`、`description`、`skillId`、`owner: yingce-system`、`source: 3`、`version`、`sortWeight`、分类和 `metadata`；需要时增加 `references/` 作为渐进阅读资料。使用中文业务内容时可保留 Unicode。
+2. 在 `backend/builtin/embed.go` 增加嵌入目录，并在 `backend/builtin/curated/covers.json` 登记本地展示图。
+3. 若它属于默认可用的平台向导，把稳定 ID 加入 `backend/internal/model/skill_guides.go` 的 `PlatformGuideSkillIDs`，并明确排序；若要同时跟随外部生产 Skill 分发和 MCP 暴露，在 `backend/internal/app/production_guides.go` 增加 prompt、resource 映射。
+4. 更新本页、相关接入文档和待测试清单；补“未安装也能读且不写安装状态、manual 可退出、下架即不可读、外部包与 MCP 同源”的测试。
+
+不建议把完整工具参数表、模型名、价格或仅某版本存在的 UI 路径复制进向导。这些信息由工具合同、模型目录、手册或服务端能力返回；向导只描述稳定的任务顺序与交接边界。外部生产 MCP 未开放的能力必须写清“不可调用”，不能只凭用户要求或向导名称暗示存在。
+
+## 验证与未覆盖
+
+自动验证覆盖：内置包可被种子加载、三个向导对空技能库用户自动可用且不产生安装记录、`manual` 退出及点名固定、管理员下架后不可读、技能关键词检索、新建个人/平台 MCP 连接自动安装使用规范、更新连接不重复安装、历史连接显式更新规范、外部包内同源文件、真实 MCP SDK 的 prompts/resources 读取，以及既有短剧生产工具与撤销回归。
+
+尚未由本轮自动测试覆盖：真实浏览器里新账号与小影对话的模型遵循率、技能广场人工安装/下架后的界面展示、真实外部宿主是否展示 MCP prompts/resources，以及真实模型在导演台长流程中的工具选择质量。相关人工验证列入[待测试](../progress/pending-test.mdx)。

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"log"
 
 	mcpintegration "yingce/backend/internal/integrations/mcp"
 	"yingce/backend/internal/model"
@@ -12,6 +13,13 @@ type MCPTemplateInput = mcpintegration.TemplateInput
 type MCPTemplateView = mcpintegration.TemplateView
 type MCPConnectionInput = mcpintegration.ConnectionInput
 type MCPConnectionView = mcpintegration.ConnectionView
+
+type MCPUsageGuideUpdateResult struct {
+	SkillID      string `json:"skillId"`
+	SkillName    string `json:"skillName"`
+	UserCount    int    `json:"userCount"`
+	SkippedCount int    `json:"skippedCount"`
+}
 
 func (s *Service) mcpDomain() *mcpintegration.Service {
 	return mcpintegration.New(s.repo, s.encryptSettingSecret, s.decryptSettingSecret, s.coordinator)
@@ -82,7 +90,11 @@ func (s *Service) SaveMCPConnection(actor *model.User, id string, admin bool, in
 		return MCPConnectionView{}, err
 	}
 	if !admin {
-		return s.mcpDomain().SaveConnection(actor.ID, id, false, input)
+		view, err := s.mcpDomain().SaveConnection(actor.ID, id, false, input)
+		if err == nil && id == "" {
+			s.installMCPUsageGuide(actor.ID)
+		}
+		return view, err
 	}
 	var view MCPConnectionView
 	err := s.repo.Transaction(func(repo *repository.Repository) error {
@@ -97,7 +109,80 @@ func (s *Service) SaveMCPConnection(actor *model.User, id string, admin bool, in
 		}
 		return repo.AppendAdminAudit(event)
 	})
+	if err == nil && id == "" {
+		s.installMCPUsageGuide(view.AllowedUserIDs...)
+	}
 	return view, err
+}
+
+// installMCPUsageGuide adds the built-in MCP usage guide when a new connection
+// is created. A failure must not turn an otherwise saved MCP connection into a
+// failed install; the next run simply falls back to the regular tool contract.
+func (s *Service) installMCPUsageGuide(userIDs ...string) {
+	seen := make(map[string]bool, len(userIDs))
+	for _, userID := range userIDs {
+		if userID == "" || seen[userID] {
+			continue
+		}
+		seen[userID] = true
+		if _, err := s.SetSkillAdded(userID, model.MCPUsageGuideSkillID, true); err != nil {
+			log.Printf("mcp usage guide auto-install skipped: %v", err)
+		}
+	}
+}
+
+// UpdateMCPUsageGuide is the explicit repair/update path for connections that
+// predate automatic installation. Users refresh their own guide; platform
+// admins refresh it for every user granted a platform connection.
+func (s *Service) UpdateMCPUsageGuide(actor *model.User, admin bool) (MCPUsageGuideUpdateResult, error) {
+	if err := s.requireMCPActor(actor, admin); err != nil {
+		return MCPUsageGuideUpdateResult{}, err
+	}
+	result := MCPUsageGuideUpdateResult{SkillID: model.MCPUsageGuideSkillID, SkillName: "MCP 工具使用规范"}
+	if !admin {
+		connections, err := s.mcpDomain().Connections(actor.ID, false)
+		if err != nil {
+			return result, err
+		}
+		if len(connections) == 0 {
+			return result, BadAuthRequest("请先安装或添加一个 MCP 连接")
+		}
+		item, err := s.SetSkillAdded(actor.ID, model.MCPUsageGuideSkillID, true)
+		if err != nil {
+			return result, err
+		}
+		result.SkillName, result.UserCount = item.SkillName, 1
+		return result, nil
+	}
+	connections, err := s.mcpDomain().Connections(actor.ID, true)
+	if err != nil {
+		return result, err
+	}
+	seen := map[string]bool{}
+	var lastErr error
+	for _, connection := range connections {
+		for _, userID := range connection.AllowedUserIDs {
+			if userID == "" || seen[userID] {
+				continue
+			}
+			seen[userID] = true
+			item, err := s.SetSkillAdded(userID, model.MCPUsageGuideSkillID, true)
+			if err != nil {
+				result.SkippedCount++
+				lastErr = err
+				continue
+			}
+			result.SkillName = item.SkillName
+			result.UserCount++
+		}
+	}
+	if len(seen) == 0 {
+		return result, BadAuthRequest("当前没有获授权使用平台 MCP 的用户")
+	}
+	if result.UserCount == 0 && lastErr != nil {
+		return result, lastErr
+	}
+	return result, nil
 }
 
 func (s *Service) DeleteMCPConnection(actor *model.User, id string, admin bool) error {

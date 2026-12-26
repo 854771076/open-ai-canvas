@@ -13,7 +13,9 @@ import (
 	"sync"
 	"time"
 
+	builtin "yingce/backend/builtin"
 	"yingce/backend/internal/buildinfo"
+	"yingce/backend/internal/model"
 )
 
 // 生产接入包与后端一起发布，不能包含用户凭据或运行状态。
@@ -66,16 +68,23 @@ func ProductionSkillPackage() (ProductionSkillManifest, []byte, error) {
 				productionSkillError = err
 				return
 			}
-			h := &zip.FileHeader{Name: "pixelshort-production/" + strings.TrimPrefix(name, "production_skill/"), Method: zip.Deflate}
-			h.SetModTime(time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC))
-			h.SetMode(0644)
-			entry, err := w.CreateHeader(h)
-			if err != nil {
+			if err = writeProductionSkillMember(w, "pixelshort-production/"+strings.TrimPrefix(name, "production_skill/"), data); err != nil {
 				productionSkillError = err
 				return
 			}
-			if _, err = entry.Write(data); err != nil {
-				productionSkillError = err
+		}
+		for _, guideID := range model.PlatformGuideSkillIDs {
+			productionSkillError = fs.WalkDir(builtin.FS, guideID, func(guidePath string, item fs.DirEntry, walkErr error) error {
+				if walkErr != nil || item.IsDir() {
+					return walkErr
+				}
+				data, err := builtin.FS.ReadFile(guidePath)
+				if err != nil {
+					return err
+				}
+				return writeProductionSkillMember(w, "pixelshort-production/guides/"+guidePath, data)
+			})
+			if productionSkillError != nil {
 				return
 			}
 		}
@@ -94,6 +103,18 @@ func ProductionSkillPackage() (ProductionSkillManifest, []byte, error) {
 		productionSkillRelease = ProductionSkillManifest{Name: "pixelshort-production", Version: version, ServerVersion: buildinfo.Current().Version, APIVersion: 1, MinAPIVersion: 1, MaxAPIVersion: 1, SHA256: digest, Size: len(productionSkillData), DownloadURL: "/api/production/skill/releases/" + version + ".zip", InstallerURL: "/api/production/skill/install.py", InstallerSHA256: fmt.Sprintf("%x", sha256.Sum256(installer)), InstallerSize: len(installer)}
 	})
 	return productionSkillRelease, bytes.Clone(productionSkillData), productionSkillError
+}
+
+func writeProductionSkillMember(w *zip.Writer, name string, data []byte) error {
+	h := &zip.FileHeader{Name: name, Method: zip.Deflate}
+	h.SetModTime(time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC))
+	h.SetMode(0644)
+	entry, err := w.CreateHeader(h)
+	if err != nil {
+		return err
+	}
+	_, err = entry.Write(data)
+	return err
 }
 
 // site 必须来自已校验的公开配置，不能从请求 Host 推测生产入口。

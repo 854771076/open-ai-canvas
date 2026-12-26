@@ -64,11 +64,13 @@ func TestCuratedSkillsSeedOfflineAndPreserveCatalogState(t *testing.T) {
 	if err := svc.EnsureBuiltinSkills(); err != nil {
 		t.Fatal(err)
 	}
+	// First-party packages are the workflow plus always-available guides; the deleted curated package drops its version while the disabled one remains.
+	firstPartyPackages := 2 + len(model.PlatformGuideSkillIDs) // workflow + always-available guides + optional MCP guide
 	var versions, active int64
-	if err := db.Model(&model.SkillVersion{}).Count(&versions).Error; err != nil || versions != int64(len(entries)) {
+	if err := db.Model(&model.SkillVersion{}).Count(&versions).Error; err != nil || versions != int64(len(entries)+firstPartyPackages-1) {
 		t.Fatalf("unexpected versions after second boot: %d %v", versions, err)
 	}
-	if err := db.Model(&model.Skill{}).Where("status = 1").Count(&active).Error; err != nil || active != int64(len(entries)-1) {
+	if err := db.Model(&model.Skill{}).Where("status = 1").Count(&active).Error; err != nil || active != int64(len(entries)-2+firstPartyPackages) {
 		t.Fatalf("deleted or disabled seeds returned: %d %v", active, err)
 	}
 }

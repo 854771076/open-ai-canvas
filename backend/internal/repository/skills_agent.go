@@ -66,17 +66,44 @@ func (r *Repository) installedAgentSkills(userID string) *gorm.DB {
 }
 
 func (r *Repository) AgentAutoSkillVersions(userID string, limit int) (map[string]string, error) {
-	var rows []struct{ ID, CurrentVersionID string }
-	err := r.installedAgentSkills(userID).Select("skills.id, skills.current_version_id").
-		Where("TRIM(skills.current_version_id) <> '' AND COALESCE(TRIM(user_skill_states.agent_mode), '') <> ?", model.UserSkillAgentModeManual).
-		Order("COALESCE(user_skill_states.agent_use_count, 0) DESC, skills.sort_weight DESC, user_skill_states.created_at DESC NULLS LAST, skills.id ASC").
-		Limit(limit).Scan(&rows).Error
+	type skillVersionRow struct{ ID, CurrentVersionID string }
+	versions := make(map[string]string, len(model.PlatformGuideSkillIDs))
+	// Public first-party guides are readable by every active user even before
+	// they are added to the personal library. Explicit manual mode still opts a
+	// guide out of automatic discovery; pinning or mentioning keeps it readable.
+	var guides []skillVersionRow
+	err := r.db.Model(&model.Skill{}).
+		Select("skills.id, skills.current_version_id").
+		Where("skills.id IN ? AND skills.owner_id = ? AND skills.source_type = ? AND skills.source = ? AND skills.status = ? AND skills.is_private = ? AND TRIM(skills.current_version_id) <> ''",
+			model.PlatformGuideSkillIDs, model.PlatformGuideOwnerID, model.PlatformGuideSourceType, model.PlatformGuideSkillSource, model.SkillStatusEnabled, false).
+		Where("NOT EXISTS (SELECT 1 FROM user_skill_states guide_states WHERE guide_states.user_id = ? AND guide_states.skill_id = skills.id AND TRIM(COALESCE(guide_states.agent_mode, '')) = ?)", strings.TrimSpace(userID), model.UserSkillAgentModeManual).
+		Order("skills.sort_weight DESC, skills.id ASC").
+		Scan(&guides).Error
 	if err != nil {
 		return nil, err
 	}
-	versions := make(map[string]string, len(rows))
-	for _, row := range rows {
+	for _, row := range guides {
+		if limit > 0 && len(versions) >= limit {
+			return versions, nil
+		}
 		versions[row.ID] = row.CurrentVersionID
+	}
+
+	var installed []skillVersionRow
+	err = r.installedAgentSkills(userID).Select("skills.id, skills.current_version_id").
+		Where("TRIM(skills.current_version_id) <> '' AND COALESCE(TRIM(user_skill_states.agent_mode), '') <> ?", model.UserSkillAgentModeManual).
+		Order("COALESCE(user_skill_states.agent_use_count, 0) DESC, skills.sort_weight DESC, user_skill_states.created_at DESC NULLS LAST, skills.id ASC").
+		Limit(limit).Scan(&installed).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range installed {
+		if limit > 0 && len(versions) >= limit {
+			break
+		}
+		if _, exists := versions[row.ID]; !exists {
+			versions[row.ID] = row.CurrentVersionID
+		}
 	}
 	return versions, nil
 }

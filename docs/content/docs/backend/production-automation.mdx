@@ -18,6 +18,8 @@ title: 短剧自动生产与外部 Agent 接入
 
 点击“复制 Agent 安装提示词”，交给外部 Agent。提示词包含本站 MCP、Skill 清单及安装器地址，要求先识别宿主，再校验包并配置连接。安装器负责受管 Skill 文件的原子安装和更新；宿主 MCP 注册由 Agent 按实际宿主处理，无法自动注册时提供最小手工步骤。安装本身不授权收费生产或自动批准审阅。
 
+安装包同时带有与内置小影同源的三份平台向导（短剧标准制作流程、平台创作向导、导演台使用指南）。生产 MCP 初始化说明也提示先读短剧向导；`prompts/list` 提供 `pixelshort-short-drama-production`、`pixelshort-platform-guide`、`pixelshort-director-desk`，`resources/list` 提供 `pixelshort://guides/short-drama-production`、`pixelshort://guides/platform`、`pixelshort://guides/director-desk`，均复用现有 Bearer 认证。它们只是静态说明，不增加业务工具、权限或预算。生产 MCP 当前不开放画布编辑和导演台工具；外部 Agent 不得声称可通过本 MCP 操作导演台，应说明需由用户在影策导演台或内置小影中办理。详见[平台引导 Skill 与外部 MCP 向导](./agent-guide-skills.mdx)。
+
 Skill 与恢复状态、凭据分开保存。使用隐藏输入或宿主秘密管理配置 Token，不要把凭据发到聊天、写入安装提示词、URL、Skill 或 Git。卸载、退出本地配置不等于撤销服务端授权。
 
 ## HTTP 与 MCP

@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input } from "antd";
-import { ExternalLink, Pencil, PlugZap, Plus, RefreshCw, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { BookOpenCheck, ExternalLink, Pencil, PlugZap, Plus, RefreshCw, Search, ShieldCheck, Trash2 } from "lucide-react";
 
 import { WorkspaceErrorState, WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { useUserStore } from "@/stores/use-user-store";
-import { deleteMCPConnection, deleteMCPTemplate, listMCPConnections, listMCPTemplates, testMCPConnection, type MCPConnection, type MCPManagementScope, type MCPServerTemplate } from "@/services/api/agent-mcp";
+import { deleteMCPConnection, deleteMCPTemplate, listMCPConnections, listMCPTemplates, testMCPConnection, updateMCPUsageGuide, type MCPConnection, type MCPManagementScope, type MCPServerTemplate } from "@/services/api/agent-mcp";
 import { MCPConnectionEditor } from "./mcp-connection-editor";
 import { MCPTemplateEditor } from "./mcp-template-editor";
 import { safeMCPHomepage } from "./mcp-form";
@@ -202,6 +202,19 @@ function MCPManagerContent({ scope, userId, initialTab, onTabChange }: { scope: 
         }
     };
 
+    const updateUsageGuide = async () => {
+        setBusyId("usage-guide");
+        try {
+            const result = await updateMCPUsageGuide(scope);
+            const skipped = result.skippedCount ? `，${result.skippedCount} 位用户暂时无法更新` : "";
+            message.success(scope === "platform" ? `已为 ${result.userCount} 位获授权用户更新《${result.skillName}》${skipped}` : `已更新《${result.skillName}》，下一次对话生效`);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "更新 MCP 使用规范失败");
+        } finally {
+            setBusyId(null);
+        }
+    };
+
     const removeConnection = (connection: MCPConnection) => {
         modal.confirm({
             title: `移除「${connection.name}」？`,
@@ -285,6 +298,11 @@ function MCPManagerContent({ scope, userId, initialTab, onTabChange }: { scope: 
                 />
                 <div className="mcp-manager-actions">
                     <Button size="small" type="text" icon={<RefreshCw className="size-3.5" />} aria-label="刷新 MCP 列表" loading={query.isFetching} onClick={refresh} />
+                    {tab === "connections" && connectionCount > 0 ? (
+                        <Button size="small" icon={<BookOpenCheck className="size-3.5" />} loading={busyId === "usage-guide"} disabled={busyId !== null && busyId !== "usage-guide"} onClick={() => void updateUsageGuide()}>
+                            {admin ? "同步使用规范" : "更新 Skill"}
+                        </Button>
+                    ) : null}
                     {admin && tab === "market" ? (
                         <Button size="small" type="primary" icon={<Plus className="size-3.5" />} disabled={busyId !== null} onClick={() => setTemplateEditor({})}>
                             添加条目

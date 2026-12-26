@@ -31,9 +31,31 @@ func TestProductionSkillPackageIntegrity(t *testing.T) {
 	if len(z.File) < 3 {
 		t.Fatal("missing contract")
 	}
+	files := map[string][]byte{}
 	for _, f := range z.File {
 		if !strings.HasPrefix(f.Name, "pixelshort-production/") || strings.Contains(f.Name, "..") || strings.Contains(f.Name, "test_") || !f.Mode().IsRegular() {
 			t.Fatalf("unsafe package member %s", f.Name)
+		}
+		reader, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var content bytes.Buffer
+		_, copyErr := content.ReadFrom(reader)
+		_ = reader.Close()
+		if copyErr != nil {
+			t.Fatal(copyErr)
+		}
+		files[f.Name] = content.Bytes()
+	}
+	guides := ProductionSkillGuides()
+	if len(guides) != 3 {
+		t.Fatalf("expected three production guides, got %d", len(guides))
+	}
+	for _, guide := range guides {
+		name := "pixelshort-production/guides/" + guide.ID + "/SKILL.md"
+		if string(files[name]) != guide.Content || guide.Content == "" || guide.PromptName == "" || guide.URI == "" {
+			t.Fatalf("production package is missing canonical guide %s", name)
 		}
 	}
 	data[0] ^= 1

@@ -180,7 +180,29 @@ func RegisterProductionRoutes(api *gin.RouterGroup, svc *service.Service) {
 type productionContextKey struct{}
 
 func productionMCP(svc *service.Service) http.Handler {
-	server := mcp.NewServer(&mcp.Implementation{Name: "pixelshort-production", Version: "1"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "pixelshort-production", Version: "1"}, &mcp.ServerOptions{Instructions: service.ProductionMCPInstructions()})
+	for _, item := range service.ProductionSkillGuides() {
+		guide := item
+		server.AddPrompt(&mcp.Prompt{Name: guide.PromptName, Title: guide.Title, Description: guide.Description}, func(context.Context, *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+			return &mcp.GetPromptResult{
+				Description: guide.Description,
+				Messages: []*mcp.PromptMessage{{
+					Role:    mcp.Role("user"),
+					Content: &mcp.TextContent{Text: "以下为影策平台向导原文，用于理解平台流程与能力边界。你在当前 MCP 可用的工具仅以 tools/list 为准，不包含 skill_read_file、previs_* 或 canvas_*；短剧后台生产按已安装的 pixelshort-production Skill 和真实生产工具执行。\n\n" + guide.Content},
+				}},
+			}, nil
+		})
+		server.AddResource(&mcp.Resource{URI: guide.URI, Name: guide.PromptName, Title: guide.Title, Description: guide.Description, MIMEType: "text/markdown", Size: int64(len(guide.Content))}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+			if req == nil || req.Params == nil || req.Params.URI != guide.URI {
+				uri := ""
+				if req != nil && req.Params != nil {
+					uri = req.Params.URI
+				}
+				return nil, mcp.ResourceNotFoundError(uri)
+			}
+			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: guide.URI, MIMEType: "text/markdown", Text: guide.Content}}}, nil
+		})
+	}
 	for _, tool := range service.ProductionToolNames {
 		name := tool
 		server.AddTool(&mcp.Tool{Name: name, Description: "短剧生产业务工具；先查询 production_capabilities。写操作受本人生产授权、额度和幂等约束。", InputSchema: service.ProductionToolSchema(name)}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {

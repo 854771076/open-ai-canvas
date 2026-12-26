@@ -86,6 +86,19 @@ func RegisterMCPRoutes(api *gin.RouterGroup, svc *service.Service) {
 			}
 			ok(c, view)
 		})
+		group.POST("/usage-guide/update", func(c *gin.Context) {
+			actor, err := currentUser(c, svc)
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			result, err := svc.UpdateMCPUsageGuide(actor, admin)
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			ok(c, result)
+		})
 		if !admin {
 			continue
 		}

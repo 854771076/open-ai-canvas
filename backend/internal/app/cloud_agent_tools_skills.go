@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	agenttool "yingce/backend/internal/agent/tool"
+	"yingce/backend/internal/model"
 )
 
 type cloudAgentSkill struct {
@@ -359,7 +360,7 @@ func (s *Service) cloudAgentSkillPoolForSearch(userID string, state *cloudAgentR
 	versionIDs := make([]string, 0, len(entries))
 	usable := entries[:0]
 	for _, entry := range entries {
-		if entry.Installed && entry.VersionID == state.SkillVersions[entry.SkillID] {
+		if (entry.Installed || model.IsPlatformGuideSkillID(entry.SkillID)) && entry.VersionID == state.SkillVersions[entry.SkillID] {
 			usable = append(usable, entry)
 			versionIDs = append(versionIDs, entry.VersionID)
 		}
@@ -393,7 +394,7 @@ func (s *Service) cloudAgentSkillForRead(userID string, state *cloudAgentRuntime
 	if err != nil {
 		return nil, err
 	}
-	if !detail.IsAdded {
+	if !detail.IsAdded && !model.IsPlatformGuideSkillID(id) {
 		return nil, BadAuthRequest("技能已被卸载或停用，本轮不能再读取")
 	}
 	if detail.VersionID != version {
@@ -444,7 +445,7 @@ func (s *Service) cloudAgentReadSkillFile(userID string, state *cloudAgentRuntim
 		if err != nil {
 			return nil, err
 		}
-		if !latest.IsAdded || latest.VersionID != version {
+		if (!latest.IsAdded && !model.IsPlatformGuideSkillID(id)) || latest.VersionID != version {
 			return nil, creationConflict("技能在读取过程中更新或被卸载，本轮不再读取它")
 		}
 		content = file.Content

@@ -69,6 +69,13 @@ export interface MCPConnectionInput {
 
 export type MCPServerTemplateInput = Omit<MCPServerTemplate, "id" | "createdAt" | "updatedAt">;
 
+export interface MCPUsageGuideUpdateResult {
+    skillId: string;
+    skillName: string;
+    userCount: number;
+    skippedCount: number;
+}
+
 function mcpBase(scope: MCPManagementScope) {
     return scope === "platform" ? "/admin/mcp" : "/agent/mcp";
 }
@@ -92,6 +99,10 @@ export function deleteMCPConnection(scope: MCPManagementScope, id: string) {
 
 export function testMCPConnection(scope: MCPManagementScope, id: string) {
     return http.post<MCPConnection>(`${mcpBase(scope)}/connections/${encodeURIComponent(id)}/test`, {}, { timeout: 60_000 });
+}
+
+export function updateMCPUsageGuide(scope: MCPManagementScope) {
+    return http.post<MCPUsageGuideUpdateResult>(`${mcpBase(scope)}/usage-guide/update`, {}, { timeout: 15_000 });
 }
 
 export function saveMCPTemplate(id: string | undefined, input: MCPServerTemplateInput) {

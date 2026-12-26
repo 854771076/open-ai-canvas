@@ -10,6 +10,7 @@
 - [仅浏览器 Agent 部署](content/docs/overview/browser-agent-deployment.mdx)：停用 Node Agent 容器、受管安装与更新、浏览器运行边界。
 - [在线更新与安全回退](content/docs/backend/system-update.mdx)：受管部署条件、安装、备份、迁移和回退。
 - [本地开发](content/docs/backend/local-development.mdx)：宿主机与热更新开发环境。
+- [平台引导 Skill 与外部 MCP 向导](content/docs/backend/agent-guide-skills.mdx)：内置小影默认可读的平台向导、短剧标准流程、导演台入口及外部生产 MCP prompts/resources。
 
 ## 设计沉淀
 

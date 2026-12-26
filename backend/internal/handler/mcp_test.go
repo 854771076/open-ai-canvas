@@ -44,6 +44,9 @@ func TestMCPHTTPAuthenticationOwnershipAndSecretEnvelope(t *testing.T) {
 		}
 	}
 	svc := service.New(repository.New(db), t.TempDir())
+	if err := svc.EnsureBuiltinSkills(); err != nil {
+		t.Fatal(err)
+	}
 	previous := runtimeService
 	ConfigureRuntime(svc)
 	t.Cleanup(func() { ConfigureRuntime(previous) })
@@ -81,6 +84,8 @@ func TestMCPHTTPAuthenticationOwnershipAndSecretEnvelope(t *testing.T) {
 		{"PUT", "/api/agent/mcp/connections/foreign", valid, "mcp-user-session", 404},
 		{"DELETE", "/api/agent/mcp/connections/foreign", "", "mcp-user-session", 404},
 		{"POST", "/api/agent/mcp/connections/foreign/test", "", "mcp-user-session", 404},
+		{"POST", "/api/agent/mcp/usage-guide/update", "", "", 401},
+		{"POST", "/api/admin/mcp/usage-guide/update", "", "mcp-user-session", 403},
 		{"POST", "/api/agent/mcp/connections", strings.TrimSuffix(valid, "}") + `,"userId":"other"}`, "mcp-user-session", 400},
 		{"POST", "/api/agent/mcp/connections", strings.TrimSuffix(valid, "}") + `,"command":"arbitrary-process"}`, "mcp-user-session", 400},
 		{"POST", "/api/agent/mcp/connections", strings.TrimSuffix(valid, "}") + `,"enabled":true}`, "mcp-user-session", 400},
@@ -102,6 +107,13 @@ func TestMCPHTTPAuthenticationOwnershipAndSecretEnvelope(t *testing.T) {
 	var stored model.MCPConnection
 	if err := db.Where("id = ?", saved.Data.ID).First(&stored).Error; err != nil || stored.UserID != "mcp-user" || strings.Contains(stored.ParametersCiphertext, credential) {
 		t.Fatalf("connection owner/encryption invariant failed: owner=%q err=%v", stored.UserID, err)
+	}
+	guide := request("POST", "/api/agent/mcp/usage-guide/update", "", "mcp-user-session", 200)
+	var guideEnvelope struct {
+		Data service.MCPUsageGuideUpdateResult `json:"data"`
+	}
+	if err := json.Unmarshal(guide.Body.Bytes(), &guideEnvelope); err != nil || guideEnvelope.Data.SkillID != model.MCPUsageGuideSkillID || guideEnvelope.Data.UserCount != 1 || guideEnvelope.Data.SkillName == "" {
+		t.Fatalf("invalid usage guide update response: %s", guide.Body.String())
 	}
 	request("DELETE", "/api/agent/mcp/connections/"+saved.Data.ID, "", "mcp-user-session", 200)
 	request("GET", "/api/admin/mcp/connections", "", "mcp-admin-session", 200)

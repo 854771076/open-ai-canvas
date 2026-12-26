@@ -141,6 +141,9 @@ func (r *Repository) CreateTaskWithCreditReservation(task *model.Task, order *mo
 		if err := tx.Create(task).Error; err != nil {
 			return err
 		}
+		if err := repo.syncTaskResourceReferences(task, true); err != nil {
+			return err
+		}
 		if task.Operation == "cloud_agent" && task.ProjectID != "" {
 			repo.canvasChanged(task.UserID, task.ProjectID)
 		}
@@ -169,6 +172,9 @@ func (r *Repository) CreateTaskWithActiveLimit(task *model.Task, activeTaskLimit
 		if err := tx.Create(task).Error; err != nil {
 			return err
 		}
+		if err := repo.syncTaskResourceReferences(task, true); err != nil {
+			return err
+		}
 		if task.Operation == "cloud_agent" && task.ProjectID != "" {
 			repo.canvasChanged(task.UserID, task.ProjectID)
 		}
@@ -180,7 +186,13 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 	var task model.Task
 	taskID := prepared.ID
 	err := r.db.Transaction(func(tx *gorm.DB) error {
-		// 与自动退款保持任务先于账户的锁顺序；重试资格也必须在预扣前确认。
+		// 团队先锁空间，再锁任务和订单，和结算、成员退出保持一致，避免逆序死锁。
+		if teamID, team := model.TeamIDFromContentKey(prepared.UserID); team {
+			if _, err := New(tx).LockTeam(teamID); err != nil {
+				return err
+			}
+		}
+		// 重试资格必须在预扣前确认，任务锁始终先于订单和付款账户。
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&task, "id = ? AND user_id = ?", taskID, userID).Error; err != nil {
 			return err
 		}
@@ -189,8 +201,12 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 		}
 		if task.BillingOrderID != "" {
 			var previous model.BillingOrder
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&previous, "id = ? AND user_id = ? AND task_id = ?", task.BillingOrderID, userID, task.ID).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&previous, "id = ? AND task_id = ?", task.BillingOrderID, task.ID).Error; err != nil {
 				return err
+			}
+			// 团队任务归内容空间，订单归真实付款成员；不能用内容键过滤掉原订单。
+			if previous.UserID != task.UserID && (previous.TeamID == "" || task.UserID != model.TeamContentKey(previous.TeamID) || previous.BillingAccountID != model.TeamMemberCreditAccountID(previous.MembershipID)) {
+				return ErrTeamWalletForbidden
 			}
 			switch previous.Status {
 			case model.BillingStatusSettled, model.BillingStatusRefunded:
@@ -224,6 +240,9 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 			"provider_request_id": "", "poll_stage": "", "next_poll_at": nil,
 			"provider_cancel_status": "", "provider_cancel_error": "", "provider_cancel_attempts": 0,
 			"provider_cancel_requested_at": nil, "provider_cancelled_at": nil, "provider_cancel_next_check_at": nil,
+			// attempts 只统计当前 route run 的领取次数；新 run 必须重新计数，
+			// 否则首次领取就会被 createDirectTaskAttempt 当成旧任务缺少提交记录。
+			"attempts":                  0,
 			"route_run":                 gorm.Expr("route_run + ?", 1),
 			"logical_model_revision_id": prepared.LogicalModelRevisionID, "route_id": prepared.RouteID,
 			"channel_model_id": prepared.ChannelModelID, "input_json": prepared.InputJSON, "protocol_binding_json": prepared.ProtocolBindingJSON,
@@ -244,6 +263,9 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 		}
 		if updated.RowsAffected != 1 {
 			return ErrTaskNotRetryable
+		}
+		if err := New(tx).resyncTaskResourceReferences(taskID); err != nil {
+			return err
 		}
 		if err := tx.Delete(&model.TaskTextDelta{}, "user_id = ? AND task_id = ?", userID, taskID).Error; err != nil {
 			return err

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,8 +63,10 @@ type ProductionRunView struct {
 }
 type ProductionTokenRequest struct {
 	ProductionLimits
-	Name string `json:"name"`
-	Days int    `json:"days"`
+	Name       string                      `json:"name"`
+	Days       int                         `json:"days"`
+	Scopes     []string                    `json:"scopes,omitempty"`
+	Workspaces []ClientMCPWorkspaceRequest `json:"workspaces,omitempty"`
 }
 
 func productionError(status int, reason, message string) error {
@@ -90,6 +93,9 @@ func (s *Service) productionUser(p *ProductionPrincipal, write bool) (*model.Use
 		if e != nil || c.UserID != u.ID || c.RevokedAt != nil || !c.ExpiresAt.After(time.Now()) {
 			return nil, Unauthorized("生产授权已失效")
 		}
+		if write && !slices.Contains(productionCredentialScopes(c), "production") {
+			return nil, Forbidden("凭据未授权短剧生产")
+		}
 	}
 	if write {
 		if !productionEnabled() {
@@ -108,10 +114,7 @@ func validateProductionLimits(l ProductionLimits) error {
 	return nil
 }
 func (s *Service) CreateProductionToken(userID string, req ProductionTokenRequest) (map[string]any, error) {
-	if _, err := s.productionUser(&ProductionPrincipal{UserID: userID}, true); err != nil {
-		return nil, err
-	}
-	if err := validateProductionLimits(req.ProductionLimits); err != nil {
+	if err := s.validateClientMCPAuthorization(userID, &req); err != nil {
 		return nil, err
 	}
 	req.Name = strings.TrimSpace(req.Name)
@@ -133,12 +136,31 @@ func (s *Service) CreateProductionToken(userID string, req ProductionTokenReques
 	hash := sha256.Sum256([]byte(token))
 	now := time.Now()
 	c := model.ProductionCredential{ID: newID(), UserID: userID, Name: req.Name, TokenHash: hex.EncodeToString(hash[:]), BudgetMicrocredits: req.BudgetMicrocredits, MaxTasks: req.MaxTasks, MaxVideoSeconds: req.MaxVideoSeconds, ExpiresAt: now.Add(time.Duration(req.Days) * 24 * time.Hour), CreatedAt: now, UpdatedAt: now}
-	if err = s.repo.CreateProductionCredential(&c); err != nil {
+	c.ScopesJSON = assistantJSON(req.Scopes)
+	if err = s.repo.Transaction(func(repo *repository.Repository) error {
+		if err := repo.LockProductionOwner(userID); err != nil {
+			return err
+		}
+		items, err := repo.ProductionCredentials(userID)
+		if err != nil {
+			return err
+		}
+		if len(items) >= 50 {
+			return BadAuthRequest("生产凭据已达到 50 条上限")
+		}
+		if err := repo.CreateProductionCredential(&c); err != nil {
+			return err
+		}
+		return createClientMCPGrants(repo, c.ID, req.Workspaces)
+	}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"credential": c, "token": token}, nil
 }
 func (s *Service) AuthenticateProduction(token string) (*ProductionPrincipal, error) {
+	if strings.HasPrefix(token, "pspa_") {
+		return s.authenticateProductionOAuth(token)
+	}
 	if !strings.HasPrefix(token, "psp_") || len(token) != 68 {
 		return nil, Unauthorized("无效生产 Token")
 	}
@@ -155,7 +177,18 @@ func (s *Service) ProductionTokens(userID string) ([]model.ProductionCredential,
 	if _, err := s.productionUser(&ProductionPrincipal{UserID: userID}, false); err != nil {
 		return nil, err
 	}
-	return s.repo.ProductionCredentials(userID)
+	items, err := s.repo.ProductionCredentials(userID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Scopes = productionCredentialScopes(&items[i])
+		items[i].Workspaces, err = s.repo.ClientMCPGrants(items[i].ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
 }
 func (s *Service) RevokeProductionToken(userID, id string) error {
 	if _, err := s.productionUser(&ProductionPrincipal{UserID: userID}, false); err != nil {
@@ -544,6 +577,9 @@ func (s *Service) ControlProduction(p *ProductionPrincipal, id, action string, r
 			return err
 		}
 		if action == "retry" {
+			if err := retryProductionFailedTextTasks(repo, run.UserID, run.ProjectID); err != nil {
+				return err
+			}
 			// 复用本站现有重试策略；运行状态与控制回执仍与重试同事务提交。
 			txService := &Service{repo: repo, dataDir: s.dataDir}
 			_, err := txService.RetryFailedDrama(p.UserID, run.ProjectID, "all")
@@ -556,6 +592,45 @@ func (s *Service) ControlProduction(p *ProductionPrincipal, id, action string, r
 	}
 	s.wakeDramaScheduler()
 	return s.GetProduction(p, id)
+}
+
+// 显式重试才为终态失败的文本任务重新排队；成功产物继续复用，视频不在此处重提。
+func retryProductionFailedTextTasks(repo *repository.Repository, userID, projectID string) error {
+	jobs, err := repo.DramaJobsByStatus(projectID, model.DramaJobFailed)
+	if err != nil {
+		return err
+	}
+	taskIDs := make([]string, 0, len(jobs))
+	seen := make(map[string]struct{}, len(jobs))
+	for _, job := range jobs {
+		if job.TaskID == "" {
+			continue
+		}
+		if _, exists := seen[job.TaskID]; !exists {
+			seen[job.TaskID] = struct{}{}
+			taskIDs = append(taskIDs, job.TaskID)
+		}
+	}
+	tasks, err := repo.TaskStatusesForUser(userID, taskIDs)
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		if job.TaskID == "" {
+			continue
+		}
+		task, exists := tasks[job.TaskID]
+		if !exists {
+			return gorm.ErrRecordNotFound
+		}
+		if task.ProjectID != projectID || task.Type != "canvas_text" || (task.Status != model.TaskStatusFailed && task.Status != model.TaskStatusCancelled) {
+			continue
+		}
+		if _, err = repo.RequeueDramaJobForNewTask(projectID, job.ID, job.TaskID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) CreateProductionInput(p *ProductionPrincipal, name, text string) (map[string]any, error) {
@@ -631,7 +706,7 @@ func (s *Service) ProductionCapabilities(p *ProductionPrincipal) (map[string]any
 		return nil, err
 	}
 	request := CreateDramaRequest{Settings: DramaSettings{Models: catalog.Defaults}.normalized()}
-	return map[string]any{"apiVersion": 1, "enabled": enabled, "reason": reason, "authMethods": []string{"bearer"}, "scope": "personal", "automaticFinal": true, "canvasDelivery": true, "maxChaptersPerRun": 100, "maxTasks": 5000, "maxVideoSeconds": 36000, "renderReady": ready, "inputs": []string{"text", "chapters"}, "output": "mp4", "limitsAccounting": "conservative_submission_quotes", "amend": false, "models": catalog, "defaultRequest": request}, nil
+	return map[string]any{"apiVersion": 1, "enabled": enabled, "reason": reason, "authMethods": []string{"oauth", "bearer"}, "scope": "personal", "automaticFinal": true, "canvasDelivery": true, "maxChaptersPerRun": 100, "maxTasks": 5000, "maxVideoSeconds": 36000, "renderReady": ready, "inputs": []string{"text", "chapters"}, "output": "mp4", "limitsAccounting": "conservative_submission_quotes", "amend": false, "models": catalog, "defaultRequest": request}, nil
 }
 
 // guardProductionEdit 约束已有手工写入口，避免修改冻结输入后仍借原自动运行继续收费。

@@ -5,6 +5,14 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
+## 画布双模式迁移
+
+- `internal/canvastransfer/`：统一清单、依赖闭包、敏感信息清理、身份重写、ZIP 校验与画布合并。
+- `internal/app/canvas_transfer_*.go`：权威快照、领取凭证、会话恢复、文件上传、原子提交及取消；`handler/canvas_transfer.go` 注册个人与团队空间接口，service 保持别名出口。
+- `internal/repository/resource_object.go`、`resource_transfer.go`、`database/resource_objects.go`：平台对象映射、账号副本、保留引用和回收竞争保护；Schema 127、128 登记对象与迁移会话。
+- `web/src/services/canvas-transfer.ts`、`canvas-transfer-drawings.ts`：包识别、旧 ZIP 转换、绘图附件、上传恢复及真实服务端写入；`components/canvas/canvas-transfer-dialogs.tsx` 提供列表和编辑器统一入口。
+- `web/src/lib/canvas/canvas-transfer-history.ts`：合并导入的节点、导演戏段和时间线撤销分组，保留已登记资产。
+
 ## 世界引擎导演工作流
 
 - `cloud_agent_previs_director_actor_travel.go` 将世界人偶的`actor_travel`写入原生路径和位移主数据：按源时间替换区间内源点及重叠姿态，保留路径片段与其他表演；候选副本通过完整校验后提交。`Waypoint.segmentEasing`显式定义直线出段及缓动，公共位置、朝向、步频与路程求值器和Go采样保持一致；连贯曲线允许局部精确闪现，人工走位页可继续编辑或直接清除单段覆盖，切换全局连贯插值也会清除覆盖。`DIRECTOR_ACTOR_TRAVEL=1`浏览器验收覆盖正式存储交接、重复源段、终点续改、撤销、保存重开和资源稳定。
@@ -87,7 +95,12 @@ description: 从产品功能快速定位主要代码入口
 
 ## 浏览器 Agent 执行与失败上报
 
+- 团队任务后续操作：`app/team_task_actions.go` 按原发起成员授权；`task_lifecycle.go` 保留成员付款及原费用上限；`team_task_content.go` 核验恢复订单与共享节点来源，不扩展个人任务或会话 API。
+
 - 后台开关：`internal/platform/runtime_policy.go`、`pages/admin/settings/runtime-policy-settings-page.tsx`；能力与创建：`internal/handler/agent.go`、`internal/app/cloud_agent.go`、`services/api/agent.ts`。
+- 团队画布个人 Agent：`app/cloud_agent_access.go` 校验团队功能开关，`repository/agent_canvas_access.go` 复用有效团队成员查询；`repository/cloud_agent_canvas.go` 按共享画布串行准入。会话与账单保留真实成员 ID，前端个人 Agent/技能路径在 `lib/workspace-routes.ts` 放行。
+- 团队任务分流：`app/team_task.go` 和 `task_creation.go` 固定发起成员、内容空间与计费来源，普通成员扣团队额度，公司账号沿用个人凭据；`team_task_content.go`、媒体存储及素材登记路径分离真实模型身份和团队产物归属，任务完成压缩保留 `workspace`。
+- 团队资源删除：`repository/resource_reference.go` 同时读取团队内容任务与成员 Agent 的可信 `workspace` 引用及有效资源租约，对私有 Agent 任务仅返回通用来源标题。
 - 执行协议与恢复：`internal/app/browser_agent.go`、`internal/handler/browser_agent.go`、`internal/app/cloud_agent_pi_coordinator.go`；现有模型、工具和压缩执行器保留。
 - 浏览器：`services/agent/browser-agent.worker.ts`、`browser-agent-loop.ts`、`browser-agent-host.ts`，由 `components/layout/client-root-init.tsx` 管理登录生命周期。
 - 日志：`services/diagnostics/browser-agent-failures.ts` 与 `browser-agent-failure-queue.ts`；后端 `internal/app/client_failure.go`、`internal/repository/client_failure.go`、`internal/model/client_failure.go`，Yingce migration 5 建表。
@@ -267,6 +280,7 @@ description: 从产品功能快速定位主要代码入口
 - 后台编辑：`web/src/pages/admin/settings/components/update-announcement-editor.tsx`；版本、排序与草稿校验：`web/src/lib/update-announcement.ts`。
 - 统一入口与弹窗：`web/src/components/layout/app-changelog-modal.tsx`、`app-changelog-dialog.tsx`；图文视频展示：`update-announcement-content.tsx`。
 - 服务端持久化、校验、公开投影及媒体访问：`backend/internal/app/appearance_updates.go` 与 `appearance.go`；HTTP 边界：`backend/internal/handler/appearance.go`。
+- 首页 SEO 与图标：`backend/internal/handler/site_index.go` 渲染 `/` 与 `/index.html`（替换 `web/index.html` 的 `site-metadata` 标记块）并输出 `/brand-icon`；`handler/site_metadata.go` 生成 `robots.txt` / `sitemap.xml`。静态模板与内置图标在 `web/index.html`、`web/public/favicon*`、`web/public/apple-touch-icon.png`，nginx 代理与静态回落在 `nginx.conf`。
 
 ## 画布 Agent 界面与底部工具条
 
@@ -509,6 +523,12 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 
 `backend/internal/app/media_transport.go` 管理渠道策略的事务保存、配置继承和请求兼容校验；`provider_media_hydration.go` 按图片、视频、音频分别准备归属校验后的签名 URL 或 Base64。`web/src/pages/admin/components/media-transport-fields.tsx` 提供渠道默认及模型覆盖的共同设置控件。
 ## 短剧自动生产
+
+生产 OAuth 入口在 `handler/production_oauth.go`，与 `cmd/server/main.go` 注册的生产 `.well-known` 元数据配合；`app/production_oauth.go` 校验客户端、PKCE、资源与本人有限授权，兑换和刷新始终关联同一 `ProductionCredential`。`repository/production_oauth.go` 持久化独立客户端、授权码和轮换凭据，Schema 133 及迁移工具登记新增表。前端 `pages/settings/production-consent.tsx` 与 `client-mcp-access.tsx` 提供权限、空间和额度确认，`production-capability-map.tsx` 说明 MCP、配套 Skill 与创作流程。配套脚本 `production_skill/scripts/pixelshort_production.py` 提供 login、画布 call 与自动刷新。
+
+客户端画布目录和分派在 `app/client_mcp.go`，授权边界在 `client_mcp_auth.go`；画布改名、删除及资源绑定位于 `client_mcp_canvas.go`，文本预检位于 `client_mcp_text.go`，媒体预检、单次启动、任务查询与结果回写位于 `client_mcp_media.go`。适配器复用站内 Agent 工具注册表及画布／任务／团队业务，不向外暴露任意服务调用。`repository/client_mcp.go` 将空间额度、任务与回执原子提交，预检和回执复用 MCP 存储账本。任务输出登记会补写原画布，查询可重试补写原结果，不重新调用模型。
+
+外部媒体来源确认在 `app/client_mcp_source.go`，持久化与配额维护在 `repository/client_mcp_source.go`；`handler/production_source.go` 只接受本人浏览器同源确认。设置页 `production-media-source.tsx` 展示候选并显式提交选择，客户端仍使用原 `canvas_media_preview` 继续报价，不新增可供 Agent 自动批准来源的工具。
 
 普通用户生产 HTTP/MCP 位于 `handler/production.go`，通过 service 别名进入 app 的共用生产合同。`app/production.go` 负责有限授权、预览、启动与控制；`production_call.go` / `production_schema.go` 负责工具分派和发现；`production_render.go` / `production_canvas.go` 负责服务端合成及稳定画布回填；`production_skill.go` 嵌入并分发无凭据 Skill 包。持久化及原子准入位于 `repository/production.go`，调度复用短剧任务与现有计费。客户端页面在项目创建页和设置生产接入页，业务请求统一使用 `services/api/production.ts`。使用边界见[自动生产与接入](production-automation.mdx)。
 

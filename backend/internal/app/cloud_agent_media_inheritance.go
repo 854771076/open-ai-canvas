@@ -62,7 +62,7 @@ func (s *Service) resolveCloudAgentMediaSource(run *model.CloudAgentExecution, s
 	if a.InheritFromNodeID != "" || call.Function.Name != "generate_media" {
 		return nil
 	}
-	canvas, err := s.repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+	canvas, err := cloudAgentCanvas(s.repo, run.UserID, state.Request.CanvasID)
 	if err != nil {
 		return err
 	}
@@ -95,7 +95,7 @@ func (s *Service) resolveCloudAgentMediaSource(run *model.CloudAgentExecution, s
 		if taskID == "" {
 			continue
 		}
-		task, err := s.repo.TaskForUser(run.UserID, taskID)
+		task, err := cloudAgentCanvasMediaTask(s.repo, run.UserID, canvas, taskID)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			continue
 		}
@@ -222,7 +222,7 @@ func (s *Service) inheritCloudAgentMediaConfiguration(userID, canvasID string, a
 	fail := func() error {
 		return cloudAgentFieldError("inheritFromNodeId", "invalid_value", "版本来源须为当前画布同类型的已完成生成节点，且原任务及引用仍可验证；请重新读取画布，不要省略来源后重试")
 	}
-	canvas, err := s.repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(s.repo, userID, canvasID)
 	if err != nil {
 		return err
 	}
@@ -255,7 +255,7 @@ func (s *Service) inheritCloudAgentMediaConfiguration(userID, canvasID string, a
 	if a.InheritanceTaskID != "" && taskID != a.InheritanceTaskID {
 		return cloudAgentFieldError("inheritFromNodeId", "conflict", "确认期间原节点已切换生成版本，请重新确认来源；未提交生成任务")
 	}
-	task, err := s.repo.TaskForUser(userID, taskID)
+	task, err := cloudAgentCanvasMediaTask(s.repo, userID, canvas, taskID)
 	if err != nil || task.ProjectID != canvasID || task.Type != "canvas_"+a.Mode || task.Status != model.TaskStatusSucceeded {
 		return fail()
 	}

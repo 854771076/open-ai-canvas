@@ -4,20 +4,23 @@ import "time"
 
 // ProductionCredential 的额度是累计委托上限，创建新运行不会重置；只持久化令牌摘要。
 type ProductionCredential struct {
-	ID                    string     `json:"id" gorm:"primaryKey;size:36"`
-	UserID                string     `json:"-" gorm:"index;size:36"`
-	Name                  string     `json:"name" gorm:"size:80"`
-	TokenHash             string     `json:"-" gorm:"uniqueIndex;size:64"`
-	BudgetMicrocredits    int64      `json:"budgetMicrocredits"`
-	MaxTasks              int64      `json:"maxTasks"`
-	MaxVideoSeconds       int64      `json:"maxVideoSeconds"`
-	CommittedMicrocredits int64      `json:"committedMicrocredits"`
-	TasksUsed             int64      `json:"tasksUsed"`
-	VideoSecondsUsed      int64      `json:"videoSecondsUsed"`
-	ExpiresAt             time.Time  `json:"expiresAt"`
-	RevokedAt             *time.Time `json:"revokedAt,omitempty"`
-	CreatedAt             time.Time  `json:"createdAt"`
-	UpdatedAt             time.Time  `json:"updatedAt"`
+	ID                    string                    `json:"id" gorm:"primaryKey;size:36"`
+	UserID                string                    `json:"-" gorm:"index;size:36"`
+	Name                  string                    `json:"name" gorm:"size:80"`
+	TokenHash             string                    `json:"-" gorm:"uniqueIndex;size:64"`
+	ScopesJSON            string                    `json:"-" gorm:"type:text"`
+	Scopes                []string                  `json:"scopes" gorm:"-"`
+	Workspaces            []ClientMCPWorkspaceGrant `json:"workspaces,omitempty" gorm:"-"`
+	BudgetMicrocredits    int64                     `json:"budgetMicrocredits"`
+	MaxTasks              int64                     `json:"maxTasks"`
+	MaxVideoSeconds       int64                     `json:"maxVideoSeconds"`
+	CommittedMicrocredits int64                     `json:"committedMicrocredits"`
+	TasksUsed             int64                     `json:"tasksUsed"`
+	VideoSecondsUsed      int64                     `json:"videoSecondsUsed"`
+	ExpiresAt             time.Time                 `json:"expiresAt"`
+	RevokedAt             *time.Time                `json:"revokedAt,omitempty"`
+	CreatedAt             time.Time                 `json:"createdAt"`
+	UpdatedAt             time.Time                 `json:"updatedAt"`
 }
 
 // ProductionPreview 冻结经过校验的请求，启动只接受该快照，避免客户端换参数复用授权。

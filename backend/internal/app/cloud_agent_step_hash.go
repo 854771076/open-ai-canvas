@@ -53,7 +53,7 @@ func (s *Service) cloudAgentRefreshStepSnapshotHash(run *model.CloudAgentExecuti
 	if err := json.Unmarshal([]byte(call.Function.Arguments), &current); err != nil {
 		return call
 	}
-	canvas, err := s.repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+	canvas, err := cloudAgentCanvas(s.repo, run.UserID, state.Request.CanvasID)
 	if err != nil {
 		return call
 	}

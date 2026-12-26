@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
 
@@ -24,6 +25,15 @@ func cloudAgentHandleCanvasPreflight(repo *repository.Repository, userID string,
 		return nil, BadAuthRequest("体检服务不可用")
 	}
 	s := services[0]
+	run, err := repo.CloudAgent(userID, state.RuntimeRunID)
+	if err != nil {
+		return nil, err
+	}
+	return cloudAgentCanvasPreflight(repo, userID, state, call, s, run)
+}
+
+// 外部 MCP 与站内 Agent 共用只读准入体检；调用方提供已校验的执行身份，不为报价创建站内运行记录。
+func cloudAgentCanvasPreflight(repo *repository.Repository, userID string, state *cloudAgentRuntime, call cloudAgentCall, s *Service, run *model.CloudAgentExecution) (any, error) {
 	args, err := decodeCloudAgentMediaBatchArgs(call.Function.Arguments)
 	if err != nil {
 		return nil, err
@@ -31,7 +41,7 @@ func cloudAgentHandleCanvasPreflight(repo *repository.Repository, userID string,
 	if err := applyCloudAgentMediaDefaultsToBatchArgs(&args, state, call.Function.Arguments); err != nil {
 		return nil, err
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, state.Request.CanvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, state.Request.CanvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -47,10 +57,6 @@ func cloudAgentHandleCanvasPreflight(repo *repository.Repository, userID string,
 	if !withModel && state.ProductionDefaults != nil {
 		defaults := state.ProductionDefaults.ForMode(args.Mode)
 		withModel = defaults != nil && defaults.ModelSelection != nil
-	}
-	run, err := repo.CloudAgent(userID, state.RuntimeRunID)
-	if err != nil {
-		return nil, err
 	}
 	probe := cloudAgentMediaBatchProbeState(state)
 	items := make([]map[string]any, 0, len(args.Items))

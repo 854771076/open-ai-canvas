@@ -3,7 +3,7 @@ import { workspaceTeamId } from "./workspace-routes";
 
 /** Skill usage requires a loaded, active account; content management is administrator-only. */
 export function hasSkillLibraryAccess(state = useUserStore.getState()) {
-    return !workspaceTeamId && state.hydrated && Boolean(state.user?.id) && state.user?.status === "active";
+    return state.hydrated && Boolean(state.user?.id) && state.user?.status === "active";
 }
 
 export function useSkillLibraryAccess() {
@@ -11,7 +11,7 @@ export function useSkillLibraryAccess() {
 }
 
 export function hasSkillAdministrationAccess(state = useUserStore.getState()) {
-    return hasSkillLibraryAccess(state) && state.user?.role === "admin";
+    return !workspaceTeamId && hasSkillLibraryAccess(state) && state.user?.role === "admin";
 }
 
 export function useSkillAdministrationAccess() {

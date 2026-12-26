@@ -92,7 +92,7 @@ func cloudAgentToolScope(req CloudAgentRequest, profile bool) agenttool.Scope {
 		// 页面控件工具仍由 RequiresWorkspacePageContext 单独收紧，短剧对象工具
 		// 仍由 RequiresDramaPageContext 单独收紧。这样首页、画布外的对话也能
 		// 创建作品、创建画布或请求返回首页，同时不会获得一个不存在的页面控件上下文。
-		Workspace:            true,
+		Workspace:            !req.TeamCanvas,
 		WorkspacePageID:      workspacePageID,
 		WorkspacePageContext: boundPage,
 		WorkspaceAdmin:       req.WorkspaceAdmin,

@@ -7,7 +7,7 @@ import { App } from "antd";
 import { buildNodeGenerationContext, hydrateNodeGenerationContext } from "@/components/canvas/canvas-node-generation";
 import { nodeGenerationPrompt, resolveGenerationSelection } from "@/lib/canvas/generation-contract";
 import { mediaToolForOperation } from "@/lib/canvas/media-tool-contract";
-import { imageLayerProviderMetadata, layerDecompositionConfig, supportsExperimentalLayerExtraction, supportsLayerDecomposition } from "@/lib/canvas/canvas-image-layers";
+import { imageLayerProviderMetadata, layeredGenerationCapability, layerDecompositionConfig, parseLayeredGenerationMetadata, supportsExperimentalLayerExtraction, supportsLayerDecomposition } from "@/lib/canvas/canvas-image-layers";
 import { imageLayerOutputSize, imageLayerRemovalPrompt } from "@/lib/canvas/canvas-image-layer-plan";
 import { extractImageLayerFromSource } from "@/services/canvas-image-layer-source";
 import { buildSourceImageLayerNodeResult } from "@/lib/canvas/canvas-generation-task-sync";
@@ -380,6 +380,18 @@ export function useCanvasGenerationRetry({
                 message.error(translate("canvasPage.retry.layerProtocolMissing"));
                 return;
             }
+            const retryLayeredGeneration = (() => {
+                if (!node.metadata?.layeredGeneration?.enabled) return undefined;
+                try {
+                    const parsed = parseLayeredGenerationMetadata(node.metadata.layeredGeneration, layeredGenerationCapability(generationConfig, generationConfig.model));
+                    if (!parsed) return undefined;
+                    return { enabled: true as const, ...parsed };
+                } catch (error) {
+                    message.error(error instanceof Error ? error.message : "当前模型未启用分层生成，无法重试");
+                    return null;
+                }
+            })();
+            if (retryLayeredGeneration === null) return;
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
                 navigateToSettings({ continueCreation: true });
                 return;
@@ -425,7 +437,7 @@ export function useCanvasGenerationRetry({
                 }
             }
             const prompt = (context?.characterReferences.length ? context.prompt : savedImageMetadata?.prompt || context?.prompt || "").trim();
-            if (!prompt) {
+            if (!prompt && !generationConfig.videoDraftMode) {
                 message.warning(translate("canvasPage.retry.promptMissing"));
                 return;
             }
@@ -570,6 +582,7 @@ export function useCanvasGenerationRetry({
                                           generateAudio: generationConfig.videoGenerateAudio,
                                           watermark: generationConfig.videoWatermark,
                                           ...videoGenerationMetadata,
+                                          ...(generationConfig.videoDraftMode ? { videoDraftStage: "draft_generating" as const, videoDraftSourceTaskId: undefined, videoDraftResolution: undefined, videoDraftError: undefined } : {}),
                                           ...styleMetadata,
                                           ...skillMetadata,
                                           references: videoContext ? generationReferenceUrls(videoContext) : item.metadata?.references,
@@ -710,6 +723,7 @@ export function useCanvasGenerationRetry({
                         retry: true,
                         sourceNodeId: sourceNode.id,
                         layerDecomposition: Boolean(node.metadata?.layerDecomposition),
+                        ...(retryLayeredGeneration ? { layeredGeneration: retryLayeredGeneration } : {}),
                         resolvedCharacterVersions: context?.resolvedCharacterVersions || [],
                         promptTemplateOperation: node.metadata?.promptTemplateOperation,
                         promptTemplateVariables: node.metadata?.promptTemplateVariables,

@@ -26,8 +26,8 @@ export function ProductionGuide({ open, onClose, setup }: { open: boolean; onClo
                         <li>
                             <KeyRound aria-hidden />
                             <div>
-                                <strong>创建有限授权</strong>
-                                <p>设置积分、任务数、视频秒数与有效期。Token 只展示一次，请保存在宿主的安全凭据配置中，不要发到聊天里。</p>
+                                <strong>浏览器授权</strong>
+                                <p>让 Agent 发起客户端登录，在浏览器登录本站，确认累计积分、任务数、视频秒数与有效期。凭据自动回传，无需复制 Token。</p>
                             </div>
                         </li>
                         <li>
@@ -50,7 +50,7 @@ export function ProductionGuide({ open, onClose, setup }: { open: boolean; onClo
                         </div>
                         <div>
                             <dt>认证方式</dt>
-                            <dd>有限生产 Bearer Token，当前不提供 MCP OAuth。</dd>
+                            <dd>优先浏览器 OAuth + PKCE。客户端不支持时，返回本页「有限生产授权 → 创建生产 Token」使用手动方式。添加地址后仍需执行客户端登录；到期后重新授权。</dd>
                         </div>
                         {setup?.skillUrl && (
                             <div>
@@ -75,6 +75,12 @@ export function ProductionGuide({ open, onClose, setup }: { open: boolean; onClo
                     </dl>
                 </section>
                 <section>
+                    <h3>配套 Skill 与 MCP 有什么区别？</h3>
+                    <p>MCP 提供 10 个可直接调用的生产工具；pixelshort-production Skill 提供操作流程、预算和恢复规则，以及 Python 标准库客户端，两者一起安装。</p>
+                    <p>配套客户端支持 login、status、故事提交、预检、启动、进度与事件查询、控制、审阅、产物下载，以及 version/update。MCP 与脚本各自保存凭据；优先使用 MCP，需要 REST 时再单独运行脚本 login。</p>
+                    <p>MCP 是远程服务连接，下载的是配套 Skill 包，不需要在本机运行生产服务器。</p>
+                </section>
+                <section>
                     <h3>可调用的 10 个工具</h3>
                     <p className="production-muted">精确参数以本站 MCP 的 tools/list 为准。</p>
                     {toolGroups.map((group) => (
@@ -84,6 +90,16 @@ export function ProductionGuide({ open, onClose, setup }: { open: boolean; onClo
                             <p>{group.description}</p>
                         </div>
                     ))}
+                </section>
+                <section>
+                    <h3>个人和团队画布</h3>
+                    <p>先调用 client_capabilities 与 client_workspaces 发现有效授权。画布工具明确传 workspaceId（personal 或团队 ID）和 canvasId，将业务字段放在 arguments。旧生产 Token 不会自动获得画布权限。</p>
+                    <p>支持画布列表、创建、改名、删除预览和确认；节点读取、结构化编辑、连线、排列、分镜、角色卡、批量表和看板；当前空间素材、资源信息、下载和资源节点绑定。</p>
+                    <p>
+                        用 canvas_model_list 查询文本／图片／视频／音频系统模型；canvas_text_preview 或 canvas_media_preview 只预检报价，canvas_media_start 按冻结身份开工。通过 canvas_task_get/events/cancel
+                        跟进；重复提交不会创建第二条任务。每个空间分别累计额度，团队任务仍由真实成员的团队账户付款。
+                    </p>
+                    <p>导演实时预演、绘图渲染与浏览器导出仍需浏览器交接。团队自动短剧生产尚未开放，不能将个人生产请求指向团队空间。</p>
                 </section>
                 <section className="production-guide-note">
                     <BookOpen aria-hidden />

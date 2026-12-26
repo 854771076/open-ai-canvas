@@ -50,7 +50,7 @@ import {
     UsersRound,
     Wand2,
 } from "lucide-react";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { createContext, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 
 import { AppChangelogButton } from "@/components/layout/app-changelog-modal";
@@ -65,8 +65,8 @@ import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { getIsolatedAdminAntTheme } from "../theme/admin-ant-theme";
 import { AdminTooltip } from "../ui/controls";
 import { AdminGlobalSearch } from "./admin-global-search";
+import type { AdminSearchEntry } from "../lib/navigation-search";
 import { AdminDensityProvider, useAdminDensity } from "./admin-density";
-import { preloadAdminPages } from "../admin-page-loader";
 import "@/styles/admin-ui.css";
 import "../theme/admin-tokens.css";
 import "../theme/admin-chrome.css";
@@ -84,6 +84,8 @@ type AdminNavigationItem = {
 type AdminNavigationGroup = { key: string; label: string; items: AdminNavigationItem[] };
 
 // 一个页面一个入口，按管理员的工作对象分组：先看运行状况，再处理用户与钱，再管模型供给，最后是低频的平台配置。
+const AdminSearchEntriesContext = createContext<readonly AdminSearchEntry[]>([]);
+
 const adminNavigation: AdminNavigationGroup[] = [
     {
         key: "overview",
@@ -156,8 +158,10 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/settings/appearance", keywords: "站点 外观 品牌 主题 Logo 皮肤", label: "站点及外观", shortLabel: "外观", icon: <Palette className="size-4" /> },
             { path: "/admin/settings/features", keywords: "功能 开关 开放", label: "功能开放", shortLabel: "功能", icon: <ToggleLeft className="size-4" /> },
             { path: "/admin/settings/access", keywords: "登录 注册 验证码 认证", label: "登录与注册", shortLabel: "注册", icon: <ShieldCheck className="size-4" /> },
+            { path: "/admin/settings/sms", keywords: "短信 阿里云 腾讯云 手机号 认证策略", label: "短信与验证码", shortLabel: "短信", icon: <KeyRound className="size-4" /> },
             { path: "/admin/settings/email", keywords: "邮件 SMTP 发信 邮箱", label: "邮件服务", shortLabel: "邮件", icon: <Mail className="size-4" /> },
             { path: "/admin/settings/storage", keywords: "存储 OSS S3 对象存储 上传", label: "存储服务", shortLabel: "存储", icon: <HardDrive className="size-4" /> },
+            { path: "/admin/settings/database-backup", keywords: "数据库 备份 定时 恢复 密钥", label: "数据库备份", shortLabel: "备份", icon: <Database className="size-4" /> },
             { path: "/admin/settings/runtime-policy", keywords: "资源 策略 并发 限流 配额 worker", label: "资源与策略", shortLabel: "策略", icon: <Settings2 className="size-4" /> },
             { path: "/admin/settings/ark-private-assets", keywords: "方舟 素材库 火山", label: "方舟素材库", shortLabel: "方舟", icon: <CloudUpload className="size-4" /> },
             { path: "/admin/settings/third-party", keywords: "第三方 参数 配置 密钥 LibTV", label: "第三方参数配置", shortLabel: "三方", icon: <KeyRound className="size-4" /> },
@@ -221,11 +225,6 @@ function AdminShellLayout() {
     const [collapsed, setCollapsed] = useState(readWorkspaceSidebarCollapsed);
     const dark = useThemeStore((state) => state.theme === "dark");
 
-    // 进入后台后空闲预取其他页面代码，切换菜单时不再出现加载白屏。
-    useEffect(() => {
-        preloadAdminPages();
-    }, []);
-
     useEffect(() => {
         document.body.classList.add("admin-overlays");
         return () => document.body.classList.remove("admin-overlays");
@@ -281,20 +280,19 @@ function AdminShellLayout() {
                             ) : null}
                         </div>
                     </aside>
-                    <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                    <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                         <MobileAdminNavigation />
-                        <div className="admin-global-search-bar">
-                            <AdminGlobalSearch entries={searchEntries} />
-                        </div>
-                        <Suspense
-                            fallback={
-                                <div className="p-8 text-sm" role="status">
-                                    正在加载管理页面…
-                                </div>
-                            }
-                        >
-                            <Outlet />
-                        </Suspense>
+                        <AdminSearchEntriesContext.Provider value={searchEntries}>
+                            <Suspense
+                                fallback={
+                                    <div className="p-8 text-sm" role="status">
+                                        正在加载管理页面…
+                                    </div>
+                                }
+                            >
+                                <Outlet />
+                            </Suspense>
+                        </AdminSearchEntriesContext.Provider>
                     </section>
                 </main>
             </AppFeedbackProvider>
@@ -321,11 +319,12 @@ export function AdminPageFrame({
 }) {
     const location = useLocation();
     const current = findAdminNavigation(location.pathname);
+    const searchEntries = useContext(AdminSearchEntriesContext);
 
     return (
         <div className={cn("admin-page-root", scroll && "admin-page-root-scrollable", className)}>
             <div className={cn("admin-page-frame", scroll && "admin-page-frame-scrollable")}>
-                <header className="admin-page-header flex shrink-0 flex-col sm:flex-row sm:items-center sm:justify-between">
+                <header className="admin-page-header flex shrink-0 flex-col lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex min-w-0 items-center gap-2">
                         {back ? (
                             <AdminTooltip title={back.label}>
@@ -359,6 +358,7 @@ export function AdminPageFrame({
                         {actions}
                         <AdminDensityButton />
                         <AdminThemeButton />
+                        {searchEntries.length ? <AdminGlobalSearch entries={searchEntries} /> : null}
                     </div>
                 </header>
                 {children}

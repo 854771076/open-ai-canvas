@@ -207,7 +207,15 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		return err
 	}
 	if task.ProviderRequestID == "" && task.PollStage != "accepted" && task.PollStage != "poll" {
-		if teamID, ok := model.TeamIDFromContentKey(task.UserID); ok {
+		teamID, team := model.TeamIDFromContentKey(task.UserID)
+		workspace, workspaceErr := decodeTeamTaskContext(task)
+		if workspaceErr != nil {
+			return terminal.markPreparationFailure(task, "团队授权不可用", workspaceErr, task.Attempts > 1, "团队任务身份无效")
+		}
+		if workspace != nil {
+			teamID, team = workspace.TeamID, true
+		}
+		if team {
 			if err := s.authorizeQueuedTeamTask(task, teamID); err != nil {
 				return terminal.markPreparationFailure(task, "团队授权不可用", err, task.Attempts > 1, "团队授权已失效")
 			}

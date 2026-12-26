@@ -93,7 +93,7 @@ func emitCloudAgentCanvasChange(repo *repository.Repository, runID string, state
 	if err != nil {
 		return err
 	}
-	canvas, err := repo.CanvasProjectForUser(input.UserID, input.CanvasID)
+	canvas, err := cloudAgentCanvas(repo, input.UserID, input.CanvasID)
 	if err != nil {
 		return err
 	}

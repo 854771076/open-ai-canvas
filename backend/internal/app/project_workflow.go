@@ -192,11 +192,16 @@ func (s *Service) UpdateWorkflowStep(userID string, projectID string, stepID str
 }
 
 func (s *Service) RegisterTaskOutput(userID string, projectID string, stepID string, req RegisterTaskOutputRequest) (model.WorkflowStepInstance, error) {
-	if _, err := s.activeProjectForUser(userID, projectID); err != nil {
-		return model.WorkflowStepInstance{}, err
-	}
 	task, err := s.repo.TaskForUser(userID, strings.TrimSpace(req.TaskID))
 	if err != nil {
+		return model.WorkflowStepInstance{}, err
+	}
+	return s.registerTaskOutputForTask(userID, projectID, stepID, req, task)
+}
+
+// Worker 已持有任务；团队 Agent 的任务属于会话成员，产物则必须按团队项目归档。
+func (s *Service) registerTaskOutputForTask(userID, projectID, stepID string, req RegisterTaskOutputRequest, task *model.Task) (model.WorkflowStepInstance, error) {
+	if _, err := s.activeProjectForUser(userID, projectID); err != nil {
 		return model.WorkflowStepInstance{}, err
 	}
 	canvasID := strings.TrimSpace(req.CanvasID)
@@ -419,11 +424,18 @@ func workflowArtifactType(stepKey string) string {
 }
 
 func (s *Service) RegisterTaskOutputFromTask(task model.Task) error {
+	if err := s.completeClientMCPTask(task); err != nil {
+		return err
+	}
 	if strings.TrimSpace(task.ProjectID) == "" || task.Status != model.TaskStatusSucceeded {
 		return nil
 	}
 	if strings.TrimSpace(task.InputJSON) == "" {
 		return nil
+	}
+	owner, err := taskContentOwner(&task)
+	if err != nil {
+		return err
 	}
 	decrypted, err := s.decryptTaskInputJSON(task.InputJSON)
 	if err != nil {
@@ -500,7 +512,7 @@ func (s *Service) RegisterTaskOutputFromTask(task model.Task) error {
 	}
 	projectID := strings.TrimSpace(input.DomainProjectID)
 	if projectID == "" {
-		if _, projectErr := s.repo.ProjectForUser(task.UserID, task.ProjectID); projectErr == nil {
+		if _, projectErr := s.repo.ProjectForUser(owner, task.ProjectID); projectErr == nil {
 			projectID = task.ProjectID
 		}
 	}
@@ -508,13 +520,15 @@ func (s *Service) RegisterTaskOutputFromTask(task model.Task) error {
 		return errors.New("任务未提供短剧项目 ID，无法登记产物")
 	}
 	if strings.TrimSpace(input.ResourceID) != "" && strings.TrimSpace(input.AssetVersionID) == "" && strings.TrimSpace(input.ShotID) != "" {
-		assetVersionID, assetErr := s.ensureGeneratedProjectAsset(task, projectID, input.ShotID, input.ResourceID, input.MediaType)
+		contentTask := task
+		contentTask.UserID = owner
+		assetVersionID, assetErr := s.ensureGeneratedProjectAsset(contentTask, projectID, input.ShotID, input.ResourceID, input.MediaType)
 		if assetErr != nil {
 			return assetErr
 		}
 		input.AssetVersionID = assetVersionID
 	}
-	_, err = s.RegisterTaskOutput(task.UserID, projectID, input.WorkflowStepID, RegisterTaskOutputRequest{TaskID: task.ID, CanvasID: input.CanvasID, UnitID: input.UnitID, ShotID: input.ShotID, ShotRevisionID: input.ShotRevisionID, ArtifactType: input.ArtifactType, AssetVersionID: input.AssetVersionID, ResourceID: input.ResourceID, MediaType: input.MediaType, Role: input.Role, MetadataJSON: input.MetadataJSON, OutputJSON: task.ResultJSON})
+	_, err = s.registerTaskOutputForTask(owner, projectID, input.WorkflowStepID, RegisterTaskOutputRequest{TaskID: task.ID, CanvasID: input.CanvasID, UnitID: input.UnitID, ShotID: input.ShotID, ShotRevisionID: input.ShotRevisionID, ArtifactType: input.ArtifactType, AssetVersionID: input.AssetVersionID, ResourceID: input.ResourceID, MediaType: input.MediaType, Role: input.Role, MetadataJSON: input.MetadataJSON, OutputJSON: task.ResultJSON}, &task)
 	return err
 }
 

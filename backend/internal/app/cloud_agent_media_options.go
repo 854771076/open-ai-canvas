@@ -11,6 +11,8 @@ import (
 	"yingce/backend/internal/canvas/mediatool"
 )
 
+const cloudAgentSingleImageOnly = "所选模型不支持单张图片生成，请选择支持单张生成的模型"
+
 // 处理草稿先恢复操作与参数，再执行来源确认，防止省略字段退化为普通视频生成。
 // 审批编辑不经过这里，用户在报价卡上的修改不能被旧草稿覆盖。
 func (s *Service) restoreCloudAgentProcessingDraft(userID, canvasID string, a *cloudAgentMediaArgs) error {
@@ -27,7 +29,7 @@ func (s *Service) restoreCloudAgentProcessingDraft(userID, canvasID string, a *c
 		}
 		return nil
 	}
-	project, err := s.repo.CanvasProjectForUser(userID, canvasID)
+	project, err := cloudAgentCanvas(s.repo, userID, canvasID)
 	if err != nil {
 		return err
 	}
@@ -95,8 +97,7 @@ func (s *Service) resolveCloudAgentMediaConfiguration(a *cloudAgentMediaArgs, st
 		if defaultSelection != nil {
 			selection = defaultSelection
 		}
-		// Existing draft fields win; canvas defaults only fill what the new
-		// creation did not specify.
+		// 已有草稿字段优先，默认值只填空缺，批量占位节点也使用相同合同。
 		merged := defaultOptions.TaskConfig()
 		for key, value := range options.TaskConfig() {
 			merged[key] = value
@@ -122,7 +123,7 @@ func (s *Service) resolveCloudAgentMediaConfiguration(a *cloudAgentMediaArgs, st
 		return BadAuthRequest("所选视频生成时长须匹配模型的整数秒档位，请调整生成时长")
 	}
 	applyCloudAgentMediaDraftOptions(a, options)
-	if err := s.normalizeCloudAgentImageOptions(a, refs); err != nil {
+	if err := s.normalizeCloudAgentImageOptions(a, refs, false); err != nil {
 		return err
 	}
 	applyCloudAgentMediaDraftOptions(a, options)
@@ -250,11 +251,10 @@ func applyCloudAgentMediaDraftOptions(a *cloudAgentMediaArgs, options contract.O
 	}
 }
 
-// Strip only undeclared optional image hints from LLM-authored calls, before
-// quoting or approval. Supported values, size, model and user approval edits
-// still pass through normal strict task admission; no model call is needed.
-func (s *Service) normalizeCloudAgentImageOptions(a *cloudAgentMediaArgs, refs map[string]any) error {
-	if a.Mode != "image" || (a.Quality == "" && a.ImageResolution == "" && lenAnySlice(refs["referenceImages"]) != 1) {
+// Credit quotes and approvals use the selected model's single-image contract.
+// Direct approval edits keep their other settings for strict task admission.
+func (s *Service) normalizeCloudAgentImageOptions(a *cloudAgentMediaArgs, refs map[string]any, userEdited bool) error {
+	if a.Mode != "image" {
 		return nil
 	}
 	var spec CapabilitySpec
@@ -287,6 +287,16 @@ func (s *Service) normalizeCloudAgentImageOptions(a *cloudAgentMediaArgs, refs m
 	}
 	if normalizeCapability(spec.Capability) != "image" {
 		return ModelCapabilityNotSupported("所选模型与图片生成能力不匹配")
+	}
+	if constraint, declared := spec.Options["count"]; declared {
+		count := 1
+		if !matchOptionConstraint("count", constraint, count) {
+			return BadAuthRequest(cloudAgentSingleImageOnly)
+		}
+		a.imageCount = &count
+	}
+	if userEdited || (a.Quality == "" && a.ImageResolution == "" && lenAnySlice(refs["referenceImages"]) != 1) {
+		return nil
 	}
 	if resolution, declared := spec.Options["imageResolution"]; declared {
 		if _, hasQuality := spec.Options["quality"]; !hasQuality && !a.ConfigurationChange.includes("quality") && a.ImageResolution == "" && a.Quality != "" && matchOptionConstraint("imageResolution", resolution, a.Quality) {

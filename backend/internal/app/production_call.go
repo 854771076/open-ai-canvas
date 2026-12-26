@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"gorm.io/gorm"
+	"slices"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
@@ -13,6 +14,12 @@ var ProductionToolNames = []string{"production_capabilities", "production_input_
 
 // CallProduction 是 MCP 与 REST 共用的业务入口；调用主体由认证适配器构造，不取自工具参数。
 func (s *Service) CallProduction(p *ProductionPrincipal, tool string, raw json.RawMessage) (any, error) {
+	if !slices.Contains(ProductionToolNames, tool) {
+		return s.CallClientMCP(p, tool, raw)
+	}
+	if err := s.requireProductionCredentialScope(p); err != nil {
+		return nil, err
+	}
 	if len(raw) == 0 {
 		raw = []byte("{}")
 	}
@@ -196,6 +203,9 @@ func (s *Service) ProductionArtifacts(p *ProductionPrincipal, id string) (map[st
 }
 
 func (s *Service) ProductionDownload(p *ProductionPrincipal, runID, resourceID, rangeHeader string) (*ResourceDelivery, error) {
+	if err := s.requireProductionCredentialScope(p); err != nil {
+		return nil, err
+	}
 	v, err := s.GetProduction(p, runID)
 	if err != nil {
 		return nil, err

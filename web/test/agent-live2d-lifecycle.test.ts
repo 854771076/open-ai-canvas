@@ -10,7 +10,7 @@ test("Agent面板或世界工作台打开时暂停形象并保留入口挂载", 
     expect(panelSource).toContain("<AgentLauncher");
     expect(panelSource).toContain("hidden={open || worldWorkbenchOpen}");
     expect(panelSource).not.toContain("{!open ? <AgentLauncher");
-    expect(partsSource).toContain("hidden = false");
+    expect(partsSource).toMatch(/hidden(?::\s*\w+)?\s*=\s*false/);
     expect(partsSource).toContain('display: "none"');
 });
 

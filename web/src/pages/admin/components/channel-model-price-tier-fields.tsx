@@ -316,7 +316,7 @@ const fpsBandOptions = [
 
 function operationOptions(capability: EditableCapability | undefined) {
     const options = [{ label: "任意生成方式", value: "*" }];
-    if (capability === "image") return [...options, { label: "文生图", value: "text_to_image" }, { label: "图生图", value: "image_to_image" }];
+    if (capability === "image") return [...options, { label: "文生图", value: "text_to_image" }, { label: "图生图", value: "image_to_image" }, { label: "分层生成", value: "layered_generation" }, { label: "拆分已有图", value: "layer_decomposition" }];
     if (capability === "video")
         return [
             ...options,

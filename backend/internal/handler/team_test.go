@@ -216,8 +216,38 @@ func verifyTeamSessionRoutes(t *testing.T, db *gorm.DB, dir string) {
 		{"type": "create_connection", "connection": gin.H{"id": "link", "fromNodeId": "note", "toNodeId": "end"}},
 	}}
 	call(member, "PATCH", canvasPath+"/operations", save, 200, nil)
+	// 能编辑画布不代表具有对外转交权限，团队迁移仅开放给管理角色。
+	transferPath := workspace + "/canvas-transfers"
+	for _, actor := range []string{member, other} {
+		call(actor, "GET", transferPath+"/exports", nil, 403, nil)
+		call(actor, "POST", transferPath+"/exports", gin.H{"canvasIds": []string{"shared-story"}, "mode": "internal"}, 403, nil)
+	}
+	call(owner, "GET", transferPath+"/exports", nil, 200, nil)
+	var teamTransfer service.CanvasTransferExportResponse
+	call(owner, "POST", transferPath+"/exports", gin.H{"canvasIds": []string{"shared-story"}, "mode": "internal"}, 200, &teamTransfer)
+	var teamImport service.CanvasTransferImportStatus
+	call(owner, "POST", transferPath+"/imports", gin.H{"requestId": "http-team-roundtrip", "manifest": teamTransfer.Manifest}, 200, &teamImport)
+	call(member, "POST", transferPath+"/imports/"+teamImport.ID+"/commit", nil, 403, nil)
+	call(owner, "POST", transferPath+"/imports/"+teamImport.ID+"/commit", nil, 200, nil)
 	verifyWorkspaceAssetLifecycle(t, db, call, team.ID, owner, member, source.ID)
 	call(other, "GET", workspace+"/tasks", nil, 403, nil)
+	actionInput, err := json.Marshal(gin.H{"workspace": gin.H{"actorId": member, "teamId": team.ID, "membershipId": spaces[0].MembershipID, "billingSource": "team"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actionTask := model.Task{ID: "team-action-task", UserID: model.TeamContentKey(team.ID), Type: "canvas_image", Status: model.TaskStatusQueued, InputJSON: string(actionInput)}
+	if err := db.Create(&actionTask).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"cancel", "retry", "recover-media", "query-provider"} {
+		call(other, "POST", workspace+"/tasks/"+actionTask.ID+"/"+action, nil, 403, nil)
+		call(owner, "POST", workspace+"/tasks/"+actionTask.ID+"/"+action, nil, 403, nil)
+	}
+	call(member, "POST", workspace+"/tasks/"+actionTask.ID+"/cancel", nil, 200, nil)
+	// 状态或业务类型不匹配应进入业务错误，不能因为缺少路由返回 404。
+	for _, action := range []string{"recover-media", "query-provider"} {
+		call(member, "POST", workspace+"/tasks/"+actionTask.ID+"/"+action, nil, 400, nil)
+	}
 	call(owner, "POST", base+"/leave", nil, 409, nil)
 	call(owner, "DELETE", base+"/members/"+spaces[0].MembershipID, nil, 200, nil)
 	call(member, "PATCH", canvasPath+"/operations", save, 403, nil)

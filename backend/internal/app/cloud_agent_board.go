@@ -117,7 +117,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 	if utf8.RuneCountInString(args.Overview) > 4000 {
 		return nil, cloudAgentFieldError("overview", "length_exceeded", "总控说明最多 4000 字")
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return nil, err
 	}

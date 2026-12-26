@@ -280,6 +280,10 @@ func mediaUploadKey(taskID string, index int) *string {
 // storeTaskMediaFile 保存一份暂存作品。fallbackCause 非 nil 表示对象存储写入失败、
 // 作品已兜底保存到本地并登记了补传任务。
 func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType, kind string, existing *model.Resource) (resource *model.Resource, fallbackCause error, err error) {
+	owner, err := taskContentOwner(task)
+	if err != nil {
+		return nil, nil, err
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, nil, err
@@ -327,23 +331,23 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 			width, height = probed.Width, probed.Height
 		}
 	}
-	day, err := s.reserveGeneratedResourceQuota(task.UserID, info.Size())
+	day, err := s.reserveGeneratedResourceQuota(owner, info.Size())
 	if err != nil {
 		return nil, nil, err
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			s.releaseUserUploadQuota(task.UserID, day, info.Size())
+			s.releaseUserUploadQuota(owner, day, info.Size())
 		}
 	}()
 	writeObject := s.taskMediaObjectWriter(task, path, &fallbackCause)
 	if existing == nil {
-		resource, _, err = s.storeResourceWithWriter(task.UserID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, info.Size(), width, height, durationMs, file, mediaUploadKey(task.ID, index), false, writeObject)
+		resource, _, err = s.storeResourceWithWriter(owner, kind, "generated."+extensionFromMimeType(mimeType), mimeType, info.Size(), width, height, durationMs, file, mediaUploadKey(task.ID, index), false, writeObject)
 	} else {
 		// Reuse the same object key after a failed upload; no orphan per retry.
 		resource = existing
-		if resource.UserID != task.UserID || resource.Size != info.Size() || resource.MimeType != mimeType {
+		if resource.UserID != owner || resource.Size != info.Size() || resource.MimeType != mimeType {
 			return nil, nil, errors.New("恢复文件与原始资源不一致")
 		}
 		if kind != "audio" || durationMs > 0 {
@@ -367,10 +371,10 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 	if err != nil {
 		return nil, nil, err
 	}
-	s.commitUserUploadQuota(task.UserID, info.Size())
+	s.commitUserUploadQuota(owner, info.Size())
 	committed = true
 	if existing != nil {
-		s.recordActivity(task.UserID, "resource", 1)
+		s.recordActivity(owner, "resource", 1)
 		s.maybeStartPlaybackTranscode(resource)
 	}
 	return resource, fallbackCause, nil

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 func TestProductionAutomaticDraftSavesAndStartsOriginalProject(t *testing.T) {
@@ -124,5 +126,136 @@ func TestProductionPreviewStartIsIdempotentAndOwnerScoped(t *testing.T) {
 	raw, _ := json.Marshal(first)
 	if len(raw) == 0 {
 		t.Fatal("运行应可序列化")
+	}
+}
+
+func TestProductionRetryRequeuesFailedTextWithoutRepeatingSuccessfulOutputOrVideo(t *testing.T) {
+	t.Setenv("CANVAS_PRODUCTION_ENABLED", "true")
+	s, fake := newDramaTestService(t)
+	if err := fake.db.Model(&model.User{}).Where("id = ?", "usr-drama").Update("status", model.UserStatusActive).Error; err != nil {
+		t.Fatal(err)
+	}
+	p := &ProductionPrincipal{UserID: "usr-drama"}
+	preview, err := s.PreviewProduction(p, ProductionPreviewRequest{Request: CreateDramaRequest{Name: "恢复失败文本", Chapters: []DramaChapterInput{{Text: "清晨车站。"}}, Settings: DramaSettings{Models: fakeDramaModels}}, Limits: ProductionLimits{BudgetMicrocredits: 1000000, MaxTasks: 100, MaxVideoSeconds: 300}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.StartProduction(p, ProductionStartRequest{PreviewID: preview.ID, Digest: preview.Digest, IdempotencyKey: "retry-failed-text-start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		id, kind, taskType string
+		status             model.TaskStatus
+	}{
+		{"failed-text", model.DramaJobBible, "canvas_text", model.TaskStatusFailed},
+		{"cancelled-text", model.DramaJobPlan, "canvas_text", model.TaskStatusCancelled},
+		{"paid-text", model.DramaJobCastExtract, "canvas_text", model.TaskStatusSucceeded},
+		{"failed-video", model.DramaJobSegmentVideo, "canvas_video", model.TaskStatusFailed},
+	} {
+		if err := fake.db.Create(&model.Task{ID: row.id, UserID: p.UserID, ProjectID: run.ProjectID, Type: row.taskType, Status: row.status}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := fake.db.Create(&model.DramaJob{ID: row.id, ProjectID: run.ProjectID, Kind: row.kind, TaskID: row.id, Status: model.DramaJobFailed, PayloadJSON: "{}", AttemptsJSON: "[]", Error: "上游失败"}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	view, err := s.GetProduction(p, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = s.ControlProduction(p, run.ID, "pause", view.Revision, "retry-failed-text-pause")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for repeat := 0; repeat < 2; repeat++ {
+		if _, err = s.ControlProduction(p, run.ID, "retry", view.Revision, "retry-failed-text-once"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"failed-text", "cancelled-text", "paid-text", "failed-video"} {
+		var job model.DramaJob
+		if err := fake.db.First(&job, "id = ?", id).Error; err != nil {
+			t.Fatal(err)
+		}
+		if id == "failed-text" || id == "cancelled-text" {
+			if job.Status != model.DramaJobQueued || job.TaskID != "" || job.AttemptsJSON != "[]" {
+				t.Fatalf("失败文本未安全重排：%+v", job)
+			}
+		} else if job.TaskID != id {
+			t.Fatalf("成功文本或视频被重新提交：%+v", job)
+		}
+	}
+}
+
+func TestProductionRetryBatchesTaskReadsAndPreservesOwnership(t *testing.T) {
+	service, fixture := newDramaTestService(t)
+	const userID, projectID = "usr-drama", "batch-retry-project"
+	for _, task := range []model.Task{
+		{ID: "retry", UserID: userID, ProjectID: projectID, Type: "canvas_text", Status: model.TaskStatusFailed},
+		{ID: "other-project", UserID: userID, ProjectID: "another-project", Type: "canvas_text", Status: model.TaskStatusFailed},
+		{ID: "other-user", UserID: "another-user", ProjectID: projectID, Type: "canvas_text", Status: model.TaskStatusFailed},
+	} {
+		if err := fixture.db.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	createJob := func(id, taskID string) {
+		t.Helper()
+		job := model.DramaJob{ID: id, ProjectID: projectID, TaskID: taskID, Status: model.DramaJobFailed, AttemptsJSON: "[]"}
+		if err := fixture.db.Create(&job).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	createJob("retry-a", "retry")
+	createJob("retry-b", "retry")
+	createJob("project-mismatch", "other-project")
+	createJob("unbound", "")
+	taskReads := 0
+	const callbackName = "test:production-retry-task-reads"
+	query := fixture.db.Callback().Query()
+	if err := query.After("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table == "tasks" {
+			taskReads++
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = query.Remove(callbackName) })
+	retry := func() error {
+		return service.repo.Transaction(func(repo *repository.Repository) error {
+			return retryProductionFailedTextTasks(repo, userID, projectID)
+		})
+	}
+	createJob("ownership-mismatch", "other-user")
+	if err := retry(); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("cross-user task: got %v, want record not found", err)
+	}
+	job, err := service.repo.DramaJob(projectID, "retry-a")
+	if err != nil || job.Status != model.DramaJobFailed {
+		t.Fatalf("retry should roll back: job=%+v err=%v", job, err)
+	}
+	if err := fixture.db.Delete(&model.DramaJob{}, "id = ?", "ownership-mismatch").Error; err != nil {
+		t.Fatal(err)
+	}
+	taskReads = 0
+	if err := retry(); err != nil {
+		t.Fatal(err)
+	}
+	if taskReads != 1 {
+		t.Fatalf("read tasks %d times, want 1", taskReads)
+	}
+	for _, id := range []string{"retry-a", "retry-b", "project-mismatch", "unbound"} {
+		job, err := service.repo.DramaJob(projectID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id == "retry-a" || id == "retry-b" {
+			if job.Status != model.DramaJobQueued || job.TaskID != "" {
+				t.Fatalf("job was not requeued: %+v", job)
+			}
+		} else if job.Status != model.DramaJobFailed {
+			t.Fatalf("unrelated job was requeued: %+v", job)
+		}
 	}
 }

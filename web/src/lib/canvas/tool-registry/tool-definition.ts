@@ -94,6 +94,7 @@ export type ToolbarHandlers = {
     onNodeExtractVideoFrames: (node: CanvasNodeData) => void;
     onNodeExtractAudioFromVideo: (node: CanvasNodeData) => void;
     onNodeSeparateAudio?: (node: CanvasNodeData) => void;
+    onNodeUpgradeVideoDraft?: (node: CanvasNodeData) => void;
     onNodeRemakeVideo?: (node: CanvasNodeData) => void;
     onNodeTrimVideoSegments: (node: CanvasNodeData) => void;
     /** 同一处理入口消费业务注册表，新增操作无需再扩展 handler 清单。 */

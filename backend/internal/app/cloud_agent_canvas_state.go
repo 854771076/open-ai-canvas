@@ -282,7 +282,7 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 			if repo == nil {
 				item["character"] = map[string]any{"available": false, "issue": "角色资产读取服务不可用"}
 			} else {
-				canvas, canvasErr := repo.CanvasProjectForUser(userID, canvasID)
+				canvas, canvasErr := cloudAgentCanvas(repo, userID, canvasID)
 				if canvasErr != nil {
 					return nil, canvasErr
 				}
@@ -396,7 +396,7 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 	// 读取来源与时间：画布是保存时的快照，短剧节点不随调度完成更新，状态要以 drama_get_context 为准。
 	result["source"], result["readAt"] = "canvas_snapshot", readAt.Format(time.RFC3339)
 	if repo != nil {
-		if canvas, err := repo.CanvasProjectMetadataForUser(userID, canvasID); err == nil && canvas != nil {
+		if canvas, err := cloudAgentCanvasMetadata(repo, userID, canvasID); err == nil && canvas != nil {
 			result["canvasRevision"] = canvas.Revision
 		}
 	}

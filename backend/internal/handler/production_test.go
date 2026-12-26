@@ -21,6 +21,7 @@ func productionHTTPFixture(t *testing.T) (*gin.Engine, *service.Service, *model.
 	t.Setenv("CANVAS_PRODUCTION_ENABLED", "true")
 	r, svc, admin, _ := assistantHTTPFixture(t)
 	RegisterProductionRoutes(r.Group("/api"), svc)
+	RegisterProductionMetadata(r, svc)
 	return r, svc, admin
 }
 
@@ -91,6 +92,9 @@ func TestProductionMCPRealSDKTransportAndRevocation(t *testing.T) {
 	wanted := make(map[string]bool)
 	for _, name := range service.ProductionToolNames {
 		wanted[name] = false
+	}
+	for _, definition := range service.ClientMCPTools() {
+		wanted[definition.Name] = false
 	}
 	for _, tool := range tools.Tools {
 		if _, exists := wanted[tool.Name]; !exists || strings.HasPrefix(tool.Name, "admin_") {
@@ -208,6 +212,12 @@ func TestProductionHTTPIdentityOriginAndAuthorizationBoundaries(t *testing.T) {
 		{"bearer cannot delegate", "POST", "/api/production/tokens", "", token, "https://canvas.example.test", map[string]any{}, 403},
 		{"bearer cannot list credentials", "GET", "/api/production/tokens", "", token, "", nil, 403},
 		{"bearer cannot revoke", "DELETE", "/api/production/tokens/" + id, "", token, "https://canvas.example.test", nil, 403},
+		{"source read requires browser", "GET", "/api/production/media-source-confirmations/test", "", token, "", nil, 403},
+		{"source confirmation rejects bearer", "POST", "/api/production/media-source-confirmations/test", "session-user.test-token", token, "https://canvas.example.test", map[string]any{"approve": true, "nodeId": ""}, 403},
+		{"source missing origin", "POST", "/api/production/media-source-confirmations/test", "session-user.test-token", "", "", map[string]any{"approve": true, "nodeId": ""}, 403},
+		{"source foreign origin", "POST", "/api/production/media-source-confirmations/test", "session-user.test-token", "", "https://evil.example", map[string]any{"approve": true, "nodeId": ""}, 403},
+		{"source anonymous", "GET", "/api/production/media-source-confirmations/test", "", "", "", nil, 401},
+		{"source decision must be explicit", "POST", "/api/production/media-source-confirmations/test", "session-user.test-token", "", "https://canvas.example.test", map[string]any{}, 400},
 		{"admin token cannot produce", "POST", "/api/production/call", "", adminToken, "", map[string]any{"tool": "production_capabilities", "arguments": map[string]any{}}, 401},
 		{"production token cannot administer", "GET", "/api/admin-assistant/operations", "", token, "", nil, 401},
 		{"foreign MCP origin", "POST", "/api/production/mcp", "", token, "https://evil.example", map[string]any{}, 403},

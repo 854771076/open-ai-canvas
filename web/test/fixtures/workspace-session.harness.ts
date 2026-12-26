@@ -22,7 +22,7 @@ test("content stays in its workspace; charging confirmation and replay use the a
         const path = config.url!;
         paths.push(path);
         let data: unknown = [];
-        if (path === `${prefix}/tasks/quote`) data = { maxChargeMicrocredits: 500 };
+        if (path === `${prefix}/tasks/quote`) data = { maxChargeMicrocredits: 500, billingSource: "team" };
         if (path === `${prefix}/tasks`) {
             submitted.push(JSON.parse(String(config.data)));
             if (submitted.length === 1) throw Object.assign(new Error("No response"), { isAxiosError: true, code: "ERR_NETWORK" });

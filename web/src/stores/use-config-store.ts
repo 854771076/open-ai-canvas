@@ -166,6 +166,7 @@ export type AiConfig = {
     audioEmotionCalm: string;
     videoSeconds: string;
     vquality: string;
+    videoDraftMode?: boolean;
     videoGenerateAudio: string;
     videoWatermark: string;
     videoArkPrivateAssetUpload: string;
@@ -223,6 +224,7 @@ export const defaultConfig: AiConfig = {
     audioEmotionCalm: "0",
     videoSeconds: "6",
     vquality: "720",
+    videoDraftMode: false,
     videoGenerateAudio: "true",
     videoWatermark: "false",
     videoArkPrivateAssetUpload: "true",
@@ -511,14 +513,14 @@ export function useEffectiveConfig() {
     const customChannelsEnabled = useUserStore((state) => state.features.customChannelsEnabled);
     return useMemo(() => {
         if (!workspaceTeamId) return effectiveConfigForCustomChannels(config, customChannelsEnabled);
-        const channels = config.channels
-            .filter((channel) => channel.scope === "system")
-            .map((channel) => ({
-                ...channel,
-                models: channel.models.filter((name) => channel.modelCosts?.some((cost) => cost.model === name && cost.available !== false && cost.capability === "text" && (cost.billingMode === "fixed_request" || cost.billingMode === "token"))),
-            }));
-        return normalizeConfigSnapshot({ config: { ...config, taskWorkflowProvider: "model", channels } }).config;
+        return effectiveConfigForTeamWorkspace(config);
     }, [config, customChannelsEnabled]);
+}
+
+export function effectiveConfigForTeamWorkspace(config: AiConfig): AiConfig {
+    // 团队只使用受管系统渠道；能力和计费准入由模型目录与团队任务服务统一判断。
+    const channels = config.channels.filter((channel) => channel.scope === "system").map((channel) => ({ ...channel, models: channel.models.filter((name) => channel.modelCosts?.some((cost) => cost.model === name && cost.available !== false)) }));
+    return normalizeConfigSnapshot({ config: { ...config, taskWorkflowProvider: "model", channels } }).config;
 }
 
 export function effectiveConfigForCustomChannels(config: AiConfig, customChannelsEnabled: boolean): AiConfig {
@@ -632,7 +634,7 @@ export function defaultBaseUrlForChannelInterface(interfaceType?: ChannelInterfa
     if (interfaceType === "gemini-veo" || interfaceType === "gemini-image") return GEMINI_BASE_URL;
     if (interfaceType === "novita-video") return "https://api.novita.ai/v3";
     if (interfaceType === "volcengine-ark-agent-plan-image" || interfaceType === "volcengine-ark-agent-plan-video") return "https://ark.cn-beijing.volces.com/api/plan/v3";
-    if (interfaceType === "volcengine-ark-image" || interfaceType === "volcengine-ark-video") return "https://ark.cn-beijing.volces.com/api/v3";
+    if (interfaceType === "volcengine-ark-image" || interfaceType === "volcengine-ark-video" || interfaceType === "volcengine-ark-seedance-25") return "https://ark.cn-beijing.volces.com/api/v3";
     if (interfaceType === "volcengine-jimeng-image" || interfaceType === "volcengine-jimeng-video") return "https://visual.volcengineapi.com";
     if (interfaceType === "minimax-video") return "https://api.minimaxi.com";
     if (interfaceType === "minimax-speech") return "https://api.minimax.cn";

@@ -63,7 +63,7 @@ func cloudAgentDramaRefOf(node map[string]any, nodes map[string]map[string]any) 
 }
 
 func cloudAgentDramaCanvas(repo *repository.Repository, userID, canvasID string) (*model.CanvasProject, map[string]map[string]any, error) {
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return nil, nil, err
 	}

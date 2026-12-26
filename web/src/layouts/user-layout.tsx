@@ -71,8 +71,8 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const creationWorkspace = pathname === "/" || pathname === "/create";
     const wasCanvasEditorRef = useRef(canvasEditor);
     useLayoutEffect(() => {
-        if (teamWorkspace) useGlobalAgentStore.getState().reset();
-    }, [teamWorkspace]);
+        if (teamWorkspace && !canvasEditor) useGlobalAgentStore.getState().reset();
+    }, [teamWorkspace, canvasEditor]);
     // 从画布编辑器回到创作首页时收起 Agent：画布里停靠在右侧的面板到首页会变成浮窗，挡住首页。
     // 只收起面板，对话和运行照常继续；在绘制前收起，首页不会先闪出浮窗。
     useLayoutEffect(() => {
@@ -95,7 +95,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
 
     // 所有登录页面共用同一个面板实例：跨路由不卸载，对话、运行和事件流都不中断。
     const globalAgent =
-        userId && !teamWorkspace ? (
+        userId && (!teamWorkspace || canvasEditor) ? (
             <Suspense fallback={null}>
                 <GlobalAgentPanel key={userId} />
             </Suspense>

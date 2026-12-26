@@ -27,6 +27,8 @@ const { App } = await import("antd");
 const { ProductionInstallPrompt } = await import("../src/pages/settings/production-install-prompt");
 const { ProductionLaunch } = await import("../src/pages/projects/production-launch");
 const { ProductionPane } = await import("../src/pages/settings/production-pane");
+const { ProductionConsent } = await import("../src/pages/settings/production-consent");
+const { ProductionMediaSource } = await import("../src/pages/settings/production-media-source");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { MemoryRouter, useLocation } = await import("react-router");
 const { http } = await import("../src/services/api/request");
@@ -39,6 +41,203 @@ afterAll(() => {
     for (const [key, descriptor] of globals) {
         if (descriptor) Object.defineProperty(globalThis, key, descriptor);
         else Reflect.deleteProperty(globalThis, key);
+    }
+});
+
+test("外部媒体来源必须明确选择，确认后只返回 Agent 继续报价", async () => {
+    const consent = {
+        sourceConfirmationId: "source-1",
+        status: "pending",
+        clientName: "测试客户端",
+        workspaceId: "personal",
+        canvasId: "canvas-1",
+        mode: "video",
+        prompt: "独立车站镜头",
+        choices: [
+            { nodeId: "", label: "独立新建" },
+            { nodeId: "old", label: "已有版本" },
+        ],
+        selectedNodeId: "",
+        expiresAt: "2030-01-01T00:00:00Z",
+    };
+    const get = spyOn(http, "get").mockResolvedValue(consent);
+    const calls: Array<{ url: string; body: unknown }> = [];
+    const post = spyOn(http, "post").mockImplementation((async (url: string, body: unknown) => {
+        calls.push({ url, body });
+        return { ...consent, status: "approved" };
+    }) as typeof http.post);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    try {
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={client}>
+                    <ProductionMediaSource userId="test-user" confirmationId="source-1" />
+                </QueryClientProvider>,
+            ),
+        );
+        await act(async () => void (await Bun.sleep(20)));
+        const confirm = Array.from(host.querySelectorAll("button")).find((button) => button.textContent?.includes("确认来源"))!;
+        expect(confirm.disabled).toBe(true);
+        expect(calls).toHaveLength(0);
+        const independent = host.querySelector<HTMLInputElement>('input[type="radio"][value=""]')!;
+        await act(async () => {
+            independent.click();
+        });
+        expect(confirm.disabled).toBe(false);
+        await act(async () => {
+            confirm.click();
+            await Bun.sleep(20);
+        });
+        expect(calls).toEqual([{ url: "/production/media-source-confirmations/source-1", body: { approve: true, nodeId: "" } }]);
+        expect(host.textContent).toContain("来源已确认，回到 Agent 继续预检报价");
+        expect(host.textContent).toContain("不会报价、扣费或提交生成任务");
+        expect(host.querySelector('input[type="radio"]')).toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        client.clear();
+        host.remove();
+        get.mockRestore();
+        post.mockRestore();
+    }
+});
+
+test("只读画布授权无需积分预算，团队空间需要显式选择", async () => {
+    const get = spyOn(http, "get").mockResolvedValue({
+        clientName: "只读助手",
+        clientId: "reader",
+        redirectUri: "http://127.0.0.1/callback",
+        resource: "https://production.example.com/api/production/mcp",
+        scope: "canvas:read",
+        scopeOptions: ["canvas:read"],
+        teams: [{ id: "team-a", name: "团队甲" }],
+    });
+    const calls: Array<Record<string, unknown>> = [];
+    const post = spyOn(http, "post").mockImplementation((async (_url: string, body: Record<string, unknown>) => {
+        calls.push(body);
+        throw new Error("测试完成");
+    }) as typeof http.post);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    try {
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={client}>
+                    <MemoryRouter initialEntries={["/settings?scope=canvas%3Aread&client_id=reader"]}>
+                        <ProductionConsent userId="reader-user" />
+                    </MemoryRouter>
+                </QueryClientProvider>,
+            ),
+        );
+        await act(async () => void (await Bun.sleep(20)));
+        const approve = Array.from(host.querySelectorAll("button")).find((button) => button.textContent?.includes("同意授权并连接"))!;
+        expect(approve.disabled).toBe(false);
+        expect(host.querySelector('input[placeholder="填写允许此 Agent 使用的积分"]')).toBeNull();
+        await act(async () => {
+            approve.click();
+            await Bun.sleep(20);
+        });
+        expect(calls[0]).toMatchObject({ scopes: ["canvas:read"], workspaces: [{ workspaceId: "personal", read: true, write: false, generate: false, budgetMicrocredits: 0, maxTasks: 0, maxVideoSeconds: 0 }], days: 30 });
+        expect(JSON.stringify(calls[0])).not.toContain("team-a");
+    } finally {
+        await act(async () => root.unmount());
+        client.clear();
+        host.remove();
+        get.mockRestore();
+        post.mockRestore();
+    }
+});
+
+test("生产浏览器授权必须填写额度，确认和拒绝使用真实 API 且只提交 OAuth 白名单参数", async () => {
+    const get = spyOn(http, "get").mockResolvedValue({ clientName: "测试客户端", clientId: "test-client", redirectUri: "http://127.0.0.1/callback", resource: "https://production.example.com/api/production/mcp", scope: "production" });
+    const requests: Array<Record<string, unknown>> = [];
+    const post = spyOn(http, "post").mockImplementation((async (_url: string, body: Record<string, unknown>) => {
+        requests.push(body);
+        throw new Error("测试返回：请重新连接");
+    }) as typeof http.post);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const query = "section=production&authorize=1&client_id=test-client&redirect_uri=http%3A%2F%2F127.0.0.1%2Fcallback&response_type=code&state=test-state&code_challenge=challenge&code_challenge_method=S256&maxTasks=9999";
+    const button = (label: string) => Array.from(host.querySelectorAll("button")).find((entry) => entry.textContent?.includes(label))!;
+    try {
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={client}>
+                    <MemoryRouter initialEntries={[`/settings?${query}`]}>
+                        <ProductionConsent userId="consent-user" />
+                    </MemoryRouter>
+                </QueryClientProvider>,
+            ),
+        );
+        await act(async () => void (await Bun.sleep(20)));
+        expect(host.textContent).toContain("测试客户端");
+        expect(button("同意授权并连接").disabled).toBe(true);
+        await act(async () => {
+            button("拒绝并返回客户端").click();
+            await Bun.sleep(20);
+        });
+        expect(requests).toHaveLength(1);
+        expect(requests[0]).toMatchObject({ client_id: "test-client", state: "test-state", approve: false });
+        expect(requests[0]).not.toHaveProperty("section");
+        expect(requests[0]).not.toHaveProperty("maxTasks");
+        expect(requests[0]).not.toHaveProperty("budgetMicrocredits");
+        const input = host.querySelector<HTMLInputElement>('input[placeholder="填写允许此 Agent 使用的积分"]')!;
+        const increase = input.closest(".ant-input-number")!.querySelector<HTMLElement>('[aria-label="Increase Value"]')!;
+        await act(async () => {
+            increase.dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true }));
+            increase.dispatchEvent(new dom.MouseEvent("mouseup", { bubbles: true }));
+        });
+        expect(button("同意授权并连接").disabled).toBe(false);
+        await act(async () => {
+            button("同意授权并连接").click();
+            await Bun.sleep(20);
+        });
+        expect(requests).toHaveLength(2);
+        expect(requests[1]).toMatchObject({ approve: true, budgetMicrocredits: 1000000, maxTasks: 100, maxVideoSeconds: 600, days: 30 });
+        expect(host.textContent).toContain("测试返回：请重新连接");
+        expect(host.querySelector("textarea")).toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        client.clear();
+        host.remove();
+        get.mockRestore();
+        post.mockRestore();
+    }
+});
+
+test("未验证的生产授权请求不能确认", async () => {
+    const get = spyOn(http, "get").mockRejectedValue(new Error("回调地址未注册"));
+    const post = spyOn(http, "post");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    try {
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={client}>
+                    <MemoryRouter>
+                        <ProductionConsent userId="consent-user" />
+                    </MemoryRouter>
+                </QueryClientProvider>,
+            ),
+        );
+        await act(async () => void (await Bun.sleep(20)));
+        expect(host.textContent).toContain("回调地址未注册");
+        expect(host.querySelector("button")).toBeNull();
+        expect(post).not.toHaveBeenCalled();
+    } finally {
+        await act(async () => root.unmount());
+        client.clear();
+        host.remove();
+        get.mockRestore();
+        post.mockRestore();
     }
 });
 

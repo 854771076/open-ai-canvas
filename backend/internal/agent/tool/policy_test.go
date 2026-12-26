@@ -38,9 +38,9 @@ func TestRegistryMatchesLegacyClassification(t *testing.T) {
 		want []string
 		pred func(Policy) bool
 	}{
-		{"write", append(append([]string{}, legacyWrite...), MCPCallTool, DramaShotUpdate, DramaSettingsUpdate, DramaProjectCreate, DramaEpisodeCreate, DramaChapterUpdate, WorkspaceCanvasCreate, WorkspaceFormAction, AdminChannelUpdate), Policy.Write},
+		{"write", append(append([]string{}, legacyWrite...), MCPCallTool, DramaShotUpdate, DramaSettingsUpdate, DramaProjectCreate, DramaEpisodeCreate, DramaChapterUpdate, WorkspaceCanvasCreate, WorkspaceFormAction, AdminChannelUpdate, CanvasDefaultsUpdate), Policy.Write},
 		{"cacheable", legacyCacheable, func(p Policy) bool { return p.Cacheable }},
-		{"readOnly", append(append([]string{}, legacyReadOnly...), MemorySearch, MCPListTools, DramaShotRead, DramaStudioRead, DramaModelList, DramaChapterRead, WorkspaceRead, AdminChannelRead), Policy.ReadOnly},
+		{"readOnly", append(append([]string{}, legacyReadOnly...), MemorySearch, MCPListTools, DramaShotRead, DramaStudioRead, DramaModelList, DramaChapterRead, WorkspaceRead, AdminChannelRead, CanvasDefaultsRead), Policy.ReadOnly},
 		{"canvasRevision", legacyCanvasRev, func(p Policy) bool { return p.CacheScope == CacheCanvasRevision }},
 		{"offsetDefaults", legacyOffsetNorm, func(p Policy) bool { return len(p.OffsetDefaults) > 0 }},
 		{"media", legacyMedia, Policy.Media},
@@ -57,6 +57,21 @@ func TestCacheableToolsAreReadOnly(t *testing.T) {
 		p := Of(name)
 		if p.Cacheable && !p.ReadOnly() {
 			t.Errorf("%s 可缓存但不是只读工具", name)
+		}
+	}
+}
+
+func TestDirectWriteIsLimitedToCanvasDefaults(t *testing.T) {
+	for _, name := range Names() {
+		p := Of(name)
+		if !p.DirectWrite {
+			continue
+		}
+		if name != CanvasDefaultsUpdate || !p.Write() || p.Media() || !p.RequiresCanvas {
+			t.Fatalf("直接写入例外不得扩散到收费或其他业务：%s", name)
+		}
+		if p.Allowed(Scope{Canvas: true, ReadOnly: true}) || p.ApprovalRequired("request_approval") {
+			t.Fatal("普通默认配置可免二次审批，但不能获得只读模式写权限")
 		}
 	}
 }

@@ -2,8 +2,10 @@
 """PixelShort 生产客户端与安装器，要求 Python 3.9 以上，仅使用标准库。"""
 import argparse
 import contextlib
+import base64
 import getpass
 import hashlib
+import http.server
 import io
 import json
 import os
@@ -14,10 +16,12 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import webbrowser
 
 API = "/api/production"
 NAME = "pixelshort-production"
@@ -154,16 +158,30 @@ class Client:
         self.opener = urllib.request.build_opener(NoRedirect())
 
     def token(self):
-        token = os.environ.get("PIXELSHORT_PRODUCTION_TOKEN") or read_json(self.config).get("token")
+        token = os.environ.get("PIXELSHORT_PRODUCTION_TOKEN")
+        if not token:
+            with recovery_lock(self.root / "auth.lock"):
+                saved = read_json(self.config)
+                if saved.get("refreshToken") and saved.get("expiresAt", 0) <= time.time() + 30:
+                    result = self.request(API + "/oauth/token", "POST", {
+                        "grant_type": "refresh_token", "client_id": saved["clientId"],
+                        "refresh_token": saved["refreshToken"], "resource": self.site + API + "/mcp"},
+                        auth=False, oauth=True, form=True)
+                    saved = self.save_oauth(result, saved["clientId"])
+                token = saved.get("token")
         if not token or any(ch.isspace() for ch in token):
-            raise RuntimeError("请使用 token 子命令隐藏输入，或设置 PIXELSHORT_PRODUCTION_TOKEN")
+            raise RuntimeError("请先运行 login 在浏览器授权；不支持浏览器时，到本站 /settings?section=production 点击「创建生产 Token」，再用 token 子命令隐藏输入")
         return token
 
     def state_path(self):
         # Token 轮换时保守隔离；同一账号可显式迁移记录，不能将另一主体的运行自动混入。
-        return self.root / ("recovery-" + digest(self.token().encode()) + ".json")
+        token = self.token()
+        saved = read_json(self.config) if not os.environ.get("PIXELSHORT_PRODUCTION_TOKEN") else {}
+        # OAuth 刷新沿用原有限授权，因此恢复记录绑定授权 ID，不绑定短期访问凭据。
+        identity = saved.get("credentialId") or token
+        return self.root / ("recovery-" + digest(identity.encode()) + ".json")
 
-    def request(self, path, method="GET", data=None, auth=True, binary=False, maximum=MAX_RESPONSE):
+    def request(self, path, method="GET", data=None, auth=True, binary=False, maximum=MAX_RESPONSE, oauth=False, form=False):
         target = urllib.parse.urljoin(self.site + "/", path)
         parsed = urllib.parse.urlsplit(target)
         if parsed.username or parsed.password or parsed.fragment or site_url(
@@ -174,8 +192,8 @@ class Client:
             headers["Authorization"] = "Bearer " + self.token()
         body = None
         if data is not None:
-            body = json.dumps(data, ensure_ascii=False).encode()
-            headers["Content-Type"] = "application/json"
+            body = urllib.parse.urlencode(data).encode() if form else json.dumps(data, ensure_ascii=False).encode()
+            headers["Content-Type"] = "application/x-www-form-urlencoded" if form else "application/json"
         try:
             with self.opener.open(urllib.request.Request(target, data=body, method=method,
                                                       headers=headers), timeout=60) as response:
@@ -192,10 +210,87 @@ class Client:
         if binary:
             return content
         envelope = json.loads(content)
+        if oauth:
+            if not isinstance(envelope, dict) or envelope.get("error"):
+                raise RuntimeError("浏览器授权失败，请重新登录")
+            return envelope
         if not isinstance(envelope, dict) or envelope.get("code") != 0 or "data" not in envelope:
             code = envelope.get("code") if isinstance(envelope, dict) else "invalid"
             raise RuntimeError("生产 API 失败，code=%s" % code)
         return envelope["data"]
+
+    def login(self, timeout=300):
+        # 凭据只通过同源 token 请求返回；本机回调仅接收授权码，绑定随机 state 和 PKCE。
+        state = secrets.token_urlsafe(32)
+        verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        received = {}
+
+        class Callback(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                parsed = urllib.parse.urlsplit(self.path)
+                query = urllib.parse.parse_qs(parsed.query)
+                valid = (parsed.path == "/callback" and
+                         secrets.compare_digest(query.get("state", [""])[0], state) and
+                         (query.get("code") or query.get("error")))
+                if valid:
+                    received.update(code=query.get("code", [""])[0], error=query.get("error", [""])[0])
+                self.send_response(200 if valid else 400)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                self.wfile.write(("授权结果已收到，请返回 Agent。" if valid else "无效回调，请回到原授权页面。").encode())
+
+        with http.server.HTTPServer(("127.0.0.1", 0), Callback) as server:
+            server.timeout = 0.5
+            redirect = "http://127.0.0.1:%d/callback" % server.server_port
+            registered = self.request(API + "/oauth/register", "POST", {
+                "client_name": "PixelShort Production Skill", "redirect_uris": [redirect],
+                "grant_types": ["authorization_code"], "response_types": ["code"],
+                "token_endpoint_auth_method": "none"}, auth=False, oauth=True)
+            client_id = registered.get("client_id")
+            if not isinstance(client_id, str) or not client_id:
+                raise RuntimeError("客户端注册结果无效")
+            params = {"client_id": client_id, "redirect_uri": redirect, "response_type": "code",
+                      "resource": self.site + API + "/mcp", "scope": "production canvas:read canvas:write canvas:generate", "state": state,
+                      "code_challenge": challenge, "code_challenge_method": "S256"}
+            target = self.site + API + "/oauth/authorize?" + urllib.parse.urlencode(params)
+            print("请在浏览器登录并确认生产额度：\n" + target, file=sys.stderr)
+            webbrowser.open(target)
+            deadline = time.monotonic() + timeout
+            while not received and time.monotonic() < deadline:
+                server.handle_request()
+        if not received:
+            raise RuntimeError("等待浏览器授权超时，请重新运行 login")
+        if received.get("error") or not received.get("code"):
+            raise RuntimeError("用户拒绝或取消了生产授权")
+        token = self.request(API + "/oauth/token", "POST", {
+            "grant_type": "authorization_code", "client_id": client_id, "code": received["code"],
+            "redirect_uri": redirect, "code_verifier": verifier, "resource": params["resource"]},
+            auth=False, oauth=True, form=True)
+        self.save_oauth(token, client_id)
+        result = {"authorized": True, "site": self.site, "expiresIn": token.get("expires_in")}
+        if os.environ.get("PIXELSHORT_PRODUCTION_TOKEN"):
+            result["message"] = "浏览器凭据已保存；当前环境变量优先，请清除旧 PIXELSHORT_PRODUCTION_TOKEN 后使用新授权"
+        return result
+
+    def save_oauth(self, result, client_id):
+        access, refresh = result.get("access_token"), result.get("refresh_token")
+        expiry, credential = result.get("expires_in"), result.get("credential_id")
+        if (not isinstance(access, str) or not re.fullmatch(r"pspa_[A-Za-z0-9_-]{43}", access)
+                or not isinstance(refresh, str) or not re.fullmatch(r"pspr_[A-Za-z0-9_-]{43}", refresh)
+                or not isinstance(credential, str) or not credential
+                or type(expiry) is not int or not 0 < expiry <= 3600
+                or result.get("token_type", "").lower() != "bearer"):
+            raise RuntimeError("授权凭据格式无效")
+        saved = {"token": access, "refreshToken": refresh, "expiresAt": time.time() + expiry,
+                 "clientId": client_id, "credentialId": credential}
+        atomic_json(self.config, saved)
+        return saved
 
     def manifest(self):
         return validate_manifest(self.request(API + "/skill/latest", auth=False))
@@ -206,8 +301,9 @@ class Client:
 
     def _call_locked(self, tool, arguments):
         tool = tool.removeprefix("production_")
-        if tool not in TOOLS or not isinstance(arguments, dict):
-            raise ValueError("仅支持生产工具和 JSON 对象参数")
+        client_tool = bool(re.fullmatch(r"canvas_[a-z_]+", tool) or tool in ("client_capabilities", "client_workspaces", "model_list"))
+        if (tool not in TOOLS and not client_tool) or not isinstance(arguments, dict):
+            raise ValueError("仅支持本站生产或画布工具和 JSON 对象参数")
         # 启动仅引用已冻结预览，不能继续发送旧合同的 request/limits 造成静默忽略。
         if tool == "start" and (set(arguments) - {"previewId", "digest", "idempotencyKey"}
                 or not all(isinstance(arguments.get(k), str) and arguments[k] for k in ("previewId", "digest"))):
@@ -218,7 +314,7 @@ class Client:
             raise RuntimeError("当前 list 仅接受空对象，尚不支持分页或筛选参数")
         if tool == "events" and set(arguments) - {"runId", "after"}:
             raise RuntimeError("当前 events 仅接受 runId/after，每次最多返回 100 条")
-        writable = tool in {"start", "control", "review"}
+        writable = tool in {"start", "control", "review"} or client_tool
         state = read_json(self.state_path())
         if writable:
             intent = digest(json.dumps([tool, {k: v for k, v in arguments.items() if k != "idempotencyKey"}],
@@ -231,11 +327,13 @@ class Client:
             arguments = {**arguments, "idempotencyKey": key}
             state["requests"][intent] = {"key": key, "tool": tool, "status": "unknown"}
             atomic_json(self.state_path(), state)
-        result = self.request(API + "/call", "POST", {"tool": "production_" + tool, "arguments": arguments})
+        result = self.request(API + "/call", "POST", {"tool": tool if client_tool else "production_" + tool, "arguments": arguments})
         if writable:
             state["requests"][intent]["status"] = "returned"
             if isinstance(result, dict):
                 state["requests"][intent]["runId"] = result.get("runId") or result.get("id")
+                if client_tool:
+                    state["requests"][intent].update(taskId=result.get("taskId"), canvasId=arguments.get("canvasId"), workspaceId=arguments.get("workspaceId"))
         if isinstance(result, dict):
             run_id = arguments.get("runId") or result.get("runId") or (result.get("run") or {}).get("id")
             if run_id:
@@ -320,7 +418,7 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("install", "update"):
         sub.add_parser(command).add_argument("--target", required=True)
-    for command in ("version", "status", "token", "logout", "recovery"):
+    for command in ("version", "status", "login", "token", "logout", "recovery"):
         sub.add_parser(command)
     inp = sub.add_parser("input")
     inp.add_argument("--file", required=True)
@@ -340,6 +438,8 @@ def main():
         result = client.install(args.target)
     elif args.command == "version":
         result = client.manifest()
+    elif args.command == "login":
+        result = client.login()
     elif args.command == "token":
         if not sys.stdin.isatty():
             raise RuntimeError("隐藏输入需要真实终端；自动化请使用宿主秘密环境变量")
@@ -355,7 +455,7 @@ def main():
     elif args.command == "recovery":
         result = read_json(client.state_path())
     elif args.command == "status":
-        result = {"manifest": client.manifest(), "capabilities": client.call("capabilities", {})}
+        result = {"manifest": client.manifest(), "capabilities": client.call("client_capabilities", {})}
     elif args.command == "input":
         path = Path(args.file)
         if path.stat().st_size > MAX_RESPONSE:

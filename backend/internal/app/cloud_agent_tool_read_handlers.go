@@ -114,7 +114,7 @@ func cloudAgentHandleCanvasGetState(repo *repository.Repository, userID string, 
 	if includeRelated && args.Depth != nil {
 		return nil, &cloudAgentArgumentError{BadAuthRequest("画布读取参数无效：includeRelated 与 depth 不能同时使用")}
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, state.Request.CanvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, state.Request.CanvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +149,7 @@ func cloudAgentHandleCanvasReadText(repo *repository.Repository, userID string, 
 	if args.MaxChars < 1 || args.MaxChars > 16000 {
 		return nil, &cloudAgentArgumentError{BadAuthRequest("maxChars 必须在1到16000之间")}
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, state.Request.CanvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, state.Request.CanvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +234,7 @@ func cloudAgentHandleCanvasReadStoryboard(repo *repository.Repository, userID st
 	if err := validateCloudAgentID(args.NodeID, "分镜节点ID", 80); err != nil || args.Offset < 0 {
 		return nil, BadAuthRequest("分镜节点ID或分页参数无效")
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, state.Request.CanvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, state.Request.CanvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +260,7 @@ func cloudAgentHandleCanvasReadBatchTable(repo *repository.Repository, userID st
 	if err := validateCloudAgentID(args.NodeID, "批量创作表节点ID", 80); err != nil || args.Offset < 0 {
 		return nil, BadAuthRequest("批量创作表节点ID或分页参数无效")
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, state.Request.CanvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, state.Request.CanvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +286,7 @@ func cloudAgentHandleImageTextDetect(repo *repository.Repository, userID string,
 	if err := validateCloudAgentID(args.NodeID, "图片节点ID", 80); err != nil {
 		return nil, err
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, state.Request.CanvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, state.Request.CanvasID)
 	if err != nil {
 		return nil, err
 	}

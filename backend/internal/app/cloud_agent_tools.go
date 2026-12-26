@@ -49,7 +49,7 @@ func cloudAgentPromptCacheIdentity(req CloudAgentRequest, policy cloudAgentPolic
 		policy.CapabilitySetHash, policy.ProfileRevision, policy.ProfileHash,
 		req.PermissionMode, cloudAgentReasoningMode(req),
 		req.ChannelID, req.ChannelModelKey, req.Model, req.LogicalModelID,
-		fmt.Sprint(req.WorkspaceAdmin),
+		fmt.Sprint(req.WorkspaceAdmin), fmt.Sprint(req.TeamCanvas),
 	}
 	return strings.Join(parts, "\x00")
 }

@@ -10,6 +10,8 @@ import stat
 import tempfile
 import threading
 import unittest
+import urllib.parse
+import urllib.request
 from unittest import mock
 import zipfile
 
@@ -42,6 +44,7 @@ class ProductionClientTests(unittest.TestCase):
         self.calls = []
         self.fail_call = False
         self.redirect = False
+        self.oauth_refreshes = 0
         test = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -62,8 +65,22 @@ class ProductionClientTests(unittest.TestCase):
                 return self.respond(b"video")
 
             def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                raw = self.rfile.read(int(self.headers["Content-Length"]))
+                body = (dict(urllib.parse.parse_qsl(raw.decode())) if "x-www-form-urlencoded" in self.headers.get("Content-Type", "") else json.loads(raw))
                 test.calls.append(("POST", self.path, self.headers.get("Authorization"), body))
+                if self.path.endswith("/oauth/register"):
+                    test.oauth_redirect = body["redirect_uris"][0]
+                    return self.respond({"client_id": "test-client"})
+                if self.path.endswith("/oauth/token"):
+                    if body["grant_type"] == "authorization_code":
+                        actual = client.base64.urlsafe_b64encode(hashlib.sha256(body["code_verifier"].encode()).digest()).rstrip(b"=").decode()
+                        test.assertEqual(actual, test.oauth_challenge)
+                        test.assertEqual(body["code"], "test-code")
+                    else:
+                        test.oauth_refreshes += 1
+                    return self.respond({"access_token": "pspa_" + ("a" if not test.oauth_refreshes else "b") * 43,
+                                         "refresh_token": "pspr_" + ("r" if not test.oauth_refreshes else "s") * 43,
+                                         "token_type": "Bearer", "expires_in": 3599, "credential_id": "credential-test"})
                 if test.fail_call:
                     self.send_response(503)
                     self.end_headers()
@@ -89,6 +106,53 @@ class ProductionClientTests(unittest.TestCase):
         self.thread.join()
         self.env.stop()
         self.temp.cleanup()
+
+    def browser_callback(self, target, deny=False):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(target).query)
+        self.oauth_challenge = query["code_challenge"][0]
+
+        def callback():
+            # 错误 state 不得终止等待或覆盖原会话，随后正确回调仍能完成登录。
+            try:
+                urllib.request.urlopen(self.oauth_redirect + "?state=wrong&code=attacker", timeout=3)
+            except urllib.error.HTTPError as exc:
+                self.assertEqual(exc.code, 400)
+                exc.close()
+            params = {"state": query["state"][0], "error" if deny else "code": "access_denied" if deny else "test-code"}
+            with urllib.request.urlopen(self.oauth_redirect + "?" + urllib.parse.urlencode(params), timeout=3) as response:
+                response.read()
+
+        thread = threading.Thread(target=callback, daemon=True)
+        thread.start()
+        self.callback_thread = thread
+        return True
+
+    def test_browser_login_refresh_and_stable_recovery(self):
+        with mock.patch.dict(os.environ, {"PIXELSHORT_PRODUCTION_TOKEN": ""}), mock.patch.object(client.webbrowser, "open", side_effect=self.browser_callback):
+            result = self.client.login(timeout=5)
+            self.callback_thread.join(timeout=3)
+            self.assertTrue(result["authorized"])
+            self.assertNotIn("token", result)
+            saved = client.read_json(self.client.config)
+            self.assertEqual(saved["credentialId"], "credential-test")
+            self.assertEqual(stat.S_IMODE(self.client.config.stat().st_mode), 0o600)
+            original = self.client.state_path()
+            saved["expiresAt"] = 0
+            client.atomic_json(self.client.config, saved)
+            self.assertEqual(self.client.token(), "pspa_" + "b" * 43)
+            self.assertEqual(self.client.state_path(), original)
+            self.assertEqual(self.oauth_refreshes, 1)
+            oauth_calls = [entry for entry in self.calls if "/oauth/" in entry[1]]
+            self.assertTrue(all(entry[2] is None for entry in oauth_calls))
+
+    def test_browser_denial_preserves_existing_credentials(self):
+        client.atomic_json(self.client.config, {"token": "existing-token"})
+        with mock.patch.object(client.webbrowser, "open", side_effect=lambda target: self.browser_callback(target, deny=True)):
+            with self.assertRaisesRegex(RuntimeError, "拒绝"):
+                self.client.login(timeout=5)
+            self.callback_thread.join(timeout=3)
+        self.assertEqual(client.read_json(self.client.config), {"token": "existing-token"})
+        self.assertFalse(any(entry[1].endswith("/oauth/token") for entry in self.calls))
 
     def manifest(self):
         sha = hashlib.sha256(self.archive).hexdigest()

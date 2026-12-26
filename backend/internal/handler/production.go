@@ -41,7 +41,26 @@ func productionPrincipal(c *gin.Context, svc *service.Service, write bool) (*ser
 func RegisterProductionRoutes(api *gin.RouterGroup, svc *service.Service) {
 	RegisterProductionSkillRoutes(api, svc)
 	g := api.Group("/production")
+	registerProductionOAuth(g, svc)
+	registerProductionMediaSource(g, svc)
+	g.GET("/canvas-resources/:id", func(c *gin.Context) {
+		p, err := productionPrincipal(c, svc, false)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		delivery, err := svc.ClientMCPResource(p, c.Query("workspaceId"), c.Param("id"), c.GetHeader("Range"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		serveResourceDelivery(c, delivery, "private, no-store", "attachment")
+	})
 	g.GET("/setup", func(c *gin.Context) {
+		if c.GetHeader("Authorization") != "" {
+			failService(c, service.Forbidden("接入配置需要本人浏览器登录"))
+			return
+		}
 		p, err := productionPrincipal(c, svc, false)
 		if err != nil {
 			failService(c, err)
@@ -57,7 +76,18 @@ func RegisterProductionRoutes(api *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		ok(c, gin.H{"site": site, "mcpUrl": site + "/api/production/mcp", "skillUrl": site + "/api/production/skill/latest", "installerUrl": site + "/api/production/skill/install.py", "installPrompt": service.ProductionInstallInstructions(site), "enabled": caps["enabled"], "reason": caps["reason"], "authMethods": []string{"bearer"}})
+		var teams any
+		if enabled, e := svc.FeatureEnabled(service.FeatureTeams); e != nil {
+			failService(c, e)
+			return
+		} else if enabled {
+			teams, err = svc.ListMyTeams(p.UserID)
+			if err != nil {
+				failService(c, err)
+				return
+			}
+		}
+		ok(c, gin.H{"site": site, "mcpUrl": site + "/api/production/mcp", "skillUrl": site + "/api/production/skill/latest", "installerUrl": site + "/api/production/skill/install.py", "installPrompt": service.ProductionInstallInstructions(site), "enabled": caps["enabled"], "reason": caps["reason"], "authMethods": []string{"oauth", "bearer"}, "scopeOptions": service.ClientMCPScopes, "teams": teams})
 	})
 	g.GET("/tokens", func(c *gin.Context) {
 		if c.GetHeader("Authorization") != "" {
@@ -203,9 +233,13 @@ func productionMCP(svc *service.Service) http.Handler {
 			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: guide.URI, MIMEType: "text/markdown", Text: guide.Content}}}, nil
 		})
 	}
+	definitions := service.ClientMCPTools()
 	for _, tool := range service.ProductionToolNames {
-		name := tool
-		server.AddTool(&mcp.Tool{Name: name, Description: "短剧生产业务工具；先查询 production_capabilities。写操作受本人生产授权、额度和幂等约束。", InputSchema: service.ProductionToolSchema(name)}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		definitions = append(definitions, service.ClientMCPTool{Name: tool, Description: "短剧生产工具；先查询 production_capabilities。受个人生产授权、额度与幂等约束。", InputSchema: service.ProductionToolSchema(tool)})
+	}
+	for _, definition := range definitions {
+		name := definition.Name
+		server.AddTool(&mcp.Tool{Name: name, Description: definition.Description, InputSchema: definition.InputSchema}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			p, _ := ctx.Value(productionContextKey{}).(*service.ProductionPrincipal)
 			out, err := svc.CallProduction(p, name, req.Params.Arguments)
 			if err != nil {
@@ -230,14 +264,22 @@ func productionMCP(svc *service.Service) http.Handler {
 	}
 	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		base, err := service.AssistantBaseURL()
+		if err != nil {
+			http.Error(w, "生产授权入口未配置", 503)
+			return
+		}
+		// 缺少或失效的凭据都给出资源元数据，宿主才能发现浏览器登录入口。
+		challenge := `Bearer resource_metadata="` + base + `/.well-known/oauth-protected-resource/api/production/mcp", scope="production"`
 		fields := strings.Fields(r.Header.Get("Authorization"))
 		if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="pixelshort-production"`)
+			w.Header().Set("WWW-Authenticate", challenge)
 			http.Error(w, "需要生产 Bearer Token", 401)
 			return
 		}
 		p, err := svc.AuthenticateProduction(fields[1])
 		if err != nil {
+			w.Header().Set("WWW-Authenticate", challenge+`, error="invalid_token"`)
 			http.Error(w, "生产授权已失效", 401)
 			return
 		}

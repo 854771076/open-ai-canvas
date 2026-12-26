@@ -41,6 +41,7 @@ func RegisterTeamWorkspaceRoutes(api *gin.RouterGroup, svc *service.Service) {
 	registerTeamAssetRoutes(guarded, svc)
 	registerTeamWalletRoutes(guarded, svc)
 	workspace := guarded.Group("/teams/:teamId/workspace")
+	registerCanvasTransferRoutes(workspace, svc)
 	registerWorkspaceContentRoutes(workspace, svc)
 	registerWorkspaceAssetBatchRoutes(workspace, svc)
 	registerWorkspaceResourceRoutes(workspace, svc)
@@ -50,6 +51,15 @@ func RegisterTeamWorkspaceRoutes(api *gin.RouterGroup, svc *service.Service) {
 	registerTaskSubmissionRoutes(workspace, svc)
 	registerTaskReadRoutes(workspace, svc)
 	registerTaskTextReadRoutes(workspace, svc)
+	for _, action := range []string{"retry", "cancel", "recover-media", "query-provider"} {
+		workspace.POST("/tasks/:id/"+action, teamEndpoint(svc, func(c *gin.Context, actorID string) (any, error) {
+			policy, available := loadRuntimePolicy(c, svc)
+			if !available || !enforceRateLimit(c, "team-task-action:"+actorID, policy.Request.TaskCreatePerMinute, time.Minute) {
+				return nil, nil
+			}
+			return svc.TeamWorkspaceTaskAction(c.Request.Context(), actorID, c.Param("teamId"), c.Param("id"), action)
+		}))
+	}
 }
 
 func registerTeamRoutes(r *gin.RouterGroup, svc *service.Service) {

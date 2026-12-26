@@ -3,6 +3,7 @@ import localforage from "localforage";
 
 import { createProviderNeutralGenerationTaskEffectStore } from "@/services/provider-neutral-generation-effects";
 
+// 进程内互斥在独立进程验证，避免 Worker 消息循环干扰本地 Promise 队列。
 Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: { getItem: () => "effect-owner" } } });
 Object.defineProperty(globalThis, "document", { configurable: true, value: {} });
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });

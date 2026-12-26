@@ -108,7 +108,8 @@ func cloudAgentMediaDefaults(a cloudAgentMediaArgs, state *cloudAgentRuntime, ra
 	for arg, option := range map[string]string{
 		"size": "size", "quality": "quality", "imageResolution": "imageResolution", "imageParameters": "imageParameters",
 		"durationSeconds": "durationSeconds", "videoGenerateAudio": "generateAudio", "videoWatermark": "watermark",
-		"videoArkPrivateAssetUpload": "arkPrivateAssetUpload", "audioMode": "audioMode",
+		"videoArkPrivateAssetUpload": "arkPrivateAssetUpload", "audioMode": "audioMode", "audioInstructions": "audioInstructions",
+		"musicTitle": "musicTitle", "musicTags": "musicTags", "musicLyrics": "musicLyrics", "musicInstrumental": "musicInstrumental",
 	} {
 		if _, explicit := fields[arg]; explicit {
 			delete(options, option)

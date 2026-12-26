@@ -8,6 +8,7 @@ package repository
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,6 +38,21 @@ func (r *Repository) TaskForUser(userID string, id string) (*model.Task, error) 
 		return nil, err
 	}
 	return &task, nil
+}
+
+func (r *Repository) TaskStatusesForUser(userID string, ids []string) (map[string]model.Task, error) {
+	tasksByID := make(map[string]model.Task, len(ids))
+	for batch := range slices.Chunk(ids, 500) {
+		var tasks []model.Task
+		if err := r.db.Select("id", "project_id", "type", "status").
+			Where("user_id = ? AND id IN ?", userID, batch).Find(&tasks).Error; err != nil {
+			return nil, err
+		}
+		for _, task := range tasks {
+			tasksByID[task.ID] = task
+		}
+	}
+	return tasksByID, nil
 }
 
 func (r *Repository) ActiveTaskCountForUser(userID string) (int64, error) {
@@ -243,10 +259,12 @@ func (r *Repository) SaveTaskCompletionWithRegistration(task *model.Task, expect
 			}
 			// 版本化资产绑定可能补充结果状态；与任务终态在同一事务保存。
 			if task.ResultJSON != storedResultJSON {
-				return tx.Model(&model.Task{}).Where("id = ?", task.ID).Update("result_json", task.ResultJSON).Error
+				if err := tx.Model(&model.Task{}).Where("id = ?", task.ID).Update("result_json", task.ResultJSON).Error; err != nil {
+					return err
+				}
 			}
 		}
-		return nil
+		return repo.syncTaskResourceReferences(task, true)
 	})
 }
 

@@ -489,7 +489,7 @@ func cloudAgentPrevisTextPointer(value *string, label string, maxRunes int) erro
 }
 
 func cloudAgentPrevisCanvas(repo *repository.Repository, userID, canvasID string) (*model.CanvasProject, map[string]any, error) {
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return nil, nil, err
 	}

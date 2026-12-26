@@ -60,7 +60,7 @@ func prepareCloudAgentCanvasMutation(repo *repository.Repository, userID, canvas
 	if err != nil {
 		return nil, err
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func prepareCloudAgentCanvasMutation(repo *repository.Repository, userID, canvas
 		// The tool call describes concrete node/connection operations. Rebase that
 		// operation list onto the current document instead of rejecting it because
 		// an unrelated browser save advanced the canvas revision.
-		latest, latestErr := repo.CanvasProjectForUser(userID, canvasID)
+		latest, latestErr := cloudAgentCanvas(repo, userID, canvasID)
 		if latestErr != nil {
 			return nil, latestErr
 		}

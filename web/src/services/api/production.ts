@@ -2,8 +2,52 @@ import { http } from "./request";
 import type { CreateDramaInput, DramaEstimate } from "./drama";
 
 export type ProductionLimits = { budgetMicrocredits: number; maxTasks: number; maxVideoSeconds: number };
-export type ProductionSetup = { site: string; mcpUrl: string; skillUrl: string; installerUrl: string; installPrompt: string; enabled: boolean; reason?: string; authMethods: string[] };
-export type ProductionCredential = ProductionLimits & { id: string; name: string; expiresAt: string; revokedAt?: string };
+export type ClientMCPScope = "production" | "canvas:read" | "canvas:write" | "canvas:generate";
+export type ClientMCPWorkspace = ProductionLimits & { workspaceId: string; read: boolean; write: boolean; generate: boolean };
+export type ClientMCPAccess = { scopes: ClientMCPScope[]; workspaces: ClientMCPWorkspace[] };
+export type ProductionConsent = { clientName: string; clientId: string; redirectUri: string; resource: string; scope: string; scopeOptions?: ClientMCPScope[]; teams?: Array<{ id: string; name: string; role: string }> };
+
+export interface ClientMCPMediaSourceConsent {
+    sourceConfirmationId: string;
+    status: "pending" | "approved" | "rejected";
+    clientName: string;
+    workspaceId: string;
+    canvasId: string;
+    mode: string;
+    prompt: string;
+    choices: Array<{ nodeId: string; label: string }>;
+    selectedNodeId: string;
+    expiresAt: string;
+}
+
+export function getClientMCPMediaSource(id: string, signal?: AbortSignal) {
+    return http.get<ClientMCPMediaSourceConsent>(`/production/media-source-confirmations/${encodeURIComponent(id)}`, { signal });
+}
+
+export function confirmClientMCPMediaSource(id: string, approve: boolean, nodeId?: string) {
+    return http.post<ClientMCPMediaSourceConsent>(`/production/media-source-confirmations/${encodeURIComponent(id)}`, { approve, nodeId });
+}
+
+export function getProductionConsent(query: string, signal?: AbortSignal) {
+    return http.get<ProductionConsent>(`/production/oauth/consent?${query}`, { signal });
+}
+
+export function authorizeProduction(params: Record<string, string>, approve: boolean, limits?: Partial<ProductionLimits & ClientMCPAccess> & { days: number }) {
+    return http.post<{ redirectUrl: string }>("/production/oauth/consent", { ...params, ...limits, approve });
+}
+export type ProductionSetup = {
+    site: string;
+    mcpUrl: string;
+    skillUrl: string;
+    installerUrl: string;
+    installPrompt: string;
+    enabled: boolean;
+    reason?: string;
+    authMethods: string[];
+    scopeOptions?: ClientMCPScope[];
+    teams?: Array<{ id: string; name: string }>;
+};
+export type ProductionCredential = ProductionLimits & { id: string; name: string; expiresAt: string; revokedAt?: string; scopes?: ClientMCPScope[]; workspaces?: ClientMCPWorkspace[] };
 export type ProductionRun = ProductionLimits & {
     runId: string;
     projectId: string;
@@ -30,7 +74,7 @@ export function getProductionSetup(signal?: AbortSignal) {
 export function listProductionTokens(signal?: AbortSignal) {
     return http.get<{ items: ProductionCredential[] }>("/production/tokens", { signal });
 }
-export function createProductionToken(input: ProductionLimits & { name: string; days: number }) {
+export function createProductionToken(input: Partial<ProductionLimits & ClientMCPAccess> & { name: string; days: number }) {
     return http.post<{ credential: ProductionCredential; token: string }>("/production/tokens", input);
 }
 export function revokeProductionToken(id: string) {

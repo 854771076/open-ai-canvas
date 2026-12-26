@@ -138,7 +138,7 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 	defer s.storageMu.Unlock()
 	err = s.mutatePreparedCloudAgent(run, state, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 		if media != nil {
-			canvas, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+			canvas, err := cloudAgentCanvas(repo, run.UserID, state.Request.CanvasID)
 			if err != nil {
 				return err
 			}
@@ -308,7 +308,7 @@ func (s *Service) advanceCloudAgentMedia(run *model.CloudAgentExecution, state *
 		s.storageMu.Lock()
 		defer s.storageMu.Unlock()
 		return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-			before, readErr := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+			before, readErr := cloudAgentCanvas(repo, run.UserID, state.Request.CanvasID)
 			nodeID, writeErr := completeCloudAgentMediaNode(repo, run.UserID, state.Request.CanvasID, target.NodeID, task, policy)
 			if writeErr != nil {
 				var appErr *AppError

@@ -417,7 +417,7 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 			error: BadAuthRequest(fmt.Sprintf("当前已有 %d 个任务在排队或运行，达到同时任务上限；请等它们完成后再申请批次", active)), Reason: "active_task_limit", Retryable: true,
 		})
 	}
-	canvas, err := s.repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+	canvas, err := cloudAgentCanvas(s.repo, run.UserID, state.Request.CanvasID)
 	if err != nil {
 		return err
 	}
@@ -527,7 +527,7 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 		resourceIDs := []string{}
 		seen := map[string]bool{}
 		for _, entry := range prepared {
-			latest, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+			latest, err := cloudAgentCanvas(repo, run.UserID, state.Request.CanvasID)
 			if err != nil {
 				return err
 			}
@@ -943,7 +943,7 @@ func (s *Service) submitCloudAgentMediaBatchItem(run *model.CloudAgentExecution,
 	s.storageMu.Lock()
 	defer s.storageMu.Unlock()
 	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-		canvas, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+		canvas, err := cloudAgentCanvas(repo, run.UserID, state.Request.CanvasID)
 		if err != nil {
 			return err
 		}
@@ -989,7 +989,7 @@ func (s *Service) settleCloudAgentMediaBatchItem(run *model.CloudAgentExecution,
 			s.emitCloudAgentMediaBatchProgress(run.ID, state, index)
 			return cloudAgentSave(current, state)
 		}
-		before, readErr := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+		before, readErr := cloudAgentCanvas(repo, run.UserID, state.Request.CanvasID)
 		nodeID, writeErr := completeCloudAgentMediaNode(repo, run.UserID, state.Request.CanvasID, item.NodeID, task, policy)
 		if writeErr != nil {
 			var appErr *AppError
@@ -1299,7 +1299,7 @@ func cloudAgentPrepareMediaBatchRetry(repo *repository.Repository, userID, canva
 	if len([]rune(prompt)) > 16000 {
 		return cloudAgentFieldError("items.prompt", "length_exceeded", "重跑提示词超过 16000 字符")
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
+	canvas, err := cloudAgentCanvas(repo, userID, canvasID)
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"fmt"
 
 	"yingce/backend/internal/model"
 )
@@ -26,29 +27,37 @@ func (e *CanvasAgentBusyError) Unwrap() error { return ErrCanvasAgentBusy }
 // Split checkpointed executions from uncheckpointed reservations so each branch
 // can use its partial index instead of joining every completed historical run.
 // Keep predicates literal to match the indexes even with prepared SQL plans.
-const canvasAgentActivitySQL = `
+const canvasAgentActivityQuery = `
 SELECT run_id, status, cleanup_pending FROM (
     SELECT t.id AS run_id, COALESCE(e.status, 'queued') AS status, COALESCE(e.cleanup_pending, false) AS cleanup_pending, t.created_at
     FROM cloud_agent_executions e
     JOIN tasks t ON t.id = e.id AND t.user_id = e.user_id
-    WHERE e.user_id = ? AND t.project_id = ? AND t.operation = 'cloud_agent'
+    WHERE %st.project_id = ? AND t.operation = 'cloud_agent'
       AND (e.status NOT IN ('completed', 'failed', 'cancelled', 'rejected') OR e.cleanup_pending = true)
     UNION ALL
     SELECT t.id AS run_id, 'queued' AS status, false AS cleanup_pending, t.created_at
     FROM tasks t
-    WHERE t.user_id = ? AND t.project_id = ? AND t.operation = 'cloud_agent'
+    WHERE %st.project_id = ? AND t.operation = 'cloud_agent'
       AND t.agent_execution_ready = false
       AND t.status NOT IN ('succeeded', 'failed', 'cancelled')
       AND NOT EXISTS (SELECT 1 FROM cloud_agent_executions e WHERE e.id = t.id AND e.user_id = t.user_id)
 ) AS activity
 ORDER BY created_at ASC, run_id ASC LIMIT 1`
 
+var canvasAgentActivitySQL = fmt.Sprintf(canvasAgentActivityQuery, "e.user_id = ? AND ", "t.user_id = ? AND ")
+var teamCanvasAgentActivitySQL = fmt.Sprintf(canvasAgentActivityQuery, "", "")
+
 // The root task reserves the canvas before the execution checkpoint exists.
 // Once present, the execution (including cleanup) is authoritative. Read only
 // control fields; polling must not hydrate transcripts or full canvas payloads.
 func (r *Repository) CanvasAgentActivity(userID, canvasID string) (*CanvasAgentActivity, error) {
 	var activity CanvasAgentActivity
-	result := r.db.Raw(canvasAgentActivitySQL, userID, canvasID, userID, canvasID).Scan(&activity)
+	query, args := canvasAgentActivitySQL, []any{userID, canvasID, userID, canvasID}
+	// 个人画布保留用户过滤及索引；团队内容键对应同一画布上的所有成员运行。
+	if _, team := model.TeamIDFromContentKey(userID); team {
+		query, args = teamCanvasAgentActivitySQL, []any{canvasID, canvasID}
+	}
+	result := r.db.Raw(query, args...).Scan(&activity)
 	if result.Error != nil {
 		return nil, result.Error
 	}
@@ -65,13 +74,21 @@ func (r *Repository) requireExclusiveCanvasAgent(task *model.Task) error {
 	if task.Operation != "cloud_agent" || task.ProjectID == "" {
 		return nil
 	}
+	// SQLite 必须先取得写锁，再读取成员关系和活动运行，避免读事务升级时竞争失败。
 	if err := r.LockCanvasMutation(task.UserID, task.ProjectID); err != nil {
 		return err
 	}
-	if _, err := r.CanvasProjectMetadata(task.UserID, task.ProjectID); err != nil {
+	canvas, err := r.CanvasProjectForAgent(task.UserID, task.ProjectID, true)
+	if err != nil {
 		return err
 	}
-	activity, err := r.CanvasAgentActivity(task.UserID, task.ProjectID)
+	if err := r.LockCanvasMutation(canvas.UserID, task.ProjectID); err != nil {
+		return err
+	}
+	if _, err := r.CanvasProjectForAgent(task.UserID, task.ProjectID, true); err != nil {
+		return err
+	}
+	activity, err := r.CanvasAgentActivity(canvas.UserID, task.ProjectID)
 	if err != nil {
 		return err
 	}

@@ -256,6 +256,16 @@
     ]
   },
   {
+    "method": "AdminCaptchaSetting",
+    "module": "settings",
+    "write": false,
+    "highRisk": false,
+    "parameters": [],
+    "routes": [
+      "GET /admin/settings/captcha"
+    ]
+  },
+  {
     "method": "AdminChannelCatalogStatus",
     "module": "channels",
     "write": false,
@@ -465,6 +475,16 @@
     "parameters": [],
     "routes": [
       "GET /admin/settings/credits"
+    ]
+  },
+  {
+    "method": "AdminDatabaseBackupSettings",
+    "module": "settings",
+    "write": false,
+    "highRisk": false,
+    "parameters": [],
+    "routes": [
+      "GET /admin/settings/database-backup"
     ]
   },
   {
@@ -1408,16 +1428,6 @@
     ]
   },
   {
-    "method": "AdminTurnstileSetting",
-    "module": "settings",
-    "write": false,
-    "highRisk": false,
-    "parameters": [],
-    "routes": [
-      "GET /admin/settings/turnstile"
-    ]
-  },
-  {
     "method": "AdminUnpublishDiscoverCanvas",
     "module": "discover",
     "write": true,
@@ -1664,6 +1674,18 @@
     ]
   },
   {
+    "method": "CancelDatabaseBackup",
+    "module": "database-backups",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "id"
+    ],
+    "routes": [
+      "POST /admin/database-backups/:id/cancel"
+    ]
+  },
+  {
     "method": "ClearAdminRuntimeCache",
     "module": "system-performance",
     "write": true,
@@ -1844,6 +1866,16 @@
     ],
     "routes": [
       "POST /admin/workbench/tools"
+    ]
+  },
+  {
+    "method": "DatabaseBackupKeyDownload",
+    "module": "database-backups",
+    "write": false,
+    "highRisk": false,
+    "parameters": [],
+    "routes": [
+      "GET /admin/database-backups/key/download"
     ]
   },
   {
@@ -2060,6 +2092,18 @@
     ]
   },
   {
+    "method": "DownloadDatabaseBackup",
+    "module": "database-backups",
+    "write": false,
+    "highRisk": false,
+    "parameters": [
+      "id"
+    ],
+    "routes": [
+      "GET /admin/database-backups/:id/download"
+    ]
+  },
+  {
     "method": "DuplicateSystemChannel",
     "module": "channels",
     "write": true,
@@ -2209,6 +2253,16 @@
     ]
   },
   {
+    "method": "InitializeDatabaseBackupKey",
+    "module": "database-backups",
+    "write": true,
+    "highRisk": true,
+    "parameters": [],
+    "routes": [
+      "POST /admin/database-backups/key"
+    ]
+  },
+  {
     "method": "InstallEcommerceSkillGitHub",
     "module": "ecommerce",
     "write": true,
@@ -2260,6 +2314,18 @@
     ]
   },
   {
+    "method": "ListDatabaseBackups",
+    "module": "database-backups",
+    "write": false,
+    "highRisk": false,
+    "parameters": [
+      "limit"
+    ],
+    "routes": [
+      "GET /admin/database-backups"
+    ]
+  },
+  {
     "method": "MCPCatalog",
     "module": "mcp",
     "write": false,
@@ -2278,6 +2344,18 @@
       "admin"
     ],
     "routes": []
+  },
+  {
+    "method": "MarkDatabaseBackupKeyExported",
+    "module": "database-backups",
+    "write": false,
+    "highRisk": false,
+    "parameters": [
+      "fingerprint"
+    ],
+    "routes": [
+      "GET /admin/database-backups/key/download"
+    ]
   },
   {
     "method": "ModelGroupOrder",
@@ -2847,6 +2925,16 @@
     ]
   },
   {
+    "method": "StartDatabaseBackup",
+    "module": "database-backups",
+    "write": true,
+    "highRisk": true,
+    "parameters": [],
+    "routes": [
+      "POST /admin/database-backups"
+    ]
+  },
+  {
     "method": "StartLibTVOAuth",
     "module": "settings",
     "write": true,
@@ -2911,6 +2999,18 @@
     ],
     "routes": [
       "POST /admin/settings/oss/test"
+    ]
+  },
+  {
+    "method": "TestDatabaseBackupStorage",
+    "module": "settings",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "req"
+    ],
+    "routes": [
+      "POST /admin/settings/database-backup/test-storage"
     ]
   },
   {
@@ -3133,6 +3233,18 @@
     ]
   },
   {
+    "method": "UpdateCaptchaSetting",
+    "module": "settings",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "req"
+    ],
+    "routes": [
+      "PATCH /admin/settings/captcha"
+    ]
+  },
+  {
     "method": "UpdateCreditPolicy",
     "module": "settings",
     "write": true,
@@ -3142,6 +3254,18 @@
     ],
     "routes": [
       "PATCH /admin/settings/credits"
+    ]
+  },
+  {
+    "method": "UpdateDatabaseBackupSettings",
+    "module": "settings",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "req"
+    ],
+    "routes": [
+      "PATCH /admin/settings/database-backup"
     ]
   },
   {
@@ -3402,18 +3526,6 @@
     ],
     "routes": [
       "PUT /admin/payments/products/:id"
-    ]
-  },
-  {
-    "method": "UpdateTurnstileSetting",
-    "module": "settings",
-    "write": true,
-    "highRisk": true,
-    "parameters": [
-      "req"
-    ],
-    "routes": [
-      "PATCH /admin/settings/turnstile"
     ]
   },
   {

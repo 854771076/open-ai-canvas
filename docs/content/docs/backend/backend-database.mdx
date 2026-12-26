@@ -5,6 +5,26 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 可续跑的支付对账（Schema 132）
+
+版本 132 `payment_reconciliation_bill_import` 将对账明细表的商户订单号、渠道交易号和币种改为文本，保留渠道原值。新增 `provider_paid_at` 和 `checked_at`，用于从已导入明细继续核对。
+
+对账任务按渠道和北京时间账单日保存。`bill_imported_at` 标记账单已导入，`attempt_id` 防止到期的执行覆盖新结果。失败后的重试继续处理未核对明细，手动重跑已完成的任务时，新账单导入成功后才替换旧明细。支付宝自动补跑近三个月内失败和漏跑的账单，补发使用订单绑定的渠道配置签名查单，并沿用幂等入账事务。
+
+## 任务素材引用（Schema 131）
+
+版本 131 `task_resource_references` 新增任务素材引用表，以 `(task_id, resource_id, role)` 唯一标记任务输入和产物引用，并按资源 ID 建索引。任务入队、重试、切线和结果写入在同一事务更新引用。SQLite → PostgreSQL 迁移先复制任务及索引状态，再复制引用记录。
+
+升级后，后台按小批次回填旧任务。清理在同一查询中读取已回填任务的索引和待回填任务的最新 JSON。旧写入入口修改任务输入或结果时，数据库将其标记为待回填。受保护的删除事务在锁定资源后再次检查任务引用。团队素材的 `assetId` 和其他业务来源继续执行各自的校验。
+
+## 画布迁移与共享文件（Schema 127、128）
+
+`resources.object_id` 将账号资源记录与平台托管文件分开。`resource_objects` 保存不可变文件位置、原始资源身份、大小、摘要及播放／缩略图信息；`resource_object_pins` 保存导出包和导入会话的对象保留引用（`id/object_id/owner_id/expires_at`）。127 按存储位置与对象键为既有平台资源建立映射，不搬动文件；个人 OSS 和待补传资源不进入轻量复用。
+
+`canvas_transfer_exports` 保存作者、模式、领取凭证摘要、冻结快照、资源索引、开关与过期时间；默认有效 30 天。关闭后压缩快照并释放保留引用，不删除接收方资源。`canvas_transfer_imports` 保存接收方、唯一请求标识、请求摘要、快照、稳定 ID 映射、目标及 revision、已上传文件、结果和错误原因；账号与请求标识构成唯一索引。提交在同一事务登记资产、版本、表现、资源和画布。
+
+文件访问先校验账号 Resource，再由对象解析实际位置。删除 worker 在对象锁内确认全局资源和有效保留引用，标记 deleting 后才能清理文件；失败允许重试，不重新开放领取。逻辑容量在账号内按独立对象去重，有效包独占保留仍计入作者容量；物理容量按对象去重。关闭和到期仅阻止新的领取，成功导入的账号副本持续持有文件。
+
 ## 发现广场与模板复刻（Schema 126）
 
 版本 126 `discover_canvases` 新增发现广场快照、点赞和一键同款任务三张表。迁移使用 `AutoMigrate`，同时登记 SQLite → PostgreSQL 迁移清单。升级前备份数据库和后端数据目录，再运行新版 `migrate-schema up` 与 `migrate-schema verify`。回退时恢复匹配版本的数据库和媒体备份，不能直接删除迁移记录。
@@ -16,6 +36,37 @@ description: 影策后端核心持久化表与状态边界
 | `discover_canvas_clones` | 记录当前用户的一键同款任务、进度、复制资产数量和新画布 ID。`status` 为 `running`、`succeeded` 或 `failed`，失败时保留脱敏错误和回滚后的状态。 |
 
 上架和刷新快照时，服务端逐项验证资源属于源画布用户、已发布官方资源或该画布保留的官方引用，拒绝跨用户资源和 `previsScenes` 等尚未支持重映射的内容。快照资源参加发现记录的删除保护。公开预览只允许读取已发布快照白名单中的资源，管理员草稿预览另走管理员权限；一键同款把媒体对象、资源、资产、版本和表示复制到目标用户，并在事务内重映射画布 JSON，失败时清理已写入对象，源资源不被移动或共享。
+
+## 数据库定时备份（Schema 133）
+
+后台「系统设置 → 数据库备份」提供每日、每周或按小时定时备份、立即备份、取消及密文下载。默认关闭，初始计划为 `Asia/Shanghai` 时区每日 03:00，本地保留 3 份、远端保留 7 份、输出和上传速度上限 5 MiB/s、总时限 60 分钟。仅本地、复用平台对象存储、独立对象存储三种目的地互斥；独立存储支持现有阿里云 OSS、腾讯 COS、七牛 Kodo、火山 TOS 和 S3 兼容配置。
+
+迁移新增 `database_backups`，保存任务状态、触发来源、时间、数据库类型、密文文件名、大小和 SHA-256、恢复公钥指纹、本地目录归属、远端存储快照及精确对象键。`active_slot` 唯一约束阻止同时运行多个任务，`schedule_slot` 唯一约束避免重启或多实例重复执行同一计划；租约过期时记录为中断。配置保存在 `system_settings`，采用 revision 比较后保存；存储地址和加密凭据复用 `storage_locations` 的独立 `backup` 范围，切换桶或账号不改变旧备份的位置，不进入素材／资源表和清理队列。
+
+### 负载与保留规则
+
+- SQLite 使用现有驱动的在线备份 API 分批复制并让出执行时间，完成后在副本执行 `quick_check`；不直接复制活跃数据库，不在源库执行强制 checkpoint 或 VACUUM。
+- PostgreSQL 使用单进程 `pg_dump --format=custom --compress=0`、短锁等待及总超时，不执行并行导出。迁移与导出共享协调锁，原数据库读写继续运行。部署镜像增加 PostgreSQL 17 客户端；宿主机运行需安装不低于数据库主版本的 `pg_dump`，能力检查失败时不能执行备份。
+- 输出和上传有流量上限，加密和磁盘复制使用固定缓冲，不将整库读入内存。PostgreSQL 全库读取和长快照仍有 I/O 与版本清理成本；流量限制不能保证数据库 CPU 固定上限，建议低峰执行。当前单份密文上限为 4 GiB，备份前检查临时磁盘空间。
+- 本地与远端分别保留最新 N 份成功备份；仅在新备份成功后淘汰旧成功副本。本地为 0 时，仍使用临时磁盘，必须上传并核对对象大小成功后才移除本地副本；仅本地模式不能设为 0。
+- 上传失败保留本次可恢复的本地密文，不清理旧成功备份；失败副本最多保留最近 3 份。远端删除失败保留定位信息与清理错误，后续重试，禁止整桶或按宽泛前缀删除。
+- 本地目录固定为数据目录下的 `database-backups/`，和资源迁移、系统更新回退备份隔离。Host Updater 归档数据目录时排除此目录，避免把定时备份再次打包。服务关闭会取消当前导出和上传。
+- 多实例使用数据库记录与协调租约保证同一时间只有一个备份任务；只有配置了相同恢复密钥且已导出的节点才能领取任务。本地保留数按数据目录计算，远端按备份记录计算；多个独立数据目录需安全分发相同恢复密钥，不能在另一节点重新生成密钥替换原身份。
+
+### 加密与离线恢复
+
+首次使用先生成并下载恢复密钥。恢复私钥为数据目录下的独立 `database-backup-key.txt`，不写入数据库，也不加入定时备份包；后台仅显示公钥指纹。私钥需在服务器外单独妥善保管，丢失后无法解密历史备份。
+
+本地和远端产物均为标准 age X25519 加密的 ZIP 文件，包含 `metadata.json`、`database.sqlite` 或 `database.dump`，以及存在时对应的 `.settings-key`。`.settings-key` 用于恢复数据库内已加密的渠道、对象存储等配置。此功能不备份图片、视频、上传目录、Redis 或数据库集群角色。
+
+使用标准 [age 工具](https://age-encryption.org/) 在离线环境解密：
+
+```bash
+age --decrypt -i yingce-database-backup-recovery-key.txt -o database-backup.zip backup-<id>.zip.age
+unzip database-backup.zip -d database-backup
+```
+
+先在隔离空库验证恢复。SQLite 打开副本执行 `PRAGMA quick_check`；PostgreSQL 使用兼容的 `pg_restore --list database-backup/database.dump` 查看目录，再用 `pg_restore --no-owner --dbname=<隔离空库连接> database-backup/database.dump` 恢复。正式恢复须停止所有写入进程，并恢复同一包内的数据库与 `.settings-key`，再启动匹配版本应用；不要覆盖正在运行的业务库。备份 SHA-256 针对密文，离线校验后再解密。恢复后继续定时备份时，将原恢复私钥以 `database-backup-key.txt` 保存在数据目录并限制为仅服务账号可读写，不能重新生成不同密钥代替已导出的身份。
 
 ## 短剧批产流水线（Schema 120）
 
@@ -101,6 +152,8 @@ Schema 123 为 `assistant_credentials`、`assistant_oauth_codes`、`assistant_gr
 升级前备份数据库和后端数据目录中的 `plugin_registry.json`、`plugin-packages/` 与 `.settings-key`，运行新版 `migrate-schema up` 和 `migrate-schema verify`。回滚需一并恢复同一时间点的数据库、归档与密钥。
 
 ## 团队空间与积分账户
+
+团队画布的 Agent 与媒体生成不新增表或迁移。画布、产物资源和素材使用 `t:` 加空间 ID 的内容归属键；Agent 的任务、执行、会话和偏好使用真实成员 ID。服务端写入任务输入 `workspace`，冻结 `actorId`、`teamId`、`membershipId`、`billingSource`，完成后的压缩保留这份归属。成员账单的 `user_id` 为发起人，`billing_account_id` 固定为其原团队成员账户，结算和退款不得回退个人账户。`teamCanvas` 由画布归属推导，成员访问权限每次执行重新校验；共享画布运行互斥不按发起成员分割。
 
 版本 106 `team_workspaces` 在 SQLite 和 PostgreSQL 使用同一组业务表。个人项目、画布、素材和历史任务不搬入团队，各团队从空库和零余额开始。
 
@@ -919,6 +972,12 @@ Schema 32 为 `channel_models` 新增 `tags`（TEXT、NOT NULL、默认 `'[]'`�
 
 渠道默认策略保存于 `system_settings` 的 `channel_media_transport:<channelId>`，与渠道编辑在同一事务提交；未提交字段保持已有值。模型覆盖保存在已有 `capability_config_json.mediaTransport`。字段 `image`、`audio`、`video` 分别支持 `inherit`、`protocol`、`url`、`base64`；不新增数据表、列或迁移版本。渠道复制、导入导出保留策略，不包含素材签名或凭证。执行时由后端重新读取管理员配置，客户端任务不能覆盖系统渠道策略。
 # 短剧自动生产持久化
+
+Schema 129 `production_oauth` 新增独立于后台管理授权的 `production_oauth_clients`（客户端及精确回调白名单）、`production_oauth_codes`（授权码摘要、S256 挑战、用户确认的额度与有效期、消费时间）、`production_oauth_sessions`（原生产授权 ID、客户端 ID、短期访问及刷新凭据摘要、访问到期时间）、`production_oauth_refresh_uses`（已消费刷新摘要与原授权 ID）。授权码在 5 分钟内单次兑换；访问凭据最长 1 小时，刷新不超过原 `production_credentials.expires_at`，不重置额度。刷新轮换与已消费摘要同事务保存，重放撤销原生产授权。凭据明文不落库；四张表在 PostgreSQL 启用 RLS，并纳入数据库迁移工具。
+
+同一迁移为 `production_credentials` 增加 `scopes_json`。空值只代表原有 production 权限，不自动获得画布权限。新增 `client_mcp_workspace_grants`（凭据与空间联合主键、读取／编辑／生成权限、该空间的预算和累计任务用量）、`client_mcp_calls`（凭据与幂等键联合主键、调用摘要与回执）、`client_mcp_media_previews`（凭据及空间、画布、冻结请求与依赖／报价摘要、UTC 有效期及唯一消费任务）。任务、节点绑定、预检消费、空间额度与调用回执同事务提交；预检和回执纳入现有账号 MCP 64 MiB 存储账本，记录不得删除后重新执行。三个新增表同样启用 PostgreSQL RLS，并纳入迁库工具。
+
+迁移 130 新增 `client_mcp_media_sources`：保存凭据、空间、画布、原参数摘要、快照摘要、候选版本、待确认／已确认／已拒绝状态、用户选定的节点与原任务、UTC 到期及确认时间。候选有效期 15 分钟，单凭据最多 50 个有效确认；重复相同参数及快照复用已有确认，已拒绝的原意图不能通过省略确认 ID 继续。来源确认仅允许本人同源浏览器 Cookie 提交，不接受 MCP Bearer；消费时重新校验当前凭据、团队成员资格、参数和画布快照。来源确认不等于生成授权、报价或任务启动，不扣减积分、任务数与视频秒数。请求和候选 JSON 纳入 MCP 64 MiB 账本，过期记录可清理；新增表启用 PostgreSQL RLS，并纳入 SQLite → PostgreSQL 迁库。
 
 Schema 124 `production_automation` 新增 `production_credentials`（仅令牌摘要、累计有限委托及撤销时间）、`production_previews`（不可变预览请求、摘要与有效期）、`production_runs`（所有者、唯一请求键及预览、冻结配置、版本与累计准入消耗）、`production_attempts`（任务与计费订单的单次准入事实）、`production_inputs`（个人归属正文）、`production_events`（递增事件游标）。Schema 125 `production_command_receipts` 新增 `production_commands`，以运行和幂等键为联合主键，保存控制及审阅参数摘要；状态变更与回执同事务写入。
 

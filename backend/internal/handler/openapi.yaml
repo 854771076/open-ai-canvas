@@ -49,11 +49,93 @@ tags:
   - name: discover
     description: 发现广场公开浏览、点赞、模板复刻与管理员上架管理
 paths:
+  /admin/settings/database-backup:
+    get:
+      tags: [admin]
+      summary: 读取数据库备份计划与能力
+      description: 仅管理员。data={setting,capability,key,nextRunAt}。默认关闭、每日03点Asia/Shanghai、本地3份、远端7份、5MiB/s、60分钟。key仅含configured/fingerprint/exported，不含恢复私钥。
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [admin]
+      summary: 保存数据库备份计划
+      description: 使用revision乐观锁。启用须先生成并导出恢复密钥，验证数据库能力和存储目的地。本地0份只允许使用远端存储；独立密钥留空保留。平台存储仅复用，不修改平台配置。保存返回与GET同形。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DatabaseBackupSettingRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /admin/settings/database-backup/test-storage:
+    post:
+      tags: [admin]
+      summary: 验证备份对象存储读写删除权限
+      description: body.storage沿用备份配置的storage结构。只创建专用命名空间的小型测试对象并回源读取删除；不修改平台存储。
+      responses:
+        '200': { description: 'data={ok:true}' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/database-backups/key:
+    post:
+      tags: [admin]
+      summary: 初始化独立数据库备份恢复密钥
+      description: 已有密钥不覆盖。私钥保存在数据目录专用文件，不入数据库、不随备份上传；响应data.key只有指纹与状态。
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/database-backups/key/download:
+    get:
+      tags: [admin]
+      summary: 下载恢复私钥并登记导出
+      description: 仅管理员，raw text/plain，Cache-Control:no-store。请离线保管；密钥丢失后无法恢复加密备份。
+      responses:
+        '200': { description: age X25519 recovery identity }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/database-backups:
+    get:
+      tags: [admin]
+      summary: 查看数据库备份记录
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+      responses:
+        '200': { description: 'data={items,nextRunAt}；记录含状态、大小、校验和、时间、可用副本、目的地描述与恢复密钥指纹，不含路径或凭据' }
+    post:
+      tags: [admin]
+      summary: 手动排队创建加密数据库备份
+      description: 单任务，已有排队或执行中任务返回409。受理时冻结存储目的地。单份上限4GiB。将一致数据库快照与已有的.settings-key打包，用独立恢复公钥加密。失败时保留旧成功备份。
+      responses:
+        '202': { description: 'data={backup}，status=queued' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/database-backups/{id}/cancel:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [admin]
+      summary: 取消排队或执行中的备份
+      description: 排队立即取消；正在执行的任务在租约心跳或传输取消检查时结束。不会删除已有成功备份。
+      responses:
+        '200': { description: 'data={backup}' }
+  /admin/database-backups/{id}/download:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [admin]
+      summary: 下载加密备份
+      description: raw application/octet-stream，no-store。优先当前实例本地密文，否则从记录的历史存储位置回源代理；不返回CDN或签名URL。
+      responses:
+        '200': { description: encrypted .zip.age artifact }
+        '404': { $ref: '#/components/responses/Error' }
   /production/setup:
     get:
       tags: [integration]
       summary: 普通用户生产接入地址、安装提示词及能力
-      responses: {"200": {description: data 包含 site、mcpUrl、skillUrl、installerUrl、installPrompt、enabled、reason、authMethods}}
+      responses: {"200": {description: data 包含 site、mcpUrl、skillUrl、installerUrl、installPrompt、enabled、reason、authMethods、scopeOptions 和本人有效 teams；enabled 只表示短剧生产}}
   /production/tokens:
     get:
       tags: [integration]
@@ -68,10 +150,26 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name, days, budgetMicrocredits, maxTasks, maxVideoSeconds]
+              required: [name, days]
               properties:
                 name: {type: string, maxLength: 80}
                 days: {type: integer, minimum: 1, maximum: 365}
+                scopes: {type: array, items: {type: string, enum: [production, 'canvas:read', 'canvas:write', 'canvas:generate']}, description: 缺省仅 production；编辑需要读取，生成还需要编辑}
+                workspaces:
+                  type: array
+                  maxItems: 30
+                  description: 显式空间授权，读取画布至少选择一项；各生成空间独立累计预算
+                  items:
+                    type: object
+                    required: [workspaceId, read]
+                    properties:
+                      workspaceId: {type: string, description: personal 或本人有权访问的团队 ID}
+                      read: {type: boolean}
+                      write: {type: boolean}
+                      generate: {type: boolean}
+                      budgetMicrocredits: {type: integer, format: int64, minimum: 1}
+                      maxTasks: {type: integer, minimum: 1, maximum: 5000}
+                      maxVideoSeconds: {type: integer, minimum: 0, maximum: 36000}
                 budgetMicrocredits: {type: integer, format: int64, minimum: 1, maximum: 1000000000000}
                 maxTasks: {type: integer, minimum: 1, maximum: 5000}
                 maxVideoSeconds: {type: integer, minimum: 0, maximum: 36000}
@@ -86,7 +184,7 @@ paths:
     post:
       tags: [integration]
       summary: 页面和 Skill 共用生产工具入口
-      description: 业务参数以生产 MCP 工具 Schema 为准。预检可传 draftProjectId，在服务端冻结版本后于原草稿项目启动；启动使用 previewId、digest、idempotencyKey；控制使用 runId、action、expectedRevision、idempotencyKey。Token 身份和额度由服务端解析。
+      description: 业务参数以真实 tools/list 为准。画布工具的 arguments 为 workspaceId、canvasId、arguments、idempotencyKey 信封，写操作需要稳定幂等键，生成先预检再冻结提交。短剧预检可传 draftProjectId；启动使用 previewId、digest、idempotencyKey；控制使用 runId、action、expectedRevision、idempotencyKey。身份、空间和额度由服务端校验。
       security: [{sessionCookie: []}, {productionBearer: []}]
       requestBody:
         required: true
@@ -103,10 +201,106 @@ paths:
   /production/mcp:
     post:
       tags: [integration]
-      summary: 普通用户短剧生产 Streamable HTTP MCP
+      summary: 普通用户个人及团队画布与短剧生产 Streamable HTTP MCP
       security: [{productionBearer: []}]
       requestBody: {required: true, content: {application/json: {schema: {type: object}}}}
-      responses: {"200": {description: MCP JSON-RPC 响应，业务失败使用 isError}, "401": {description: 生产 Bearer Token 已失效或缺失}}
+      responses: {"200": {description: MCP JSON-RPC 响应，业务失败使用 isError}, "401": {description: 凭据已失效或缺失，WWW-Authenticate 提供生产 OAuth resource_metadata 地址}}
+  /.well-known/oauth-protected-resource/api/production/mcp:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产 MCP OAuth 资源元数据
+      responses: {"200": {description: 标准 OAuth 资源元数据，不使用业务信封}}
+  /.well-known/oauth-authorization-server/api/production/oauth:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产 OAuth 授权服务器元数据
+      responses: {"200": {description: 授权端点、Token 端点、动态注册、S256 和作用域}}
+  /production/oauth/resource-metadata:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产资源元数据的 API 别名
+      responses: {"200": {description: 标准 OAuth 资源元数据}}
+  /production/oauth/metadata:
+    get:
+      tags: [integration]
+      security: []
+      summary: 生产授权服务器元数据的 API 别名
+      responses: {"200": {description: 标准 OAuth 授权服务器元数据}}
+  /production/oauth/register:
+    post:
+      tags: [integration]
+      security: []
+      summary: 动态注册独立生产客户端
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_name, redirect_uris]
+              properties:
+                client_name: {type: string, maxLength: 80}
+                redirect_uris: {type: array, minItems: 1, maxItems: 10, items: {type: string}}
+                token_endpoint_auth_method: {type: string, enum: [none]}
+                grant_types: {type: array, items: {type: string, enum: [authorization_code, refresh_token]}}
+                response_types: {type: array, items: {type: string, enum: [code]}}
+                scope: {type: string, enum: [production]}
+      responses: {"201": {description: 标准 OAuth 客户端元数据}, "400": {description: invalid_client_metadata}, "429": {description: 注册限流}}
+  /production/oauth/authorize:
+    get:
+      tags: [integration]
+      security: []
+      summary: 将 S256 授权码请求转向本人生产额度确认页
+      description: 使用标准 client_id、redirect_uri、response_type=code、code_challenge、code_challenge_method=S256、state、scope=production 和可选 resource 查询参数。回调地址在确认时精确校验，用户未登录时先登录再继续。
+      responses: {"302": {description: 跳转 /settings 的生产授权页}, "400": {description: 授权请求过大}}
+  /production/oauth/consent:
+    get:
+      tags: [integration]
+      security: [{sessionCookie: []}]
+      summary: 预览生产客户端、回调和权限，参数同 authorize
+      responses: {"200": {description: 标准信封，客户端名称、回调、生产资源与 scope}, "400": {description: 无效客户端、回调、资源或 PKCE}, "401": {description: 需要本人登录}}
+    post:
+      tags: [integration]
+      security: [{sessionCookie: []}]
+      summary: 本人浏览器确认或拒绝有限生产授权
+      description: 正文包含 authorize 参数及显式 approve。同意时提供 days、scopes 和显式 workspaces；production 需要顶层预算，各允许生成的空间需要独立预算，只读无需预算。额度和有效期由服务端冻结，拒绝时回传 access_denied。仅允许同源会话，Bearer 不能签发。
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [client_id, redirect_uri, response_type, code_challenge, code_challenge_method, approve]}}}}
+      responses: {"200": {description: 标准信封中的 redirectUrl，只携带授权码和 state}, "400": {description: 请求或额度无效}, "403": {description: 非本人浏览器或跨站操作}}
+  /production/oauth/token:
+    post:
+      tags: [integration]
+      security: []
+      summary: 兑换生产授权码或刷新访问凭据
+      description: 授权码 5 分钟内仅可兑换一次，绑定客户端、精确回调、资源和 S256。访问凭据最长 1 小时，刷新轮换沿用原累计额度和授权到期时间；刷新重放撤销原授权。
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type, client_id]
+              properties:
+                grant_type: {type: string, enum: [authorization_code, refresh_token]}
+                client_id: {type: string}
+                code: {type: string}
+                redirect_uri: {type: string}
+                code_verifier: {type: string}
+                resource: {type: string}
+                refresh_token: {type: string}
+                scope: {type: string, enum: [production]}
+      responses: {"200": {description: 标准 access_token、token_type、expires_in、refresh_token、scope 及 credential_id，不使用业务信封，禁止缓存}, "400": {description: invalid_grant 或 invalid_request}, "429": {description: 兑换限流}}
+  /production/canvas-resources/{id}:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: string}}
+      - {in: query, name: workspaceId, required: true, schema: {type: string}}
+    get:
+      tags: [integration]
+      summary: 下载明确授权空间的画布资源，支持 Range
+      security: [{productionBearer: []}]
+      responses: {"200": {description: 媒体文件或受权交付}, "206": {description: 部分内容}, "403": {description: 无该空间读取权限}, "404": {description: 资源不存在或不属于此空间}}
   /production/runs/{runId}/resources/{resourceId}:
     parameters:
       - {in: path, name: runId, required: true, schema: {type: string}}
@@ -496,9 +690,33 @@ paths:
     parameters: [{ $ref: '#/components/parameters/TeamID' }]
     post:
       tags: [teams, tasks]
-      summary: 使用创建任务的参数估算系统文本模型的积分上限，不创建任务或冻结积分
+      summary: 估算团队系统模型生成费用并返回计费来源，不创建任务或冻结积分
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateTaskRequest' } } } }
-      responses: { '200': { description: 'data.maxChargeMicrocredits 为按成员模型权限计算的微积分上限' } }
+      responses: { '200': { description: '系统文本、图片、视频、音频报价；data.billingSource 为 team，maxChargeMicrocredits 为本人团队额度扣费上限。' } }
+  /teams/{teamId}/workspace/tasks/{id}/retry:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员重试团队任务，保留原付款身份且不超过原确认上限
+      responses: { '200': { description: 重新排队的任务 }, '403': { description: 非原发起人或成员资格已失效 }, '409': { description: 当前报价超过原确认上限，需要重新报价生成 } }
+  /teams/{teamId}/workspace/tasks/{id}/cancel:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员取消尚未提交上游的团队任务
+      responses: { '200': { description: 已取消的任务 }, '403': { description: 非原发起人或成员资格已失效 } }
+  /teams/{teamId}/workspace/tasks/{id}/recover-media:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员恢复团队媒体保存，沿用原订单且不重新生成
+      responses: { '200': { description: 重新排队保存的任务 }, '403': { description: 非原发起人或成员资格已失效 } }
+  /teams/{teamId}/workspace/tasks/{id}/query-provider:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }, { name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [teams, tasks]
+      summary: 原发起成员查询失败团队视频的上游状态并恢复产物
+      responses: { '200': { description: 上游状态和恢复结果 }, '403': { description: 非原发起人或成员资格已失效 } }
   /teams/{teamId}/wallet/ledger:
     parameters: [{ $ref: '#/components/parameters/TeamID' }]
     get: { tags: [teams], summary: 分页查询团队明细，普通成员仅见本人团队账, responses: { '200': { description: entries、total、page、limit } } }
@@ -3112,7 +3330,7 @@ paths:
     get:
       tags: [discover]
       security: []
-      summary: 读取公开发现画布快照白名单中的媒体
+      summary: 读取已上架发现画布的封面或快照白名单中的媒体
       parameters:
         - { in: path, name: id, required: true, schema: { type: string } }
         - { in: path, name: resourceId, required: true, schema: { type: string } }
@@ -3120,6 +3338,7 @@ paths:
       responses:
         '200': { description: 媒体内容，响应带 sandbox CSP }
         '206': { description: Range 分段媒体内容 }
+        '307': { description: 跳转至资源配置的 CDN 或对象存储读取地址 }
         '404': { $ref: '#/components/responses/Error' }
   /discover/canvases/{id}/like:
     post:
@@ -5357,7 +5576,7 @@ paths:
       tags: [auth]
       security: []
       summary: 读取公开登录注册设置
-      description: 公开读取登录注册策略。启用 Turnstile 时返回用于浏览器渲染的站点密钥，不返回验证密钥原文。
+      description: 公开读取登录注册策略。captcha.provider 为 none、turnstile 或 geetest，仅返回当前验证服务的公开站点密钥或验证 ID，不返回服务端密钥。
       responses:
         "200":
           description: 公开登录注册设置
@@ -5371,8 +5590,7 @@ paths:
                       data:
                         type: object
                         properties:
-                          turnstileEnabled: { type: boolean }
-                          turnstileSiteKey: { type: string }
+                          captcha: { $ref: "#/components/schemas/PublicCaptchaConfig" }
         "500":
           $ref: "#/components/responses/Error"
   /auth/login:
@@ -5395,7 +5613,8 @@ paths:
                   description: 一体表单提交；账号不存在且允许注册时返回 404 account_not_registered
                 turnstileToken:
                   type: string
-                  description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
+                  description: 当前服务为 Turnstile 时必需的一次性令牌
+                geetest: { $ref: "#/components/schemas/GeetestProof" }
       responses:
         "200":
           $ref: "#/components/responses/Envelope"
@@ -5408,7 +5627,7 @@ paths:
       tags: [auth]
       security: []
       summary: 注册并设置会话 Cookie
-      description: 首次创建管理员与公开注册都使用此接口；acceptedTerms 必须为 true。启用机器人保护时必须提供有效的 Cloudflare Turnstile 一次性令牌。
+      description: 首次创建管理员与公开注册都使用此接口；acceptedTerms 必须为 true。启用人机验证时必须提供当前配置服务的有效证明。发送验证码已用过的证明不能再次用于注册。
       requestBody:
         required: true
         content:
@@ -5429,7 +5648,8 @@ paths:
                 referralCode: { type: string }
                 turnstileToken:
                   type: string
-                  description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
+                  description: 当前服务为 Turnstile 时必需的一次性令牌
+                geetest: { $ref: "#/components/schemas/GeetestProof" }
       responses:
         "200":
           $ref: "#/components/responses/Envelope"
@@ -5439,33 +5659,151 @@ paths:
           $ref: "#/components/responses/Error"
         "429":
           $ref: "#/components/responses/Error"
-  /admin/settings/turnstile:
+  /auth/email-code:
+    post:
+      tags: [auth]
+      security: []
+      summary: 发送注册邮箱验证码
+      description: 发送前必须通过当前配置的人机验证，保留邮箱域名、注册策略与发送限流。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthEmailCodeRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/password-reset-code:
+    post:
+      tags: [auth]
+      security: []
+      summary: 发送密码找回邮箱验证码
+      description: 发送前必须通过当前配置的人机验证；成功响应不泄露邮箱是否属于可找回账号。最终重置仍校验邮箱验证码。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthEmailCodeRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/password-reset:
+    post:
+      tags: [auth]
+      security: []
+      summary: 通过邮箱或已验证的手机号重置本地密码并退出所有设备
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [email, emailCode, password]
+                  properties:
+                    email: { type: string, format: email }
+                    emailCode: { type: string, writeOnly: true }
+                    password: { type: string, writeOnly: true }
+                - type: object
+                  required: [phone, ticket, smsCode, password]
+                  properties:
+                    phone: { type: string }
+                    ticket: { type: string, writeOnly: true }
+                    smsCode: { type: string, writeOnly: true }
+                    password: { type: string, writeOnly: true }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /auth/verification:
+    post:
+      tags: [auth]
+      security: []
+      summary: 请求登录、注册、手机号找回密码或绑定验证码
+      description: login、register、password_reset 在发码前按站点配置校验人机验证。password_reset 仅支持 sms，未知或不符合条件的手机号也返回同形票据。bind 需要登录身份与当前密码。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/CaptchaProof" }
+                - type: object
+                  required: [purpose, method]
+                  properties:
+                    purpose: { type: string, enum: [login, register, bind, password_reset] }
+                    method: { type: string, enum: [email, sms, sms_email] }
+                    email: { type: string }
+                    phone: { type: string }
+                    password: { type: string, writeOnly: true }
+      responses:
+        "200": { description: "data={ticket,expiresIn,retryAfter}" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/verification/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: 使用短信或邮箱验证码登录
+      description: 验证当前人机验证证明后，原子消费验证码票据并创建登录会话；不得重用发送验证码时的证明。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/CaptchaProof" }
+                - type: object
+                  required: [ticket]
+                  properties:
+                    ticket: { type: string }
+                    emailCode: { type: string }
+                    smsCode: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/settings/captcha:
     get:
       tags: [admin]
-      summary: 读取 Cloudflare Turnstile 机器人保护配置
-      description: 仅管理员。data.setting 返回 enabled、siteKey、hasSecretKey、updatedBy、createdAt 和 updatedAt；永不返回 secretKey。
+      summary: 读取人机验证服务配置
+      description: 仅管理员。data.setting 返回 provider、siteKey、hasSecretKey、captchaId、hasCaptchaKey、updatedBy、createdAt 和 updatedAt；永不返回 secretKey 或 captchaKey。
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
     patch:
       tags: [admin]
-      summary: 更新 Cloudflare Turnstile 机器人保护配置
-      description: 仅管理员。secretKey 加密保存；提交空字符串保留已保存密钥。启用时必须同时提供 siteKey 与 secretKey。
+      summary: 更新人机验证服务配置
+      description: 仅管理员。provider 为唯一生效选择。secretKey 和 captchaKey 加密保存，留空保留已保存值；启用时必须具备对应服务的 ID 与密钥。切换服务保留另一服务的已保存凭据。
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [enabled, siteKey, secretKey]
+              required: [provider, siteKey, captchaId]
               properties:
-                enabled: { type: boolean }
+                provider: { type: string, enum: [none, turnstile, geetest] }
                 siteKey: { type: string }
+                captchaId: { type: string }
                 secretKey:
                   type: string
                   writeOnly: true
                   description: Cloudflare Turnstile 密钥；留空保留已保存值
+                captchaKey:
+                  type: string
+                  writeOnly: true
+                  description: 极验第四代验证密钥；留空保留已保存值
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
         "400": { $ref: "#/components/responses/Error" }
@@ -5557,7 +5895,8 @@ paths:
                 referralCode: { type: string }
                 turnstileToken:
                   type: string
-                  description: 启用机器人保护时由 Cloudflare Turnstile 返回的一次性令牌
+                  description: 当前服务为 Turnstile 时必需的一次性令牌
+                geetest: { $ref: "#/components/schemas/GeetestProof" }
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
         "400": { $ref: "#/components/responses/Error" }
@@ -6200,7 +6539,7 @@ components:
     productionBearer:
       type: http
       scheme: bearer
-      description: 普通用户签发的有限生产 Token，与管理员 Token 隔离；当前不提供生产 OAuth
+      description: 有限生产手动 Token 或本服务签发的生产 OAuth access token，与后台管理凭据隔离
     adminAssistantBearer:
       type: http
       scheme: bearer
@@ -6210,6 +6549,70 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    PublicCaptchaConfig:
+      type: object
+      required: [provider]
+      properties:
+        provider: { type: string, enum: [none, turnstile, geetest] }
+        siteKey: { type: string, description: 仅当前服务为 Turnstile 时返回 }
+        captchaId: { type: string, description: 仅当前服务为极验时返回 }
+    GeetestProof:
+      type: object
+      description: 极验第四代 getValidate 返回的四个原始字段；服务端按已保存的 captchaId 和密钥二次校验，每个受保护操作都需要独立验证。
+      required: [lot_number, captcha_output, pass_token, gen_time]
+      properties:
+        lot_number: { type: string, maxLength: 128 }
+        captcha_output: { type: string, maxLength: 8192 }
+        pass_token: { type: string, maxLength: 2048 }
+        gen_time: { type: string, maxLength: 20 }
+    CaptchaProof:
+      type: object
+      description: 服务端根据配置选择验证方，none 时可省略；不得用另一提供商的证明替代。缺失或无效证明返回 400，服务或网络异常返回 503，均不放行。
+      properties:
+        turnstileToken: { type: string, maxLength: 4096 }
+        geetest: { $ref: "#/components/schemas/GeetestProof" }
+    AuthEmailCodeRequest:
+      allOf:
+        - { $ref: "#/components/schemas/CaptchaProof" }
+        - type: object
+          required: [email]
+          properties:
+            email: { type: string, format: email }
+    DatabaseBackupSettingRequest:
+      type: object
+      required: [enabled, schedule, storage, localKeepCount, remoteKeepCount, maxRateMiB, timeoutMinutes, revision]
+      properties:
+        enabled: { type: boolean }
+        revision: { type: string }
+        localKeepCount: { type: integer, minimum: 0, maximum: 100 }
+        remoteKeepCount: { type: integer, minimum: 1, maximum: 100 }
+        maxRateMiB: { type: integer, minimum: 1, maximum: 100 }
+        timeoutMinutes: { type: integer, minimum: 1, maximum: 1440 }
+        schedule:
+          type: object
+          properties:
+            kind: { type: string, enum: [daily, weekly, interval] }
+            time: { type: string, example: '03:00' }
+            weekday: { type: integer, minimum: 0, maximum: 6 }
+            intervalHours: { type: integer, minimum: 1, maximum: 720 }
+            timezone: { type: string, example: Asia/Shanghai }
+        storage:
+          type: object
+          properties:
+            mode: { type: string, enum: [local, platform, independent] }
+            independent:
+              type: object
+              properties:
+                provider: { type: string, enum: [aliyun, tencent, qiniu, volcengine, s3] }
+                endpoint: { type: string }
+                region: { type: string }
+                bucket: { type: string }
+                pathPrefix: { type: string }
+                accessKeyId: { type: string }
+                accessKeySecret: { type: string, writeOnly: true }
+                sessionToken: { type: string, writeOnly: true }
+                s3Preset: { type: string }
+                pathStyle: { type: boolean }
     EcommerceAgentRequest:
       type: object
       properties:
@@ -6904,7 +7307,7 @@ components:
       required: [type]
       properties:
         idempotencyKey: { type: string, description: 团队提交必须提供的单次操作标识 }
-        maxChargeMicrocredits: { type: integer, format: int64, minimum: 0, description: 团队提交时确认的报价上限 }
+        maxChargeMicrocredits: { type: integer, format: int64, minimum: 0, description: 必须确认的团队额度报价上限 }
         projectId: { type: string }
         type: { type: string }
         operation: { type: string }

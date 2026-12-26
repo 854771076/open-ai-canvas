@@ -409,7 +409,7 @@ export function ReadOnlyCanvasStage({
             </CanvasViewport>
 
             <CanvasNodeToolbar
-                node={dragRef.current ? null : toolbarNode}
+                node={dragRef.current || toolbarNode?.type === CanvasNodeType.Cut ? null : toolbarNode}
                 viewport={viewport}
                 containerRef={containerRef}
                 onKeep={keepToolbar}

@@ -336,10 +336,10 @@ export const CanvasNode = React.memo(function CanvasNode({
                 data-state={data.metadata?.status || (isActive ? "active" : isRelated ? "related" : "idle")}
                 style={
                     {
-                        background: hasImageContent || hasVideoContent ? "transparent" : theme.node.fill,
+                        background: hasImageContent || hasVideoContent || data.type === CanvasNodeType.Cut ? "transparent" : theme.node.fill,
                         // 固定占位但不绘制描边，避免聚焦切换时边框宽度变化造成白边跳动。
                         border: isComposerNode ? "0" : "1px solid transparent",
-                        boxShadow: isComposerNode || !showChrome ? "none" : isSelected || isFocusRelated ? theme.node.hoverShadow : theme.node.shadow,
+                        boxShadow: isComposerNode || !showChrome || data.type === CanvasNodeType.Cut ? "none" : isSelected || isFocusRelated ? theme.node.hoverShadow : theme.node.shadow,
                         "--node-focus": theme.node.activeStroke,
                     } as React.CSSProperties
                 }
@@ -384,10 +384,10 @@ export const CanvasNode = React.memo(function CanvasNode({
                 }}
             >
                 <div
-                    className={`relative flex h-full w-full items-center justify-center rounded-[inherit] ${isBatchRoot || data.type === CanvasNodeType.Script || data.type === CanvasNodeType.BatchTable || isComposerNode ? "overflow-visible" : "overflow-hidden"}`}
+                    className={`relative flex h-full w-full items-center justify-center rounded-[inherit] ${isBatchRoot || data.type === CanvasNodeType.Script || data.type === CanvasNodeType.BatchTable || data.type === CanvasNodeType.Cut || isComposerNode ? "overflow-visible" : "overflow-hidden"}`}
                     style={
                         {
-                            background: hasImageContent || hasVideoContent || hasAudioContent ? "transparent" : theme.node.fill,
+                            background: hasImageContent || hasVideoContent || hasAudioContent || data.type === CanvasNodeType.Cut ? "transparent" : theme.node.fill,
                             "--batch-from-x": `${batchMotion?.x || 0}px`,
                             "--batch-from-y": `${batchMotion?.y || 0}px`,
                             "--batch-from-rotate": `${6 + (batchMotion?.index || 0) * 4}deg`,

@@ -49,7 +49,7 @@ func TestCanvasCutGuideShipsAsOfficialBuiltinSkill(t *testing.T) {
 	if skill.OwnerID != model.PlatformGuideOwnerID || skill.SourceType != model.PlatformGuideSourceType || skill.IsPrivate || skill.CurrentVersionID == "" || skill.Description == "" {
 		t.Fatalf("canvas cut guide has unexpected metadata: %#v", skill)
 	}
-	for _, phrase := range []string{"打开剪辑台", "导出到画布", "Whisper Tiny", "声音分离", "没有 `cut_*`"} {
+	for _, phrase := range []string{"全屏编辑", "导出成片", "下载成片", "Whisper Tiny", "声音分离", "没有 `cut_*`"} {
 		if !strings.Contains(skill.Instruction, phrase) {
 			t.Fatalf("canvas cut guide lost usage or boundary contract %q", phrase)
 		}

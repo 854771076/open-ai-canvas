@@ -93,7 +93,7 @@ func TestCanvasCutGuideAutoAvailableAndSearchableForCanvasAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	content, _ := read.(map[string]any)["content"].(string)
-	for _, phrase := range []string{"打开剪辑台", "导出到画布", "没有 `cut_*`"} {
+	for _, phrase := range []string{"全屏编辑", "导出成片", "下载成片", "没有 `cut_*`"} {
 		if !strings.Contains(content, phrase) {
 			t.Fatalf("canvas cut guide body lost usage or boundary contract %q", phrase)
 		}

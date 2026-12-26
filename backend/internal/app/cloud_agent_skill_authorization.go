@@ -12,7 +12,7 @@ import (
 
 // RequireSkillAccess shares the skill domain's current database-backed user authorization.
 func (s *Service) RequireSkillAccess(userID string) error {
-	return s.skillDomain().RequireSkillAccess(userID)
+	return s.skillDomain().EnsureOfficialSkillInstalls(userID)
 }
 
 // RequireSkillAdministrator is the management boundary for skill administration.

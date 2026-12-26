@@ -622,7 +622,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 			if decodeErr != nil {
 				return nil, decodeErr
 			}
-			productionDefaults, err = cloudAgentRunDefaultsFromDocument(doc)
+			productionDefaults, err = cloudAgentDefaultsFromDocument(doc)
 			if err != nil {
 				return nil, err
 			}

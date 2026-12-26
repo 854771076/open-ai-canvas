@@ -51,7 +51,8 @@ func TestMemberInstallsSelectedPostproductionMethodAfterCatalogRefresh(t *testin
 		t.Fatal(err)
 	}
 	group := slices.IndexFunc(list.Industries, func(item SkillRecommendationIndustry) bool { return item.IndustryID == "drama-postproduction" })
-	if group < 0 || list.Industries[group].InstalledCount != 0 || list.InstalledTotal != 1 {
+	officialCount := len(model.OfficialAutoInstallSkillIDs)
+	if group < 0 || list.Industries[group].InstalledCount != 0 || list.InstalledTotal != 1+officialCount {
 		t.Fatalf("unexpected installed skills after reseeding: %+v", list)
 	}
 	const reviewID = "zen-drama-review"
@@ -64,7 +65,7 @@ func TestMemberInstallsSelectedPostproductionMethodAfterCatalogRefresh(t *testin
 		t.Fatalf("member could not read the packaged continuity checklist: %v", err)
 	}
 	catalog, err := svc.AgentSkillCatalog(member.ID)
-	if err != nil || len(catalog) != 2 || !slices.ContainsFunc(catalog, func(item AgentSkillCatalogEntry) bool {
+	if err != nil || len(catalog) != 2+officialCount || !slices.ContainsFunc(catalog, func(item AgentSkillCatalogEntry) bool {
 		return item.SkillID == previousID && item.AgentMode == model.UserSkillAgentModeManual
 	}) {
 		t.Fatalf("member's previous selection or mode changed: %+v %v", catalog, err)

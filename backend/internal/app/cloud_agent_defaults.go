@@ -25,48 +25,6 @@ func cloudAgentDefaultsFromDocument(doc map[string]any) (*contract.ProductionDef
 	return contract.ParseProductionDefaults(raw)
 }
 
-// Run snapshots fall back to an existing styleboard node when the canvas has
-// no explicit productionDefaults.style yet. Stored document and defaultsHash
-// remain untouched; only the frozen run uses this single source of truth.
-func cloudAgentRunDefaultsFromDocument(doc map[string]any) (*contract.ProductionDefaults, error) {
-	defaults, err := cloudAgentDefaultsFromDocument(doc)
-	if err != nil {
-		return nil, err
-	}
-	if defaults == nil {
-		defaults = &contract.ProductionDefaults{}
-	}
-	if defaults.Style != nil {
-		return defaults, nil
-	}
-	for _, node := range creationMaps(doc["nodes"]) {
-		metadata, _ := node["metadata"].(map[string]any)
-		if stringValue(metadata["workflowKind"]) != "styleboard" {
-			continue
-		}
-		if raw := stringValue(metadata["styleProfileJson"]); raw != "" {
-			var style contract.StyleDefaults
-			if json.Unmarshal([]byte(raw), &style) == nil && style.Validate() == nil {
-				defaults.Style = &style
-				break
-			}
-		}
-		style := contract.StyleDefaults{
-			PresetId: stringValue(metadata["stylePresetId"]),
-			Title:    strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(stringValue(node["title"])), "项目画风 ·")),
-			Prompt:   firstNonEmpty(stringValue(metadata["prompt"]), stringValue(metadata["content"])),
-		}
-		if style.Validate() == nil {
-			defaults.Style = &style
-			break
-		}
-	}
-	if defaults.Style == nil && defaults.Image == nil && defaults.Video == nil && defaults.Audio == nil && defaults.Text == nil {
-		return nil, nil
-	}
-	return defaults, nil
-}
-
 func cloudAgentDefaultsHash(defaults *contract.ProductionDefaults) string {
 	return creationHash(map[string]any{"productionDefaults": defaults})
 }

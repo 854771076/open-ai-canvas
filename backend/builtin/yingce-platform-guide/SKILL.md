@@ -1,9 +1,9 @@
 ---
-name: 影策平台创作向导
-description: 在影策平台开始创作或不确定该走哪条流程时先读：区分自由画布、短剧制作台、后台自动成片、导演台（世界引擎）与外部 Agent MCP 的适用场景、能力边界和交接入口。
+name: {{siteName}}平台创作向导
+description: 在{{siteName}}平台开始创作或不确定该走哪条流程时先读：区分自由画布、短剧制作台、后台自动成片、导演台（世界引擎）与外部 Agent MCP 的适用场景、能力边界和交接入口。
 metadata:
   version: "1.1.0"
-  author: 影策
+  author: {{siteName}}
   owner: yingce-system
   skillId: "yingce-platform-guide"
   tag: "creative"
@@ -11,7 +11,7 @@ metadata:
   source: 3
 ---
 
-# 影策平台创作向导
+# {{siteName}}平台创作向导
 
 ## 系统执行合同
 
@@ -32,8 +32,8 @@ metadata:
 ## 推荐阅读顺序
 
 1. 多步平台任务先读本向导，确认交付物和入口。
-2. 短剧相关任务再读取技能 `yingce-drama-production-guide` 的 `SKILL.md`（《影策短剧标准制作流程》），选定路线后进入对应制作流程。
-3. 涉及导演台时读取技能 `yingce-director-guide` 的 `SKILL.md`（《影策导演台使用指南》），再按返回内容读取工具内说明书；本体内 `previs_scene_read(manual=...)` 是执行合同的唯一来源。
+2. 短剧相关任务再读取技能 `yingce-drama-production-guide` 的 `SKILL.md`（《{{siteName}}短剧标准制作流程》），选定路线后进入对应制作流程。
+3. 涉及导演台时读取技能 `yingce-director-guide` 的 `SKILL.md`（《{{siteName}}导演台使用指南》），再按返回内容读取工具内说明书；本体内 `previs_scene_read(manual=...)` 是执行合同的唯一来源。
 4. 需要专业创作方法时，再用 `skill_search` 搜索已安装技能；不要让向导替代用户的创作选择和审批。
 
 ## 必须守住的边界
@@ -49,4 +49,4 @@ metadata:
 
 - 自动成片：说明当前对话只能先整理输入或保存草稿，后台连续生产需要在短剧创建页开启自动成片并确认有限授权，或让外部 Agent 通过生产 MCP 办理。
 - 导演台：说明可由本体内小影在真实画布上读取和修改，用户在导演台继续手工精修；涉及在当前画布浏览器执行的预演，要保持画布打开并等待真实视频节点保存。
-- 外部 MCP：本体内配置的出站 MCP 是让小影调用外部工具；`/api/production/mcp` 是外部 Agent 调用影策后台生产，两者方向不同，不要混用凭据或工具名。
+- 外部 MCP：本体内配置的出站 MCP 是让小影调用外部工具；`/api/production/mcp` 是外部 Agent 调用{{siteName}}后台生产，两者方向不同，不要混用凭据或工具名。

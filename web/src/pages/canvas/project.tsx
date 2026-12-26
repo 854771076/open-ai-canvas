@@ -3363,13 +3363,6 @@ function CanvasViewportPage() {
                             <CanvasProductionDefaultsDialog
                                 open={productionDefaultsOpen}
                                 defaults={currentProject?.productionDefaults}
-                                currentStyleTitle={
-                                    currentProject?.productionDefaults?.style?.title ||
-                                    nodesRef.current
-                                        .find((node) => node.metadata?.workflowKind === "styleboard")
-                                        ?.title?.replace(/^(?:项目)?画风\s*[·：:]?\s*/, "")
-                                        .trim()
-                                }
                                 styleApplying={styleApplying}
                                 onClose={() => setProductionDefaultsOpen(false)}
                                 onSave={(next) => {

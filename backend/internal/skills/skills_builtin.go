@@ -68,7 +68,7 @@ type builtinSkillPackage struct {
 // EnsureBuiltinSkills syncs embedded Markdown packages to the catalog and version tables.
 // User relationships remain in their own table and are not changed by catalog updates.
 func (s *Service) EnsureBuiltinSkills() error {
-	packages, err := loadBuiltinSkillPackages(nil)
+	packages, err := loadBuiltinSkillPackages(nil, s.siteBrandName())
 	if err != nil {
 		return err
 	}
@@ -130,6 +130,19 @@ func (s *Service) EnsureBuiltinSkills() error {
 			continue
 		}
 		current.Instruction = item.skill.Instruction
+		if !edits.info {
+			// AddSkillVersion persists the whole skill row; keep refreshed brand
+			// metadata on that row instead of overwriting it with the old snapshot.
+			current.Name = item.skill.Name
+			current.Description = item.skill.Description
+			current.AuthorName = item.skill.AuthorName
+			current.AuthorAvatarURL = item.skill.AuthorAvatarURL
+			current.Tag = item.skill.Tag
+			current.SortWeight = item.skill.SortWeight
+			current.MarkdownURL = item.skill.MarkdownURL
+			current.ExtraInfo = item.skill.ExtraInfo
+			current.ShowcaseMediaJSON = item.skill.ShowcaseMediaJSON
+		}
 		if err := s.addSkillArchiveVersion(&current, item.archive, "builtin", "", "", "", "", false); err != nil {
 			return fmt.Errorf("同步内置技能 %s 文件包失败: %w", item.skill.ID, err)
 		}
@@ -179,8 +192,8 @@ func (edits builtinSkillAdminEdits) seedColumns() []string {
 
 func loadBuiltinSkillPackages(tombstones interface {
 	BuiltinSkillTombstoned(string) (bool, error)
-}) ([]builtinSkillPackage, error) {
-	packages, err := loadBuiltinSkillPackagesFromFS(builtinSkillFiles, tombstones)
+}, brand ...string) ([]builtinSkillPackage, error) {
+	packages, err := loadBuiltinSkillPackagesFromFS(builtinSkillFiles, tombstones, brand...)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +253,11 @@ func loadBuiltinSkillPackages(tombstones interface {
 
 func loadBuiltinSkillPackagesFromFS(filesystem fs.FS, tombstones interface {
 	BuiltinSkillTombstoned(string) (bool, error)
-}) ([]builtinSkillPackage, error) {
+}, brand ...string) ([]builtinSkillPackage, error) {
+	brandName := model.DefaultBuiltinSkillBrand
+	if len(brand) > 0 && strings.TrimSpace(brand[0]) != "" {
+		brandName = strings.TrimSpace(brand[0])
+	}
 	entries, err := fs.ReadDir(filesystem, ".")
 	if err != nil {
 		return nil, fmt.Errorf("读取内置技能目录失败: %w", err)
@@ -265,6 +282,7 @@ func loadBuiltinSkillPackagesFromFS(filesystem fs.FS, tombstones interface {
 		if err != nil {
 			return nil, fmt.Errorf("读取内置技能 %s 入口文件失败: %w", skillID, err)
 		}
+		body = []byte(model.RenderBuiltinBrand(string(body), brandName))
 		metadata, err := parseBuiltinSkillMetadata(body)
 		if err != nil {
 			return nil, fmt.Errorf("内置技能 %s 元数据无效: %w", skillID, err)
@@ -298,6 +316,9 @@ func loadBuiltinSkillPackagesFromFS(filesystem fs.FS, tombstones interface {
 		files, err := readBuiltinSkillFiles(filesystem, base)
 		if err != nil {
 			return nil, fmt.Errorf("读取内置技能 %s 文件失败: %w", skillID, err)
+		}
+		for name, data := range files {
+			files[name] = []byte(model.RenderBuiltinBrand(string(data), brandName))
 		}
 		archive, err := finalizeSkillArchive(files, skillPackageMetadata{Name: metadata.Name, Description: metadata.Description, Version: metadata.Version})
 		if err != nil {

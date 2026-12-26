@@ -9,10 +9,20 @@ import (
 )
 
 // 分发入口公开且不读取凭据；生产执行仍由独立认证入口负责。
-func RegisterProductionSkillRoutes(api *gin.RouterGroup, _ ...*service.Service) {
+func RegisterProductionSkillRoutes(api *gin.RouterGroup, services ...*service.Service) {
+	var svc *service.Service
+	if len(services) > 0 {
+		svc = services[0]
+	}
+	skillPackage := func() (service.ProductionSkillManifest, []byte, error) {
+		if svc != nil {
+			return svc.ProductionSkillPackage()
+		}
+		return service.ProductionSkillPackage()
+	}
 	g := api.Group("/production/skill")
 	g.GET("/latest", func(c *gin.Context) {
-		manifest, _, err := service.ProductionSkillPackage()
+		manifest, _, err := skillPackage()
 		if err != nil {
 			failService(c, err)
 			return
@@ -31,7 +41,7 @@ func RegisterProductionSkillRoutes(api *gin.RouterGroup, _ ...*service.Service) 
 		c.Data(http.StatusOK, "text/x-python; charset=utf-8", data)
 	})
 	g.GET("/releases/:version", func(c *gin.Context) {
-		manifest, data, err := service.ProductionSkillPackage()
+		manifest, data, err := skillPackage()
 		if err != nil {
 			failService(c, err)
 			return

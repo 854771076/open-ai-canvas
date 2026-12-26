@@ -106,7 +106,13 @@ func TestInstalledDramaWorkflowUpgradeExposesStudioMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	installed, err := svc.AddedSkills("studio-reader")
-	if err != nil || len(installed) != 1 || installed[0].SkillID != workflowID || installed[0].VersionID == previous.VersionID || installed[0].Version == previous.Version {
+	var upgraded *AddedSkillReference
+	for index := range installed {
+		if installed[index].SkillID == workflowID {
+			upgraded = &installed[index]
+		}
+	}
+	if err != nil || upgraded == nil || len(installed) != len(model.OfficialAutoInstallSkillIDs) || upgraded.VersionID == previous.VersionID || upgraded.Version == previous.Version {
 		t.Fatalf("installed workflow after upgrade: %+v, %v", installed, err)
 	}
 	version, err := svc.repo.SkillVersion(previous.VersionID)
@@ -134,12 +140,12 @@ func TestInstalledDramaWorkflowUpgradeExposesStudioMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err = svc.OpenWritingSkill("studio-reader", workflowID, installed[0].VersionID)
+	reader, err = svc.OpenWritingSkill("studio-reader", workflowID, upgraded.VersionID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	selected, err = reader.ReadText(segmentPath)
-	if err != nil || selected != string(shipped) {
+	if err != nil || selected != model.RenderBuiltinBrand(string(shipped), model.DefaultBuiltinSkillBrand) {
 		t.Fatalf("selected guide after upgrade did not match embedded package: %v", err)
 	}
 }

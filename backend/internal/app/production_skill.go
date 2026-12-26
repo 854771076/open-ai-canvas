@@ -23,10 +23,13 @@ import (
 //go:embed production_skill/SKILL.md production_skill/references/* production_skill/scripts/pixelshort_production.py
 var productionSkillFS embed.FS
 
-var productionSkillOnce sync.Once
-var productionSkillData []byte
-var productionSkillRelease ProductionSkillManifest
-var productionSkillError error
+type productionSkillCacheEntry struct {
+	release ProductionSkillManifest
+	data    []byte
+	err     error
+}
+
+var productionSkillCache sync.Map
 
 type ProductionSkillManifest struct {
 	Name            string `json:"name"`
@@ -48,61 +51,82 @@ func ProductionSkillInstaller() ([]byte, error) {
 }
 
 func ProductionSkillPackage() (ProductionSkillManifest, []byte, error) {
-	productionSkillOnce.Do(func() {
-		var names []string
-		productionSkillError = fs.WalkDir(productionSkillFS, "production_skill", func(path string, d fs.DirEntry, err error) error {
-			if err == nil && !d.IsDir() {
-				names = append(names, path)
-			}
-			return err
-		})
-		if productionSkillError != nil {
-			return
+	return productionSkillPackageForBrand(model.DefaultBuiltinSkillBrand)
+}
+
+// ProductionSkillPackageForBrand builds or returns the cached production Skill
+// ZIP for a site brand; packaged guides use the same brand as the in-app copies.
+func ProductionSkillPackageForBrand(brand string) (ProductionSkillManifest, []byte, error) {
+	return productionSkillPackageForBrand(brand)
+}
+
+func productionSkillPackageForBrand(brand string) (ProductionSkillManifest, []byte, error) {
+	brand = strings.TrimSpace(brand)
+	if brand == "" {
+		brand = model.DefaultBuiltinSkillBrand
+	}
+	if cached, ok := productionSkillCache.Load(brand); ok {
+		entry := cached.(productionSkillCacheEntry)
+		return entry.release, bytes.Clone(entry.data), entry.err
+	}
+	entry := buildProductionSkillPackage(brand)
+	actual, _ := productionSkillCache.LoadOrStore(brand, entry)
+	stored := actual.(productionSkillCacheEntry)
+	return stored.release, bytes.Clone(stored.data), stored.err
+}
+
+func buildProductionSkillPackage(brand string) productionSkillCacheEntry {
+	var names []string
+	err := fs.WalkDir(productionSkillFS, "production_skill", func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr == nil && !d.IsDir() {
+			names = append(names, path)
 		}
-		sort.Strings(names)
-		var buf bytes.Buffer
-		w := zip.NewWriter(&buf)
-		for _, name := range names {
-			data, err := productionSkillFS.ReadFile(name)
-			if err != nil {
-				productionSkillError = err
-				return
-			}
-			if err = writeProductionSkillMember(w, "pixelshort-production/"+strings.TrimPrefix(name, "production_skill/"), data); err != nil {
-				productionSkillError = err
-				return
-			}
-		}
-		for _, guideID := range model.PlatformGuideSkillIDs {
-			productionSkillError = fs.WalkDir(builtin.FS, guideID, func(guidePath string, item fs.DirEntry, walkErr error) error {
-				if walkErr != nil || item.IsDir() {
-					return walkErr
-				}
-				data, err := builtin.FS.ReadFile(guidePath)
-				if err != nil {
-					return err
-				}
-				return writeProductionSkillMember(w, "pixelshort-production/guides/"+guidePath, data)
-			})
-			if productionSkillError != nil {
-				return
-			}
-		}
-		if err := w.Close(); err != nil {
-			productionSkillError = err
-			return
-		}
-		installer, err := ProductionSkillInstaller()
-		if err != nil {
-			productionSkillError = err
-			return
-		}
-		productionSkillData = buf.Bytes()
-		digest := fmt.Sprintf("%x", sha256.Sum256(productionSkillData))
-		version := digest[:16]
-		productionSkillRelease = ProductionSkillManifest{Name: "pixelshort-production", Version: version, ServerVersion: buildinfo.Current().Version, APIVersion: 1, MinAPIVersion: 1, MaxAPIVersion: 1, SHA256: digest, Size: len(productionSkillData), DownloadURL: "/api/production/skill/releases/" + version + ".zip", InstallerURL: "/api/production/skill/install.py", InstallerSHA256: fmt.Sprintf("%x", sha256.Sum256(installer)), InstallerSize: len(installer)}
+		return walkErr
 	})
-	return productionSkillRelease, bytes.Clone(productionSkillData), productionSkillError
+	if err != nil {
+		return productionSkillCacheEntry{err: err}
+	}
+	sort.Strings(names)
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for _, name := range names {
+		data, readErr := productionSkillFS.ReadFile(name)
+		if readErr != nil {
+			return productionSkillCacheEntry{err: readErr}
+		}
+		data = []byte(model.RenderBuiltinBrand(string(data), brand))
+		if err = writeProductionSkillMember(w, "pixelshort-production/"+strings.TrimPrefix(name, "production_skill/"), data); err != nil {
+			return productionSkillCacheEntry{err: err}
+		}
+	}
+	for _, guideID := range model.PlatformGuideSkillIDs {
+		err = fs.WalkDir(builtin.FS, guideID, func(guidePath string, item fs.DirEntry, walkErr error) error {
+			if walkErr != nil || item.IsDir() {
+				return walkErr
+			}
+			data, readErr := builtin.FS.ReadFile(guidePath)
+			if readErr != nil {
+				return readErr
+			}
+			data = []byte(model.RenderBuiltinBrand(string(data), brand))
+			return writeProductionSkillMember(w, "pixelshort-production/guides/"+guidePath, data)
+		})
+		if err != nil {
+			return productionSkillCacheEntry{err: err}
+		}
+	}
+	if err := w.Close(); err != nil {
+		return productionSkillCacheEntry{err: err}
+	}
+	installer, err := ProductionSkillInstaller()
+	if err != nil {
+		return productionSkillCacheEntry{err: err}
+	}
+	data := buf.Bytes()
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	version := digest[:16]
+	release := ProductionSkillManifest{Name: "pixelshort-production", Version: version, ServerVersion: buildinfo.Current().Version, APIVersion: 1, MinAPIVersion: 1, MaxAPIVersion: 1, SHA256: digest, Size: len(data), DownloadURL: "/api/production/skill/releases/" + version + ".zip", InstallerURL: "/api/production/skill/install.py", InstallerSHA256: fmt.Sprintf("%x", sha256.Sum256(installer)), InstallerSize: len(installer)}
+	return productionSkillCacheEntry{release: release, data: data}
 }
 
 func writeProductionSkillMember(w *zip.Writer, name string, data []byte) error {

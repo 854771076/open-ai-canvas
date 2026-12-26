@@ -322,11 +322,11 @@ func TestCloudAgentDefaultsTextStyleAndAudioOptions(t *testing.T) {
 		"id": "style-1", "type": "text", "title": "项目画风 · 节点旧画风",
 		"metadata": map[string]any{"workflowKind": "styleboard", "stylePresetId": "node-old", "prompt": "旧画风节点提示词", "content": "旧画风节点提示词"},
 	}}}
-	effective, err := cloudAgentRunDefaultsFromDocument(legacyDoc)
-	if err != nil || effective == nil || effective.Style == nil || effective.Style.PresetId != "node-old" || effective.Style.Prompt != "旧画风节点提示词" {
-		t.Fatalf("run defaults did not fall back to existing styleboard node: %+v, %v", effective, err)
+	stored, err := cloudAgentDefaultsFromDocument(legacyDoc)
+	if err != nil || stored != nil {
+		t.Fatalf("an existing styleboard node must not become an explicit default style: %+v, %v", stored, err)
 	}
-	if stored, _ := cloudAgentDefaultsFromDocument(legacyDoc); stored != nil {
-		t.Fatal("run-time style fallback must not be persisted as an explicit canvas override")
+	if got := cloudAgentApplyStyleDefault("一只猫坐在窗边", &cloudAgentRuntime{ProductionDefaults: stored}, "image"); got != "一只猫坐在窗边" {
+		t.Fatalf("existing styleboard node unexpectedly injected a default style: %q", got)
 	}
 }

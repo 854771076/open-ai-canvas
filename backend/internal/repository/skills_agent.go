@@ -108,6 +108,35 @@ func (r *Repository) AgentAutoSkillVersions(userID string, limit int) (map[strin
 	return versions, nil
 }
 
+// OfficialAutoInstallSkills returns only enabled, public first-party packages
+// eligible for the default personal library install.
+func (r *Repository) OfficialAutoInstallSkills(ids []string) ([]model.Skill, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var skills []model.Skill
+	err := r.db.Model(&model.Skill{}).
+		Select("id, current_version_id, auto_update").
+		Where("id IN ? AND status = ? AND owner_id = ? AND source_type = ? AND source = ? AND is_private = ? AND TRIM(current_version_id) <> ''",
+			ids, model.SkillStatusEnabled, model.PlatformGuideOwnerID, model.PlatformGuideSourceType, model.PlatformGuideSkillSource, false).
+		Order("sort_weight DESC, id ASC").
+		Find(&skills).Error
+	return skills, err
+}
+
+// EnsureOfficialSkillStates inserts default installs only when a user has no
+// state row for the skill. ON CONFLICT DO NOTHING preserves explicit opt-outs
+// (added=false) and any manual agent mode the user already chose.
+func (r *Repository) EnsureOfficialSkillStates(states []model.UserSkillState) error {
+	if len(states) == 0 {
+		return nil
+	}
+	return r.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "skill_id"}},
+		DoNothing: true,
+	}).Create(&states).Error
+}
+
 // AgentSkillCatalogRowsByIDs 只取指定技能的目录字段，范围仍限于该用户可见的启用技能。
 func (r *Repository) AgentSkillCatalogRowsByIDs(userID string, ids []string) ([]AgentSkillCatalogRow, error) {
 	userID = strings.TrimSpace(userID)

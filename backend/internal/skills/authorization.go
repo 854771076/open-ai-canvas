@@ -3,6 +3,7 @@ package skills
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 	"yingce/backend/internal/kernel"
@@ -45,6 +46,50 @@ func (s *Service) RequireSkillAccess(userID string) error {
 		return kernel.Forbidden("账号已停用")
 	}
 	return nil
+}
+
+// EnsureOfficialSkillInstalls is called by user-facing skill APIs after the
+// active-account check. It is intentionally separate from RequireSkillAccess
+// so authorization-only guards keep their no-side-effect contract.
+func (s *Service) EnsureOfficialSkillInstalls(userID string) error {
+	if err := s.RequireSkillAccess(userID); err != nil {
+		return err
+	}
+	return s.ensureOfficialSkillInstalls(userID)
+}
+
+// ensureOfficialSkillInstalls gives every active user the official guides and
+// workflow by default. Existing state rows, including explicit uninstalls and
+// manual modes, are never overwritten.
+func (s *Service) ensureOfficialSkillInstalls(userID string) error {
+	if s.repo == nil {
+		return nil
+	}
+	skills, err := s.repo.OfficialAutoInstallSkills(model.OfficialAutoInstallSkillIDs)
+	if err != nil || len(skills) == 0 {
+		return err
+	}
+	existing, err := s.repo.UserSkillStatesBySkillIDs(userID, model.OfficialAutoInstallSkillIDs)
+	if err != nil {
+		return err
+	}
+	have := make(map[string]bool, len(existing))
+	for _, state := range existing {
+		have[state.SkillID] = true
+	}
+	now := time.Now().UTC()
+	states := make([]model.UserSkillState, 0, len(skills))
+	for _, skill := range skills {
+		if have[skill.ID] {
+			continue
+		}
+		states = append(states, model.UserSkillState{
+			ID: kernel.NewID(), UserID: userID, SkillID: skill.ID,
+			InstalledVersionID: skill.CurrentVersionID, AutoUpdate: skill.AutoUpdate,
+			Added: true, AgentMode: model.UserSkillAgentModeAuto, CreatedAt: now, UpdatedAt: now,
+		})
+	}
+	return s.repo.EnsureOfficialSkillStates(states)
 }
 
 // RequireAdministrator is the shared boundary for skill management.

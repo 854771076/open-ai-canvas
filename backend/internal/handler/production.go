@@ -210,8 +210,8 @@ func RegisterProductionRoutes(api *gin.RouterGroup, svc *service.Service) {
 type productionContextKey struct{}
 
 func productionMCP(svc *service.Service) http.Handler {
-	server := mcp.NewServer(&mcp.Implementation{Name: "pixelshort-production", Version: "1"}, &mcp.ServerOptions{Instructions: service.ProductionMCPInstructions()})
-	for _, item := range service.ProductionSkillGuides() {
+	server := mcp.NewServer(&mcp.Implementation{Name: "pixelshort-production", Version: "1"}, &mcp.ServerOptions{Instructions: svc.ProductionMCPInstructions()})
+	for _, item := range svc.ProductionSkillGuides() {
 		guide := item
 		server.AddPrompt(&mcp.Prompt{Name: guide.PromptName, Title: guide.Title, Description: guide.Description}, func(context.Context, *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 			return &mcp.GetPromptResult{

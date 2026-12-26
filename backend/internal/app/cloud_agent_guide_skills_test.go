@@ -24,12 +24,12 @@ func TestPlatformGuidesAreAutoAvailableToCanvasAgent(t *testing.T) {
 	if !strings.Contains(pool.Hints, "已在本轮可用") || !strings.Contains(pool.Hints, "skill_read_file") {
 		t.Fatalf("guide hints do not explain on-demand reading: %q", pool.Hints)
 	}
-	if pool.Versions[model.MCPUsageGuideSkillID] != "" || strings.Contains(pool.Hints, model.MCPUsageGuideSkillID) {
-		t.Fatalf("optional MCP guide must not be auto-available before a connection is installed: %v %q", pool.Versions, pool.Hints)
+	if pool.Versions[model.MCPUsageGuideSkillID] == "" || !strings.Contains(pool.Hints, model.MCPUsageGuideSkillID) {
+		t.Fatalf("official MCP guide should be auto-installed and discoverable by default: %v %q", pool.Versions, pool.Hints)
 	}
 	var installed int64
-	if err := db.Model(&model.UserSkillState{}).Where("user_id = ?", "user").Count(&installed).Error; err != nil || installed != 0 {
-		t.Fatalf("guides unexpectedly created personal install state: count=%d err=%v", installed, err)
+	if err := db.Model(&model.UserSkillState{}).Where("user_id = ? AND added = ?", "user", true).Count(&installed).Error; err != nil || installed != int64(len(model.OfficialAutoInstallSkillIDs)) {
+		t.Fatalf("official skills were not auto-installed: count=%d err=%v", installed, err)
 	}
 
 	state := &cloudAgentRuntime{SkillVersions: pool.Versions, Request: CloudAgentRequest{SkillsEnabled: true}}

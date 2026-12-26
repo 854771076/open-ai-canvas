@@ -39,7 +39,7 @@ type SkillLibraryCategoryAssignmentRequest struct {
 }
 
 func (s *Service) SkillLibraryCategories(userID string, scope string) (*SkillLibraryCategoryList, error) {
-	if err := s.RequireSkillAccess(userID); err != nil {
+	if err := s.EnsureOfficialSkillInstalls(userID); err != nil {
 		return nil, err
 	}
 	scope = normalizeSkillLibraryCategoryListScope(scope)

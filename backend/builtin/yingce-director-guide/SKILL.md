@@ -1,9 +1,9 @@
 ---
-name: 影策导演台使用指南
+name: {{siteName}}导演台使用指南
 description: 用户要在导演台（世界引擎）搭景、摆人物、安排动作走位、设计机位运镜、做白模预演或建模精修时先读：给出按任务读取说明书、分步写入、回读自检与交付的操作路线。
 metadata:
   version: "1.0.0"
-  author: 影策
+  author: {{siteName}}
   owner: yingce-system
   skillId: "yingce-director-guide"
   tag: "drama"
@@ -11,13 +11,13 @@ metadata:
   source: 3
 ---
 
-# 影策导演台使用指南
+# {{siteName}}导演台使用指南
 
 ## 系统执行合同与适用范围
 
 本指南只负责导演台任务的路线、顺序和自检，不替代工具说明书，也不授予画布写入或媒体审批权限。具体可用场景、操作类型、字段、范围、版本差异和功能边界以 `previs_scene_read` 返回的当前 `catalog`、`directorCapabilities`、`directorTimeline`、`manual` 以及服务端回执为准；与本指南措辞冲突时以工具回执为准。简单问答、只写分镜或只改普通画布文本时不必进入导演台。
 
-**宿主边界**：以下路线面向影策内置小影的画布工具（如 `previs_scene_read`、`previs_apply_patch`、`previs_preview`）。当前外部短剧生产 MCP 不开放这些工具；外部 Agent 读到本指南时，不要声称已调用导演台，应说明需要用户在影策导演台手工操作或在内置小影的画布对话中办理。
+**宿主边界**：以下路线面向{{siteName}}内置小影的画布工具（如 `previs_scene_read`、`previs_apply_patch`、`previs_preview`）。当前外部短剧生产 MCP 不开放这些工具；外部 Agent 读到本指南时，不要声称已调用导演台，应说明需要用户在{{siteName}}导演台手工操作或在内置小影的画布对话中办理。
 
 ## 第一次进入：先看真实场面
 

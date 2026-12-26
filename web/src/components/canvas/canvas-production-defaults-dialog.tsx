@@ -17,7 +17,6 @@ import "./canvas-production-defaults-dialog.css";
 type CanvasProductionDefaultsDialogProps = {
     open: boolean;
     defaults?: ProductionDefaults;
-    currentStyleTitle?: string;
     styleApplying?: boolean;
     onClose: () => void;
     onSave: (defaults: ProductionDefaults | undefined) => void;
@@ -76,7 +75,7 @@ function parseBoolean(value: string) {
     return value === "true" || value === "1";
 }
 
-export function CanvasProductionDefaultsDialog({ open, defaults, currentStyleTitle, styleApplying, onClose, onSave, onChooseStyle, onClearStyle }: CanvasProductionDefaultsDialogProps) {
+export function CanvasProductionDefaultsDialog({ open, defaults, styleApplying, onClose, onSave, onChooseStyle, onClearStyle }: CanvasProductionDefaultsDialogProps) {
     const config = useEffectiveConfig();
     const theme = canvasThemes[useActiveTheme()];
     const [tab, setTab] = useState<TabKey>("style");
@@ -213,7 +212,7 @@ export function CanvasProductionDefaultsDialog({ open, defaults, currentStyleTit
                                     <div className="cd-style-top">
                                         <div className="cd-style-intro">
                                             <span className="cd-style-label">画布画风</span>
-                                            <h3 className="cd-style-heading">{style ? style.title : currentStyleTitle ? currentStyleTitle : "尚未固定默认画风"}</h3>
+                                            <h3 className="cd-style-heading">{style ? style.title : "尚未设置默认画风"}</h3>
                                             <p className="cd-style-desc">复用当前画布的画风节点和画风档案。Agent 生成图片/视频时会附带这份画风提示词，不会另存一套重复的画风资产。</p>
                                         </div>
                                         <div className="cd-style-actions">
@@ -225,14 +224,14 @@ export function CanvasProductionDefaultsDialog({ open, defaults, currentStyleTit
                                             )}
                                             <button type="button" className="cd-btn cd-btn-sm cd-btn-amber" disabled={styleApplying} onClick={onChooseStyle}>
                                                 <Palette className="size-3.5" />
-                                                {styleApplying ? "保存中…" : style || currentStyleTitle ? "更换画风" : "选择画风"}
+                                                {styleApplying ? "保存中…" : style ? "更换画风" : "选择画风"}
                                             </button>
                                         </div>
                                     </div>
                                     <div className="cd-style-sheet">
                                         <div className="cd-style-status">
-                                            <span className={`cd-style-state ${style ? "is-set" : ""}`}>{style ? "已固定为画布默认" : currentStyleTitle ? "正在沿用已有画风节点" : "跟随模型或项目默认"}</span>
-                                            <div className="cd-style-name">{style ? "风格执行规范已就绪" : currentStyleTitle ? currentStyleTitle : "未选择画风"}</div>
+                                            <span className={`cd-style-state ${style ? "is-set" : ""}`}>{style ? "已固定为画布默认" : "默认画风为空"}</span>
+                                            <div className="cd-style-name">{style ? "风格执行规范已就绪" : "未选择画风"}</div>
                                             {style?.tags?.length ? (
                                                 <div className="cd-style-tags">
                                                     {style.tags.slice(0, 5).map((tag) => (
@@ -243,7 +242,9 @@ export function CanvasProductionDefaultsDialog({ open, defaults, currentStyleTit
                                                 </div>
                                             ) : null}
                                         </div>
-                                        <div className={`cd-style-prompt ${style?.prompt ? "" : "is-empty"}`}>{style?.prompt || "不固定时沿用现有画风节点、项目画风或模型默认。选择画风后，会同时更新画布默认与画布里的画风节点。"}</div>
+                                        <div className={`cd-style-prompt ${style?.prompt ? "" : "is-empty"}`}>
+                                            {style?.prompt || "当前画布没有默认画风。已有画风节点不会自动成为默认；只有在这里选择或由 Agent 写入后，才会固定默认画风并用于后续 Agent 媒体生成。"}
+                                        </div>
                                     </div>
                                     <p className="cd-style-note">画风的选择与清除立即生效；图片、视频、音频、文本的修改需点击底部「保存画布默认」。</p>
                                 </div>

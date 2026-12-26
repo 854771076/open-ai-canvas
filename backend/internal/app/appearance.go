@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -277,6 +278,7 @@ func (s *Service) UpdateAppearance(actor *model.User, value AppearanceSetting) (
 	if err := s.repo.SaveSystemSetting(&setting); err != nil {
 		return nil, err
 	}
+	s.syncBuiltinSkillsBrand()
 	if err := s.appendAdminAudit(actor, "appearance.update", "system_setting", appearanceSettingKey, "更新外观配置", map[string]any{"before": before, "after": value}); err != nil {
 		return nil, err
 	}
@@ -297,6 +299,7 @@ func (s *Service) ResetAppearance(actor *model.User) (*AdminAppearanceSetting, e
 	if err := s.repo.DeleteSystemSetting(appearanceSettingKey); err != nil {
 		return nil, err
 	}
+	s.syncBuiltinSkillsBrand()
 	after := defaultAppearanceSetting()
 	if err := s.appendAdminAudit(actor, "appearance.reset", "system_setting", appearanceSettingKey, "恢复影策默认品牌标识", map[string]any{"before": before, "after": after}); err != nil {
 		return nil, err
@@ -828,6 +831,12 @@ func effectiveAppearanceCopyright(value AppearanceSetting) string {
 func (s *Service) appearanceBrandName() string {
 	brandName, _ := s.appearanceIdentity()
 	return brandName
+}
+
+func (s *Service) syncBuiltinSkillsBrand() {
+	if err := s.EnsureBuiltinSkills(); err != nil {
+		slog.Error("同步内置技能站点名称失败", "error", err)
+	}
 }
 
 func (s *Service) appearanceIdentity() (string, string) {

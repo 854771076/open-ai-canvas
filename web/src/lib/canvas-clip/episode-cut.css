@@ -445,8 +445,136 @@
     height: 100%;
     object-fit: contain;
 }
+.cut-frame .cut-transition-video {
+    pointer-events: none;
+}
+.cut-frame .cut-transition-flash {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
 .cut-frame canvas {
     pointer-events: none;
+}
+.cut-text-edit-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+}
+.cut-text-hit {
+    position: absolute;
+    outline: none;
+    border: 1px dashed transparent;
+    border-radius: var(--r-xs);
+    cursor: grab;
+    pointer-events: auto;
+    touch-action: none;
+}
+.cut-text-hit:hover {
+    border-color: color-mix(in oklab, white 55%, transparent);
+}
+.cut-text-hit.is-selected {
+    border-color: white;
+}
+.cut-text-hit:focus-visible {
+    outline: 2px solid var(--workspace-accent);
+    outline-offset: 3px;
+}
+.cut-text-hit:active {
+    cursor: grabbing;
+}
+.cut-text-handle {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border: 1px solid #6b7280;
+    border-radius: 2px;
+    background: white;
+    box-sizing: border-box;
+}
+.cut-text-handle.is-nw {
+    left: -6px;
+    top: -6px;
+    cursor: nwse-resize;
+}
+.cut-text-handle.is-ne {
+    right: -6px;
+    top: -6px;
+    cursor: nesw-resize;
+}
+.cut-text-handle.is-sw {
+    left: -6px;
+    bottom: -6px;
+    cursor: nesw-resize;
+}
+.cut-text-handle.is-se {
+    right: -6px;
+    bottom: -6px;
+    cursor: nwse-resize;
+}
+.cut-text-toolbar {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid color-mix(in oklab, white 14%, transparent);
+    border-radius: var(--r-md);
+    background: color-mix(in oklab, var(--cut-surface) 94%, transparent);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    color: white;
+    font-size: 12px;
+    white-space: nowrap;
+    pointer-events: auto;
+    z-index: 4;
+}
+.cut-text-toolbar button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+.cut-text-toolbar button:hover:not(:disabled) {
+    background: color-mix(in oklab, white 10%, transparent);
+}
+.cut-text-toolbar button:focus-visible {
+    outline: 2px solid var(--workspace-accent);
+}
+.cut-text-toolbar button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+.cut-text-toolbar button svg {
+    width: 14px;
+    height: 14px;
+}
+.cut-text-toolbar output {
+    min-width: 24px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+.cut-text-editor {
+    position: absolute;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 1px dashed white;
+    outline: none;
+    border-radius: var(--r-xs);
+    background: color-mix(in oklab, black 45%, transparent);
+    text-align: center;
+    font-family: system-ui, sans-serif;
+    line-height: 1.3;
+    resize: none;
+    overflow: hidden;
+    pointer-events: auto;
 }
 .cut-placeholder {
     display: grid;
@@ -589,7 +717,7 @@
     display: grid;
     grid-template-columns: var(--cut-gutter) minmax(0, 1fr);
     position: relative;
-    row-gap: var(--space-1);
+    row-gap: var(--space-2);
     align-items: stretch;
 }
 .cut-cursor-track {
@@ -678,7 +806,11 @@
 .cut-picture-lane {
     position: relative;
     isolation: isolate;
-    height: clamp(44px, 7.3cqh, 84px);
+    height: clamp(60px, 9.3cqh, 100px);
+}
+.cut-picture-lane .cut-clip-cell {
+    position: absolute;
+    inset-block: 0;
 }
 .cut-clip-cell {
     position: relative;
@@ -703,7 +835,7 @@
     transform: translateX(var(--cut-slot-width));
 }
 .cut-clip-cell[data-drag-source] {
-    transform: translate3d(var(--cut-drag-x), 0, 0);
+    transform: translate3d(var(--cut-drag-x), var(--cut-drag-y, 0px), 0);
     z-index: 2;
     opacity: 0.86;
     box-shadow: var(--shadow-md);
@@ -825,6 +957,7 @@
 .cut-trim-handle {
     position: absolute;
     inset-block: 0;
+    z-index: 2;
     width: min(12px, 20%);
     cursor: ew-resize;
     touch-action: none;
@@ -846,7 +979,8 @@
     background: var(--text-primary);
     opacity: 0;
 }
-.cut-clip-cell:is(:hover, [data-selected="true"], :focus-within) .cut-trim-handle::after {
+.cut-clip-cell:is(:hover, [data-selected="true"], :focus-within) .cut-trim-handle::after,
+.cut-timed-cell:is(:hover, [data-selected="true"], :focus-within) .cut-trim-handle::after {
     opacity: 1;
 }
 .cut-clip-cell[data-selected="true"] {
@@ -860,6 +994,21 @@
 }
 .cut-clip-cell:has([data-trimming]) {
     z-index: 1;
+}
+.cut-timed-cell {
+    position: absolute;
+    inset-block: 0;
+    min-width: 0;
+}
+.cut-timed-cell > .cut-timed-block {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.cut-timed-cell[data-selected="true"],
+.cut-timed-cell:has([data-trimming]),
+.cut-timed-cell[data-dragging="true"] {
+    z-index: 2;
 }
 .cut-trim-handle[data-trimming] {
     background: color-mix(in oklab, var(--workspace-accent) 32%, transparent);
@@ -914,6 +1063,20 @@
     padding-inline-start: var(--space-2);
     border-inline-start: 1px solid var(--drama-line);
     font-variant-numeric: tabular-nums;
+}
+
+.cut-zoom input[type="range"] {
+    width: 76px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--control-selected-border, #2dd4bf);
+    cursor: pointer;
+}
+
+.cut-zoom output {
+    min-width: 3.5ch;
+    color: var(--text-secondary);
+    text-align: center;
 }
 .cut-control-heading {
     min-width: 0;
@@ -976,12 +1139,9 @@
 .cut-aux-lane,
 .cut-source-audio {
     position: relative;
-    height: clamp(23px, 3.75cqh, 48px);
+    height: clamp(36px, 4.2cqh, 46px);
     border-radius: var(--r-md);
     background: var(--cut-surface);
-}
-.cut-aux-lane {
-    background-image: repeating-linear-gradient(to right, transparent 0 calc(25% - 1px), var(--drama-line) calc(25% - 1px) 25%);
 }
 .cut-aux-lane[data-drop="true"] {
     outline: 2px dashed var(--ring);
@@ -1016,13 +1176,18 @@
     padding-inline: var(--space-2);
     border-radius: var(--r-sm);
     color: var(--foreground);
-    background: color-mix(in oklab, var(--track-ink) 20%, var(--cut-surface));
-    border: 1px solid var(--track-ink);
+    background: color-mix(in oklab, var(--track-ink) 32%, var(--cut-surface));
+    border: 1px solid color-mix(in oklab, var(--track-ink) 72%, transparent);
     cursor: grab;
     touch-action: pan-y;
 }
 .cut-timed-block:active {
     cursor: grabbing;
+}
+.cut-timed-block[data-selected="true"] {
+    z-index: 1;
+    outline: 2px solid var(--workspace-accent) !important;
+    outline-offset: -2px !important;
 }
 .cut-timed-block output {
     position: absolute;
@@ -1040,14 +1205,15 @@
     --track-ink: var(--drama-warn);
 }
 .cut-music-block {
-    --track-ink: var(--drama-ok);
+    --track-ink: var(--palette-node-audio);
 }
 .cut-source-wave {
-    position: relative;
-    flex-basis: 0;
+    position: absolute;
+    inset-block: 0;
     min-width: 0;
     color: var(--text-secondary);
-    background: var(--control-selected-bg);
+    --track-ink: var(--palette-node-audio);
+    background: color-mix(in oklab, var(--track-ink) 24%, var(--cut-surface));
     box-shadow: inset -1px 0 var(--cut-surface);
 }
 .cut-source-wave[data-muted="true"] .cut-wave {
@@ -1159,10 +1325,10 @@
     }
     .cut-aux-lane,
     .cut-source-audio {
-        height: 24px;
+        height: 30px;
     }
     .cut-picture-lane {
-        height: 46px;
+        height: 56px;
     }
     .cut-heading {
         display: block;

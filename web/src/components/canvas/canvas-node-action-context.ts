@@ -38,6 +38,8 @@ export type CanvasNodeActionContextValue = {
     openCutDesk?: (node: CanvasNodeData) => void;
     /** 为剪辑节点从资产库补入素材。 */
     addCutMaterial?: (node: CanvasNodeData) => void;
+    /** 平移画布视口；剪辑节点选中后用来给上方预览腾出可见空间。 */
+    panCanvasBy?: (deltaX: number, deltaY: number) => void;
 };
 
 export const CanvasNodeActionContext = createContext<CanvasNodeActionContextValue>({});

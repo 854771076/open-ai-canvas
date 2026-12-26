@@ -405,6 +405,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     {showChrome && statusBadge && data.type !== CanvasNodeType.Frame ? <NodeStatusBadge status={statusBadge} /> : null}
                     <CanvasNodeContent
                         node={data}
+                        isSelected={isSelected}
                         theme={theme}
                         renderLOD={effectiveRenderLOD}
                         isEditingContent={isEditingContent}
@@ -900,6 +901,7 @@ function nodeTypeIcon(node: CanvasNodeData) {
     if (type === CanvasNodeType.Audio) return Music2;
     if (type === CanvasNodeType.Drawing) return Pencil;
     if (type === CanvasNodeType.Script) return Clapperboard;
+    if (type === CanvasNodeType.Cut) return Clapperboard;
     if (type === CanvasNodeType.Config) return Settings2;
     if (type === CanvasNodeType.Skill) return BookOpenCheck;
     if (type === ART_CRITIQUE_NODE_TYPE) return ScanSearch;

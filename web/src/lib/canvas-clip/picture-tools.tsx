@@ -1,6 +1,6 @@
 import { Button, InputNumber, Select, Slider } from "antd";
 import { DiamondMinus, DiamondPlus, Frame, Gauge, PictureInPicture2, RotateCcw, Sun, Upload } from "lucide-react";
-import { clipDuration, CUT_SPEEDS, cutFades, cutFramingKeyNear, ORIGINAL_FRAMING, type CutClip, type CutEdit, type CutFraming, type CutOverlay } from "./preview-helpers/cut-document";
+import { clipDuration, CUT_SPEEDS, cutFades, cutFramingKeyNear, ORIGINAL_FRAMING, type CutClip, type CutEdit, type CutFraming, type CutOverlay } from "@/lib/cut/cut-document";
 
 const FRAMING_PRESETS: Array<{ label: string; scale: number }> = [
     { label: "适应 100%", scale: 1 },
@@ -143,7 +143,7 @@ export function CutOverlayTools({ overlay, duration, disabled, onImport, onChang
                                 aria-label="画中画时长"
                                 disabled={disabled}
                                 min={0.001}
-                                max={overlay.asset.durationMs / 1000}
+                                max={(overlay.asset.durationMs - (overlay.inMs ?? 0)) / 1000}
                                 step={0.1}
                                 value={overlay.durationMs / 1000}
                                 onChange={(value) => {

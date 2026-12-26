@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Button, Checkbox, InputNumber } from "antd";
-import { type CutClip, type CutEdit, type EpisodeCut } from "./preview-helpers/cut-document";
+import { cutAudioRange, type CutClip, type CutEdit, type EpisodeCut } from "@/lib/cut/cut-document";
 
 export function CutAudioTools({
     cut,
@@ -107,7 +107,7 @@ export function CutAudioTools({
                         <InputNumber
                             size="small"
                             min={0}
-                            max={Math.min(music.asset.durationMs, Math.max(0, duration - music.startMs)) / 2000}
+                            max={Math.min(cutAudioRange(music).durationMs, Math.max(0, duration - music.startMs)) / 2000}
                             step={0.1}
                             value={(music.fadeMs ?? 0) / 1000}
                             disabled={disabled}

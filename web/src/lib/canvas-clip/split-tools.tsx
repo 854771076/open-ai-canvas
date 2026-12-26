@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, InputNumber, Popover, Space } from "antd";
 import { Columns3, Scissors } from "lucide-react";
-import { canSplitClip, cutTimecode, maxEqualCutParts, type CutClip, type CutEdit } from "./preview-helpers/cut-document";
+import { canSplitClip, cutTimecode, maxEqualCutParts, type CutClip, type CutEdit } from "@/lib/cut/cut-document";
 
 export function CutSplitTools({ active, position, disabled, onSeek, onChange }: { active?: { clip: CutClip; start: number; end: number }; position: number; disabled: boolean; onSeek: (ms: number) => void; onChange: (edit: CutEdit) => void }) {
     const [open, setOpen] = useState(false);

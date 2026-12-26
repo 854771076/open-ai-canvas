@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, Input, InputNumber, Popover } from "antd";
 import { Type } from "lucide-react";
-import { cutTimecode, MIN_CUT_MS } from "@/lib/canvas-clip/episode-cut";
+import { cutTimecode, MIN_CUT_MS } from "@/lib/cut/cut-document";
 
 export function CutTitleCardTool({
     atMs,

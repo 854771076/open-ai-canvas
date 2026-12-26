@@ -1,14 +1,14 @@
 import { memo, useEffect, useState } from "react";
-import type { CutClip } from "./preview-helpers/cut-document";
+import type { CutClip } from "@/lib/cut/cut-document";
 import { cutLocalThumbnails } from "@/lib/canvas-clip/media";
-import { MediaThumb } from "./preview-helpers/shared";
+import { MediaThumb } from "@/lib/canvas-clip/shared";
 
 export const CutFilmstrip = memo(function CutFilmstrip({ clip, storageKey }: { clip: CutClip; storageKey: string }) {
     const [images, setImages] = useState<{ timeMs: number; url: string }[]>([]);
     const [error, setError] = useState("");
     const { asset } = clip;
     useEffect(() => {
-        if (asset.origin !== "file") return;
+        if (asset.origin === "episode" && asset.posterId) return;
         let active = true;
         let urls: string[] = [];
         void cutLocalThumbnails(asset, storageKey)
@@ -26,27 +26,16 @@ export const CutFilmstrip = memo(function CutFilmstrip({ clip, storageKey }: { c
             urls.forEach((url) => URL.revokeObjectURL(url));
         };
     }, [storageKey, asset]);
-    if (asset.origin === "episode")
-        return asset.posterId ? (
+    if (asset.origin === "episode" && asset.posterId)
+        return (
             <span className="cut-filmstrip">
                 <MediaThumb resourceId={asset.posterId} alt="" />
             </span>
-        ) : null;
+        );
     const from = Math.max(
         0,
         images.findLastIndex((frame) => frame.timeMs <= clip.inMs),
     );
-    if (asset.origin === "canvas") {
-        return (
-            <>
-                {images
-                    .filter((frame) => frame.timeMs >= clip.inMs && frame.timeMs < clip.outMs)
-                    .map((frame) => (
-                        <img key={frame.url} src={frame.url} alt="" draggable={false} />
-                    ))}
-            </>
-        );
-    }
     return (
         <span className="cut-filmstrip">
             {error ? (

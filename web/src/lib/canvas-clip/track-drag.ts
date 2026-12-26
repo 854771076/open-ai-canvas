@@ -1,6 +1,6 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 
-export type CutDragPoint = { offset: number; delta: number; width: number; alt: boolean };
+export type CutDragPoint = { offset: number; delta: number; width: number; alt: boolean; clientX: number; clientY: number };
 type CutDragActions = {
     preview: (point: CutDragPoint) => void;
     commit: (point: CutDragPoint) => void;
@@ -15,12 +15,17 @@ export function useCutTrackDrag(disabled: boolean) {
     function begin(event: ReactPointerEvent<HTMLElement>, lane: HTMLElement, actions: CutDragActions) {
         if (disabled || !event.isPrimary || event.button !== 0 || cancel.current) return;
         const target = event.currentTarget;
-        const scroller = lane.closest<HTMLElement>(".cut-track-scroll")!;
+        target.focus({ preventScroll: true });
+        const scrollerElement = lane.closest<HTMLElement>(".cut-track-scroll, .cut-node-timeline-scroll");
+        if (!scrollerElement) return;
+        const scroller = scrollerElement;
         const viewport = scroller.getBoundingClientRect();
         const bounds = lane.getBoundingClientRect();
         const initialScroll = scroller.scrollLeft;
         const maxScroll = scroller.scrollWidth - scroller.clientWidth;
         const initialX = event.clientX;
+        const initialY = event.clientY;
+        let pointerClientY = initialY;
         const pointerId = event.pointerId;
         let clientX = initialX;
         let alt = event.altKey;
@@ -31,7 +36,7 @@ export function useCutTrackDrag(disabled: boolean) {
 
         function point(): CutDragPoint {
             const scrollDelta = scroller.scrollLeft - initialScroll;
-            return { offset: clientX - bounds.left + scrollDelta, delta: clientX - initialX + scrollDelta, width: bounds.width, alt };
+            return { offset: clientX - bounds.left + scrollDelta, delta: clientX - initialX + scrollDelta, width: bounds.width, alt, clientX, clientY: pointerClientY };
         }
         function schedule() {
             if (moved && frame === null) frame = window.requestAnimationFrame(paint);
@@ -54,8 +59,9 @@ export function useCutTrackDrag(disabled: boolean) {
         function move(next: PointerEvent) {
             if (next.pointerId !== pointerId) return;
             clientX = next.clientX;
+            pointerClientY = next.clientY;
             alt = next.altKey;
-            if (Math.abs(clientX - initialX) >= 4) moved = true;
+            if (Math.abs(clientX - initialX) >= 4 || Math.abs(pointerClientY - initialY) >= 4) moved = true;
             schedule();
         }
         function clean() {
@@ -125,4 +131,23 @@ export function snapCutTime(value: number, min: number, max: number, anchors: nu
         }
     }
     return nearest;
+}
+
+/** 拖动 50% 轨道高度才切换轨道；超出最上/最下轨时返回相邻的新轨道编号。 */
+export function resolveCutDropTrack(lane: HTMLElement, originY: number, pointerY: number) {
+    const kind = lane.dataset.cutTrackKind;
+    const current = Number(lane.dataset.cutTrackIndex);
+    if (!kind || !Number.isInteger(current)) return null;
+    const container = lane.closest(".cut-tracks") ?? document;
+    const lanes = [...container.querySelectorAll<HTMLElement>(`[data-cut-track-kind="${kind}"]`)].filter((item) => !item.classList.contains("cut-lane-title")).sort((left, right) => left.getBoundingClientRect().top - right.getBoundingClientRect().top);
+    const originIndex = lanes.indexOf(lane);
+    if (originIndex < 0) return current;
+    const height = lane.getBoundingClientRect().height || 1;
+    const steps = Math.sign(pointerY - originY) * Math.floor(Math.abs(pointerY - originY) / height + 0.5);
+    if (!steps) return current;
+    const target = originIndex + steps;
+    if (target >= 0 && target < lanes.length) return Number(lanes[target].dataset.cutTrackIndex);
+    const tracks = lanes.map((item) => Number(item.dataset.cutTrackIndex)).filter(Number.isInteger);
+    if (!tracks.length) return current;
+    return target < 0 ? Math.max(...tracks) + 1 : Math.min(...tracks) - 1;
 }

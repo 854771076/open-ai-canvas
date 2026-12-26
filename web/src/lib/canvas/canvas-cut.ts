@@ -109,6 +109,7 @@ export type CanvasCutDocument = {
     captionModel?: string;
     captionFontScale?: number;
     /** 独立的文本层（标题字卡等）。 */
+    texts?: CutTextLayer[];
     /** 相邻主轨片段之间的转场；同时被画布引用（跨段片段不存在时自动失效）。 */
     transitions?: CutTransition[];
     annotations?: CanvasCutAnnotation[];

@@ -232,7 +232,7 @@ import { copyImageToSystemClipboard } from "./canvas-clipboard";
 
 const CanvasPrevisWorkbench = lazy(() => import("@/components/canvas/previs/canvas-previs-workbench").then((module) => ({ default: module.CanvasPrevisWorkbench })));
 const CanvasDirectorWorkbench = lazy(() => import("@/components/canvas/previs/canvas-director-workbench").then((module) => ({ default: module.CanvasDirectorWorkbench })));
-const CanvasClipDesk = lazy(() => import("@/components/canvas/cut/canvas-clip-desk").then((module) => ({ default: module.CanvasCutDesk })));
+const CanvasCutDesk = lazy(() => import("@/components/canvas/cut/canvas-cut-desk").then((module) => ({ default: module.CanvasCutDesk })));
 const CanvasDrawingEditorModal = lazy(() => import("@/components/canvas/canvas-drawing-editor-modal").then((module) => ({ default: module.CanvasDrawingEditorModal })));
 
 const CanvasTextEditorModal = lazy(() => import("@/components/canvas/canvas-text-editor-modal").then((module) => ({ default: module.CanvasTextEditorModal })));
@@ -1866,32 +1866,25 @@ function CanvasViewportPage() {
     }, []);
     const getNodeFromContent = useCallback((nodeId: string) => nodesRef.current.find((node) => node.id === nodeId), []);
     const clipDesk = useCanvasCut({
-        canvasId: projectId,
         nodesRef,
         connectionsRef,
         setNodes,
         setConnections,
-        editNode: handleCutEdit,
-        insertAssets: handleAssetsInsert,
-        refresh: persistLocalEdits,
-        onError: (text) => message.error(text),
+        createAssetPayloadNode,
+        updateNode: handleCutEdit,
     });
     const openCutDesk = useCallback(
         (node: CanvasNodeData) => {
-            if (node.type === CanvasNodeType.Cut && !node.metadata?.locked) void clipDesk.openCutDesk(node);
+            if (node.type === CanvasNodeType.Cut && !node.metadata?.locked) clipDesk.openCutDesk(node);
         },
         [clipDesk.openCutDesk],
     );
     useEffect(() => {
         if (!projectLoaded) return;
-        if (!clipDesk.deskId) return;
-        const node = nodes.find((item) => item.id === clipDesk.deskId && item.type === CanvasNodeType.Cut);
-        if (!node) {
-            clipDesk.setDeskId(null);
-            return;
+        for (const node of nodesRef.current) {
+            if (node.type === CanvasNodeType.Cut) clipDesk.reconcileCutSources(node.id);
         }
-        clipDesk.reconcileCutSources(node.id);
-    }, [connections, nodes, projectLoaded, clipDesk.deskId, clipDesk.setDeskId, clipDesk.reconcileCutSources]);
+    }, [connections, nodes, projectLoaded, clipDesk.reconcileCutSources]);
     const pendingMediaUpdatesRef = useRef(new Map<string, (node: CanvasNodeData) => CanvasNodeData>());
     const mediaUpdateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const updateMediaNodeFromContent = useCallback((nodeId: string, update: (node: CanvasNodeData) => CanvasNodeData) => {
@@ -1937,9 +1930,11 @@ function CanvasViewportPage() {
             addCutMaterial: (node: CanvasNodeData) => {
                 if (!node.metadata?.locked) clipDesk.openCutMaterialPicker(node);
             },
+            panCanvasBy: (deltaX: number, deltaY: number) => setViewport((current) => ({ ...current, x: current.x + deltaX, y: current.y + deltaY })),
         }),
         [
             addPanoramaCaptureNode,
+            clipDesk.openCutMaterialPicker,
             deleteNodeFromContent,
             downloadNodeImage,
             drama.active,
@@ -1951,6 +1946,7 @@ function CanvasViewportPage() {
             openArtCritique,
             openCutDesk,
             replaceCanvasNodeMedia,
+            setViewport,
             updateMediaNodeFromContent,
             updateNodeFromContent,
             updateNodeMetadataFromContent,
@@ -3338,7 +3334,7 @@ function CanvasViewportPage() {
                     />
                 ) : null}
                 <CanvasOverlayLayerProvider>
-                    <div className="canvas-editor-shell relative flex min-w-0 flex-1" data-previs-open={previsNodeId && activePrevisScene ? "" : undefined} data-clip-desk-open={clipDesk.deskId ? "" : undefined}>
+                    <div className="canvas-editor-shell relative flex min-w-0 flex-1" data-previs-open={previsNodeId && activePrevisScene ? "" : undefined} data-clip-desk-open={clipDesk.cutDeskNodeId ? "" : undefined}>
                         <section data-canvas-editor className="relative min-w-0 flex-1 flex flex-col min-h-0 overflow-clip">
                             {!focusMode ? (
                                 <CanvasTopBar
@@ -4333,33 +4329,32 @@ function CanvasViewportPage() {
                                 }}
                                 onClose={closeAssetPicker}
                             />
-                            <AssetPickerModal open={Boolean(clipDesk.pickerId)} multiple onInsert={clipDesk.handleCutAssetInsert} onClose={clipDesk.closeCutMaterialPicker} />
-                            {clipDesk.deskId
+                            <AssetPickerModal open={Boolean(clipDesk.cutAssetPickerNodeId)} multiple onInsert={clipDesk.handleCutAssetInsert} onClose={clipDesk.closeCutMaterialPicker} />
+                            {clipDesk.cutDeskNodeId
                                 ? (() => {
-                                      const node = nodes.find((item) => item.id === clipDesk.deskId && item.type === CanvasNodeType.Cut);
+                                      const node = nodes.find((item) => item.id === clipDesk.cutDeskNodeId && item.type === CanvasNodeType.Cut);
                                       if (!node) return null;
                                       return (
                                           <Suspense fallback={null}>
-                                              <CanvasClipDesk
+                                              <CanvasCutDesk
+                                                  key={node.id}
                                                   nodeId={node.id}
                                                   nodeTitle={node.title}
                                                   canvasId={projectId}
                                                   initialDocument={readCanvasCutDocument(node.metadata?.cut) ?? emptyCanvasCutDocument()}
+                                                  nodes={nodes}
                                                   onCommit={(id, doc) => {
                                                       clipDesk.commitCutDocument(id, doc);
                                                       commitHistoryNow();
                                                   }}
-                                                  onClose={() => clipDesk.setDeskId(null)}
-                                                  initialEditing={node.metadata?.locked ? "节点已锁定" : ""}
-                                                  onFlush={async () => {
-                                                      await clipDesk.closeCutDesk();
-                                                      commitHistoryNow();
+                                                  onClose={() => {
+                                                      clipDesk.closeCutDesk();
+                                                      void persistLocalEdits()
+                                                          .then(() => commitHistoryNow())
+                                                          .catch(() => undefined);
                                                   }}
-                                                  onPickAssets={() => clipDesk.setPickerId(node.id)}
                                                   insertCutAssets={clipDesk.insertCutAssets}
                                                   attachCutOutput={clipDesk.attachCutOutput}
-                                                  storeDerivedAudio={clipDesk.storeDerivedAudio}
-                                                  placeCutStems={clipDesk.placeCutStems}
                                               />
                                           </Suspense>
                                       );

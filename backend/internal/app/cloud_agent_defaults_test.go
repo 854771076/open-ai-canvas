@@ -158,7 +158,7 @@ func TestCloudAgentDefaultsModelOverridePreservesUnmentionedOptions(t *testing.T
 				t.Fatalf("仅覆盖模型不能清除画布默认参数：%+v", plan.Args)
 			}
 			// 使用真实任务的只预检路径，验证不兼容规格在收费提交前被拒绝。
-			_, _, err = s.prepareCloudAgentEditedMedia(run, &state, &req, plan)
+			_, _, err = s.prepareCloudAgentEditedMedia(s.repo, run, &state, &req, plan)
 			if supported && err != nil {
 				t.Fatal(err)
 			}

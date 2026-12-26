@@ -267,6 +267,10 @@
                 "label": {
                   "description": "选项文字",
                   "type": "string"
+                },
+                "recommended": {
+                  "description": "推荐项，界面会预选",
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -560,6 +564,7 @@
                   "type": "string"
                 },
                 "color": {
+                  "description": "十六进制颜色",
                   "maxLength": 9,
                   "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
                   "type": "string"
@@ -861,6 +866,7 @@
                   "type": "number"
                 },
                 "pose": {
+                  "description": "演员姿态",
                   "enum": [
                     "stand",
                     "sit",
@@ -1194,7 +1200,7 @@
   },
   {
     "function": {
-      "description": "用户要求或已委托时修改默认值。先读取 defaultsHash；image/video/audio 用 defaults 替换完整配置，text 用 text 设置文本默认模型，style 用 style 设置画布默认画风；inherit=true 恢复继承。仅影响后续运行和新节点，不追改已有节点，不改预算或权限。",
+      "description": "用户要求或已委托时修改默认值。先读取 defaultsHash；image/video/audio 用 defaults 替换完整配置，text 用 text 设置文本默认模型，style 用 style 设置画布默认画风；inherit=true 恢复继承。仅影响后续运行和新节点，不追改已有节点；临时选择不写默认，不改预算或权限。恢复旧值也须最新哈希。",
       "name": "canvas_defaults_update",
       "parameters": {
         "additionalProperties": false,

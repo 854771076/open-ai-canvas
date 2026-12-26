@@ -23,6 +23,7 @@ func Models() []any {
 		&model.CloudAgentHistoryArchive{},
 		&model.ClientFailure{},
 		&model.UploadReservation{},
+		&model.UploadStorageLock{},
 		&model.CloudAgentPiSession{},
 		&model.AgentStorageUsage{},
 		&model.CloudAgentEventRecord{},
@@ -74,6 +75,7 @@ func Models() []any {
 		&model.ReferralBinding{},
 		&model.ReferralCommission{},
 		&model.BillingOrder{},
+		&model.MediaParseLog{},
 		&model.TopupProduct{},
 		&model.PaymentProviderConfig{},
 		&model.PaymentOrder{},
@@ -193,6 +195,15 @@ func Models() []any {
 		&model.DramaSegment{},
 		&model.DramaJob{},
 		&model.EcommerceRound{},
+		&model.BridgeDevice{},
+		&model.BridgePairingSession{},
+		&model.BridgeCapabilitySnapshot{},
+		&model.BridgeJob{},
+		&model.BridgeJobAttempt{},
+		&model.BridgeControlOutbox{},
+		&model.BridgeJobEvent{},
+		&model.BridgeArtifact{},
+		&model.BridgeSessionGrant{},
 	}...)
 }
 
@@ -298,7 +309,10 @@ func migrateChannelModelPriceTierSelectors(db *gorm.DB) error {
 		return fmt.Errorf("读取规格价格档：%w", err)
 	}
 	for _, tier := range tiers {
-		selector := model.DecodeSKUSelector(tier.SelectorJSON)
+		selector, err := model.DecodeSKUSelector(tier.SelectorJSON)
+		if err != nil {
+			return fmt.Errorf("解析规格价格档 %s 选择器：%w", tier.ID, err)
+		}
 		if len(selector) == 0 {
 			selector = map[string]string{}
 			if resolution := strings.TrimSpace(tier.Resolution); resolution != "" && resolution != "*" {

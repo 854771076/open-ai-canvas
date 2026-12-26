@@ -331,19 +331,19 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 			width, height = probed.Width, probed.Height
 		}
 	}
-	day, err := s.reserveGeneratedResourceQuota(owner, info.Size())
+	reservationID, err := s.reserveGeneratedResourceQuota(owner, info.Size())
 	if err != nil {
 		return nil, nil, err
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			s.releaseUserUploadQuota(owner, day, info.Size())
+			s.releaseUserUploadQuota(owner, reservationID, info.Size())
 		}
 	}()
 	writeObject := s.taskMediaObjectWriter(task, path, &fallbackCause)
 	if existing == nil {
-		resource, _, err = s.storeResourceWithWriter(owner, kind, "generated."+extensionFromMimeType(mimeType), mimeType, info.Size(), width, height, durationMs, file, mediaUploadKey(task.ID, index), false, writeObject)
+		resource, _, err = s.storeResourceWithWriter(owner, kind, "generated."+extensionFromMimeType(mimeType), mimeType, info.Size(), width, height, durationMs, file, mediaUploadKey(task.ID, index), false, writeObject, reservationID)
 	} else {
 		// Reuse the same object key after a failed upload; no orphan per retry.
 		resource = existing
@@ -359,7 +359,7 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 		resource.ETag, err = writeObject(resource, "generated."+extensionFromMimeType(mimeType), file)
 		if err == nil {
 			resource.Status, resource.Error, resource.UpdatedAt = model.ResourceStatusReady, "", time.Now()
-			err = s.saveResourceWithinStorageLimit(resource, "")
+			err = s.saveResourceWithinStorageLimit(resource, reservationID)
 		} else {
 			// 保留最近一次的存储错误，管理员排查时不必只看首次失败原因。
 			resource.Status, resource.Error, resource.UpdatedAt = model.ResourceStatusFailed, err.Error(), time.Now()
@@ -371,11 +371,13 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 	if err != nil {
 		return nil, nil, err
 	}
-	s.commitUserUploadQuota(owner, info.Size())
+	s.commitUserUploadQuota(owner, info.Size(), reservationID)
 	committed = true
 	if existing != nil {
 		s.recordActivity(owner, "resource", 1)
-		s.maybeStartPlaybackTranscode(resource)
+		if transcodeErr := s.maybeStartPlaybackTranscode(resource); transcodeErr != nil {
+			slog.Warn("start playback transcode failed", "resource_id", resource.ID, "error", transcodeErr)
+		}
 	}
 	return resource, fallbackCause, nil
 }

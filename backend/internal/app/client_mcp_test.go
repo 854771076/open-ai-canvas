@@ -107,10 +107,10 @@ func TestClientMCPResourceAttachPersistsAssetsInSelectedWorkspace(t *testing.T) 
 			t.Fatal("角色资产未保存到画布所属空间", space, e)
 		}
 		cardNode := map[string]any{"metadata": map[string]any{"characterAssetId": assetID}}
-		if _, e = cloudAgentResolveCharacter(s.repo, "worker", "", cardNode); e != nil {
+		if _, e = cloudAgentResolveCharacter(s.repo, "worker", cardNode); e != nil {
 			t.Fatal("操作成员无法读取新角色", space, e)
 		}
-		if _, e = cloudAgentResolveCharacter(s.repo, "outsider", "", cardNode); e == nil {
+		if _, e = cloudAgentResolveCharacter(s.repo, "outsider", cardNode); e == nil {
 			t.Fatal("其他用户读取了角色资产", space)
 		}
 		if space == "team" {
@@ -120,7 +120,7 @@ func TestClientMCPResourceAttachPersistsAssetsInSelectedWorkspace(t *testing.T) 
 			if e = db.Model(&model.TeamMembership{}).Where("id = ?", "worker-member").Update("status", "removed").Error; e != nil {
 				t.Fatal(e)
 			}
-			if _, e = cloudAgentResolveCharacter(s.repo, "worker", "", cardNode); e == nil {
+			if _, e = cloudAgentResolveCharacter(s.repo, "worker", cardNode); e == nil {
 				t.Fatal("离队成员仍可读取团队角色")
 			}
 			if e = db.Model(&model.TeamMembership{}).Where("id = ?", "worker-member").Update("status", "active").Error; e != nil {

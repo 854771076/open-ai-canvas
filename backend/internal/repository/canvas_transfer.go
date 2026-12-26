@@ -169,10 +169,7 @@ func (r *Repository) CountActiveCanvasTransferImports(userID string) (int64, err
 
 func (r *Repository) CanvasTransferMetadataBytes(userID string) (int64, error) {
 	length := func(field string) string {
-		if r.Dialect() == "postgres" {
-			return "octet_length(COALESCE(" + field + ", ''))"
-		}
-		return "length(CAST(COALESCE(" + field + ", '') AS BLOB))"
+		return byteLengthSQL(r.Dialect(), field)
 	}
 	var total int64
 	query := `SELECT (SELECT COALESCE(SUM(` + length("snapshot_json") + ` + ` + length("resources_json") + `),0) FROM canvas_transfer_exports WHERE user_id = ? AND expires_at > ?) + (SELECT COALESCE(SUM(` + length("snapshot_json") + ` + ` + length("identity_json") + ` + ` + length("result_json") + `),0) FROM canvas_transfer_imports WHERE user_id = ? AND expires_at > ?)`

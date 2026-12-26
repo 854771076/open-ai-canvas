@@ -33,6 +33,10 @@ func creationTestServiceOnDatabase(t *testing.T, db *gorm.DB) (*Service, *gorm.D
 	if err = db.AutoMigrate(database.Models()...); err != nil {
 		t.Fatal(err)
 	}
+	// 官方素材库由独立 yingce 迁移账本建表；团队媒体准入会校验官方素材归属。
+	if err = db.AutoMigrate(&model.OfficialAsset{}, &model.OfficialAssetImport{}, &model.OfficialAssetRecommendation{}); err != nil {
+		t.Fatal(err)
+	}
 	s := &Service{
 		repo: repository.New(db), dataDir: t.TempDir(),
 		disablePiRuntime: true, legacyCloudAgentRootTask: true,

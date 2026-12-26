@@ -27,7 +27,14 @@ func TestProductionRealSubmissionKeepsDistinctTaskAndBillingIdentity(t *testing.
 	}
 	seen := map[string]bool{}
 	for i := 0; i < 2; i++ {
-		job := &model.DramaJob{ID: newID(), ProjectID: projectID, Kind: model.DramaJobSegmentVideo, Status: model.DramaJobQueued}
+		episodeID, segmentID := newID(), newID()
+		if err := db.Create(&model.DramaEpisode{ID: episodeID, ProjectID: projectID, Number: i + 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&model.DramaSegment{ID: segmentID, ProjectID: projectID, EpisodeID: episodeID, Revision: 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		job := &model.DramaJob{ID: newID(), ProjectID: projectID, EpisodeID: episodeID, ShotID: segmentID, Kind: model.DramaJobSegmentVideo, Status: model.DramaJobQueued, PayloadJSON: `{"revision":1}`}
 		if err := s.repo.CreateDramaJobs([]model.DramaJob{*job}); err != nil {
 			t.Fatal(err)
 		}

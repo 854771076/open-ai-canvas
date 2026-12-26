@@ -773,6 +773,31 @@
     ]
   },
   {
+    "method": "AdminMediaParse",
+    "module": "workbench",
+    "write": false,
+    "highRisk": false,
+    "parameters": [],
+    "routes": [
+      "GET /admin/workbench/media-parse"
+    ]
+  },
+  {
+    "method": "AdminMediaParseHistory",
+    "module": "workbench",
+    "write": false,
+    "highRisk": false,
+    "parameters": [
+      "page",
+      "user",
+      "platform",
+      "status"
+    ],
+    "routes": [
+      "GET /admin/workbench/media-parse/logs"
+    ]
+  },
+  {
     "method": "AdminModelPricings",
     "module": "model-pricings",
     "write": false,
@@ -1207,6 +1232,43 @@
     "parameters": [],
     "routes": [
       "GET /admin/settings/runtime-policy"
+    ]
+  },
+  {
+    "method": "AdminS3MigrationCandidates",
+    "module": "storage",
+    "write": false,
+    "highRisk": false,
+    "parameters": [
+      "cursor",
+      "limit"
+    ],
+    "routes": [
+      "GET /admin/storage/s3-migration/candidates"
+    ]
+  },
+  {
+    "method": "AdminS3MigrationSwitch",
+    "module": "storage",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "req"
+    ],
+    "routes": [
+      "POST /admin/storage/s3-migration/switch"
+    ]
+  },
+  {
+    "method": "AdminS3MigrationVerify",
+    "module": "storage",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "req"
+    ],
+    "routes": [
+      "POST /admin/storage/s3-migration/verify"
     ]
   },
   {
@@ -2653,7 +2715,9 @@
       "POST /admin/ark-portraits/groups/:id/assets",
       "POST /admin/ark-portraits/reviews/approve",
       "POST /admin/ark-portraits/sessions",
-      "POST /admin/settings/appearance/assets/:slot"
+      "POST /admin/settings/appearance/assets/:slot",
+      "POST /admin/settings/appearance/avatar-bundles",
+      "POST /admin/settings/appearance/live2d"
     ]
   },
   {
@@ -2758,6 +2822,18 @@
       "input"
     ],
     "routes": []
+  },
+  {
+    "method": "SaveMediaParse",
+    "module": "workbench",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "req"
+    ],
+    "routes": [
+      "PUT /admin/workbench/media-parse"
+    ]
   },
   {
     "method": "SaveMembershipCard",
@@ -3035,6 +3111,18 @@
       "admin"
     ],
     "routes": []
+  },
+  {
+    "method": "TestMediaParse",
+    "module": "workbench",
+    "write": true,
+    "highRisk": true,
+    "parameters": [
+      "endpoint"
+    ],
+    "routes": [
+      "POST /admin/workbench/media-parse/test"
+    ]
   },
   {
     "method": "TestSMSChannel",
@@ -3612,7 +3700,9 @@
     "parameters": [
       "header"
     ],
-    "routes": []
+    "routes": [
+      "POST /admin/settings/appearance/avatar-bundles"
+    ]
   },
   {
     "method": "UploadAnnouncementImage",
@@ -3647,7 +3737,9 @@
     "parameters": [
       "header"
     ],
-    "routes": []
+    "routes": [
+      "POST /admin/settings/appearance/live2d"
+    ]
   },
   {
     "method": "VerifyProviderCatalogKey",

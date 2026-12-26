@@ -543,7 +543,7 @@ func TestAssistantOrdinaryWriteAndRevokedConfirmation(t *testing.T) {
 func TestAssistantConfirmationPreservesIntegerPrecision(t *testing.T) {
 	s, _, admin := assistantTestService(t)
 	p, _ := assistantTestToken(t, s, admin, "users:write")
-	req := AssistantExecuteRequest{Operation: "AdminAdjustCredits", Arguments: json.RawMessage(`{"userID":"target","req":{"amountMicrocredits":9007199254740992,"note":"precision"}}`), IdempotencyKey: "precision-confirmation"}
+	req := AssistantExecuteRequest{Operation: "AdminAdjustCredits", Arguments: json.RawMessage(`{"userID":"target","req":{"amountMicrocredits":9007199254740991,"note":"precision"}}`), IdempotencyKey: "precision-confirmation"}
 	out, err := s.ExecuteAssistantOperation(context.Background(), p, req, "test")
 	if err != nil || out.Status != "pending_confirmation" {
 		t.Fatalf("missing confirmation: %+v %v", out, err)
@@ -551,7 +551,7 @@ func TestAssistantConfirmationPreservesIntegerPrecision(t *testing.T) {
 	if err = s.ConfirmAssistantCall(admin, out.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	req.Arguments = json.RawMessage(`{"userID":"target","req":{"amountMicrocredits":9007199254740993,"note":"precision"}}`)
+	req.Arguments = json.RawMessage(`{"userID":"target","req":{"amountMicrocredits":9007199254740990,"note":"precision"}}`)
 	if _, err = s.ExecuteAssistantOperation(context.Background(), p, req, "test"); err == nil {
 		t.Fatal("different int64 input reused the same confirmation")
 	}

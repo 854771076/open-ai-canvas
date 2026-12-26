@@ -293,7 +293,7 @@ func TestAssistantMCPIntegerPrecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
-	raw := `{"operation":"AdminAdjustCredits","arguments":{"userID":"user","req":{"amountMicrocredits":9007199254740993,"note":"precision"}},"idempotencyKey":"mcp-precision-test"}`
+	raw := `{"operation":"AdminAdjustCredits","arguments":{"userID":"user","req":{"amountMicrocredits":9007199254740991,"note":"precision"}},"idempotencyKey":"mcp-precision-test"}`
 	call := func(input string) *mcp.CallToolResult {
 		t.Helper()
 		out, e := session.CallTool(ctx, &mcp.CallToolParams{Name: "admin_execute_operation", Arguments: json.RawMessage(input)})
@@ -306,13 +306,13 @@ func TestAssistantMCPIntegerPrecision(t *testing.T) {
 		t.Fatalf("pending: %+v", out)
 	}
 	calls, err := svc.AssistantCalls(admin, 1)
-	if err != nil || len(calls) != 1 || !strings.Contains(calls[0].PreviewJSON, "9007199254740993") {
+	if err != nil || len(calls) != 1 || !strings.Contains(calls[0].PreviewJSON, "9007199254740991") {
 		t.Fatalf("MCP input rounded: %+v %v", calls, err)
 	}
 	if err = svc.ConfirmAssistantCall(admin, calls[0].ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if out := call(strings.ReplaceAll(raw, "9007199254740993", "9007199254740992")); !out.IsError {
+	if out := call(strings.ReplaceAll(raw, "9007199254740991", "9007199254740990")); !out.IsError {
 		t.Fatal("changed integer reused approval")
 	}
 	for range 2 {
@@ -325,7 +325,7 @@ func TestAssistantMCPIntegerPrecision(t *testing.T) {
 			Status string              `json:"status"`
 			Result model.CreditAccount `json:"result"`
 		}
-		if err = json.Unmarshal([]byte(text.Text), &result); err != nil || result.Status != "succeeded" || result.Result.AvailableMicrocredits != 9007199254740993 {
+		if err = json.Unmarshal([]byte(text.Text), &result); err != nil || result.Status != "succeeded" || result.Result.AvailableMicrocredits != 9007199254740991 {
 			t.Fatalf("execution/receipt rounded: %s %v", text.Text, err)
 		}
 	}

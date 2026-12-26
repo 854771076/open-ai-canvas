@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { ChannelModel, ChannelModelPriceTier } from "@/services/api/wallet";
+import { ChannelModel } from "@/services/api/admin-channels";
+import { ChannelModelPriceTier } from "@/services/api/admin-pricing";
 
 import { defaultPriceTier, legacyPriceTierToForm, priceTierPayloadFromForm, priceTierToForm } from "./channel-model-price-tier-form.ts";
 

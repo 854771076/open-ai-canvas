@@ -3,7 +3,7 @@ package app
 // ProductionBrandName returns the configured website brand for first-party
 // production guides and MCP onboarding copy.
 func (s *Service) ProductionBrandName() string {
-	if s == nil {
+	if s == nil || s.repo == nil {
 		return ""
 	}
 	return s.appearanceBrandName()

@@ -68,6 +68,20 @@ export function useCanvasNodeEditor({ config, canvasId, canvasTitle, domainProje
         [setNodes],
     );
 
+    // 剪辑台、派生音轨和成片都经过同一写入入口，租约不可用时不能覆盖稿件。
+    const handleCutEdit = useCallback(
+        (nodeId: string, update: (node: CanvasNodeData) => CanvasNodeData) => {
+            const node = nodesRef.current.find((item) => item.id === nodeId);
+            if (!node || node.type !== CanvasNodeType.Cut || node.metadata?.locked || !canvasEditLeases.input(canvasId, nodeId)) return false;
+            const next = update(node);
+            if (next === node) return false;
+            if (next.metadata?.locked) return false;
+            setNodes((current) => current.map((item) => (item.id === nodeId ? next : item)));
+            return true;
+        },
+        [canvasId, nodesRef, setNodes],
+    );
+
     const toggleFrameCollapsed = useCallback(
         (nodeId: string) => {
             const frame = nodesRef.current.find((node) => node.id === nodeId && isFrameNode(node));
@@ -384,6 +398,7 @@ export function useCanvasNodeEditor({ config, canvasId, canvasTitle, domainProje
         handleNodePromptChange,
         handleNodeResize,
         handleNodeTitleChange,
+        handleCutEdit,
         openingBatchIds,
         saveNodeAsset,
         setBatchPrimary,

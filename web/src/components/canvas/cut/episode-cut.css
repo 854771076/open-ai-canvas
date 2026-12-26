@@ -1,0 +1,478 @@
+.canvas-cut-modal .ant-modal-container {
+    max-width: 100vw;
+    margin: 0;
+    overflow: hidden;
+    background: var(--cut-panel);
+}
+
+.canvas-cut-modal .ant-modal-content {
+    width: 100%;
+}
+
+.canvas-cut-desk {
+    display: flex;
+    height: min(96dvh, 1040px);
+    min-width: 0;
+    flex-direction: column;
+    background: var(--cut-panel);
+    color: var(--cut-fg);
+    --cut-gutter: 40px;
+    --cut-bg: var(--background);
+    --cut-panel: var(--surface);
+    --cut-fg: var(--foreground);
+    --cut-muted: var(--text-secondary);
+    --cut-border: var(--border);
+    --cut-accent: var(--workspace-accent);
+    --cut-on-accent: var(--background);
+    --cut-surface: var(--cut-panel);
+    --cut-slot-width: 72px;
+    --drama-line: var(--cut-border);
+    --drama-muted: var(--cut-muted);
+    --drama-sunken: var(--cut-bg);
+    --drama-ok: #34d399;
+    --drama-warn: #fbbf24;
+    --motion-fast: 120ms;
+}
+
+/* 复用时间线与属性面板的样式时，覆盖页面级外壳的留白和圆角，保持剪辑台网格布局。 */
+.canvas-cut-desk .cut-workspace {
+    min-height: 0;
+    overflow: hidden;
+}
+
+.canvas-cut-desk .cut-timeline {
+    margin-inline: 0;
+    flex: 1 1 0;
+    border-radius: 0;
+    padding: 0;
+    background: var(--cut-bg);
+}
+
+.canvas-cut-desk .cut-inspector {
+    gap: 0;
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+    padding: 0;
+    background: var(--cut-panel);
+}
+
+.cut-header {
+    display: flex;
+    flex: none;
+    min-height: 48px;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--cut-border);
+}
+
+.cut-workspace {
+    display: grid;
+    min-height: 0;
+    flex: 1;
+    grid-template-columns: 180px minmax(0, 1fr) 320px;
+    grid-template-rows: minmax(0, 1fr) 190px;
+}
+
+.cut-pool {
+    display: flex;
+    min-height: 0;
+    grid-column: 1;
+    grid-row: 1 / 3;
+    flex-direction: column;
+    gap: 10px;
+    overflow: auto;
+    padding: 12px;
+    border-right: 1px solid var(--cut-border);
+}
+
+.cut-source {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    padding: 6px;
+    border: 1px solid var(--cut-border);
+    border-radius: 6px;
+}
+
+.cut-source[data-selected="true"] {
+    box-shadow: inset 0 0 0 1px var(--cut-accent);
+}
+
+.cut-source:hover .cut-source-preview {
+    object-fit: cover;
+}
+
+.cut-preview {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    grid-column: 2;
+    grid-row: 1;
+    flex-direction: column;
+}
+
+.cut-timeline {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    grid-column: 2;
+    grid-row: 2;
+    flex-direction: column;
+    border-top: 1px solid var(--cut-border);
+}
+
+.cut-inspector {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    grid-column: 3;
+    grid-row: 1 / 3;
+    flex-direction: column;
+    border-left: 1px solid var(--cut-border);
+    background: var(--cut-panel);
+}
+
+.cut-toolbar {
+    display: flex;
+    min-height: 48px;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+}
+
+.cut-track-viewport {
+    min-width: 0;
+    flex: 1;
+    overflow-x: auto;
+    padding: 0 12px 8px;
+    background: var(--cut-bg);
+}
+
+.cut-track {
+    position: relative;
+    min-height: 100%;
+    padding-top: 20px;
+}
+
+.cut-track-ruler {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 20px;
+    border-bottom: 1px solid var(--cut-border);
+    overflow: hidden;
+    color: var(--cut-muted);
+    font-size: 10px;
+}
+
+.cut-track-ruler span {
+    position: absolute;
+    top: 3px;
+    border-left: 1px solid var(--cut-border);
+    padding-left: 3px;
+}
+
+.cut-media-track {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+}
+
+.cut-media-clip {
+    display: flex;
+    min-width: 0;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding: 8px;
+    border: 1px solid var(--cut-border);
+    border-radius: 5px;
+    font-size: 11px;
+    color: var(--cut-fg);
+}
+
+.cut-media-clip[data-active="true"] {
+    box-shadow: inset 0 0 0 1px var(--cut-accent);
+}
+
+.cut-playhead {
+    position: absolute;
+    top: -1px;
+    bottom: 0;
+    width: 1px;
+    background: var(--cut-fg);
+    pointer-events: none;
+}
+
+.cut-playhead::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -3px;
+    width: 7px;
+    height: 7px;
+    background: var(--cut-fg);
+}
+
+.cut-empty-track,
+.cut-empty {
+    display: grid;
+    min-height: 90px;
+    place-items: center;
+    padding: 16px;
+    text-align: center;
+    font-size: 12px;
+}
+
+.cut-header .cut-field,
+.cut-settings-row .cut-field,
+.cut-section .cut-field,
+.cut-cue-editor .cut-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.cut-preview .cut-field {
+    display: inline-flex;
+    flex-direction: column;
+    font-size: 11px;
+}
+
+.cut-fields {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+}
+
+.cut-settings-row {
+    display: flex;
+    min-width: 0;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--cut-border);
+}
+
+.cut-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+}
+
+.cut-heading {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.cut-muted {
+    display: block;
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.cut-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--cut-border);
+}
+
+.cut-option,
+.cut-tab {
+    max-width: 100%;
+    min-height: 28px;
+    padding: 4px 8px;
+    border: 1px solid var(--cut-border);
+    border-radius: 4px;
+    font-size: 12px;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.cut-option {
+    color: var(--cut-fg);
+    background: var(--cut-bg);
+}
+
+.cut-option[aria-pressed="true"],
+.cut-tab[aria-selected="true"] {
+    background: var(--cut-accent);
+    color: var(--cut-on-accent);
+}
+
+.cut-button,
+.cut-icon-button {
+    display: inline-flex;
+    min-height: 32px;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border: 1px solid var(--cut-border);
+    border-radius: 5px;
+    color: inherit;
+    background: transparent;
+    font-size: 12px;
+    line-height: 1.3;
+}
+
+.cut-button {
+    padding: 5px 10px;
+}
+
+.cut-button[data-variant="primary"] {
+    color: var(--cut-on-accent);
+    background: var(--cut-accent);
+    border-color: transparent;
+}
+
+.cut-icon-button {
+    flex: none;
+    min-width: 30px;
+    padding: 5px;
+}
+
+.cut-button:disabled,
+.cut-icon-button:disabled {
+    opacity: 0.42;
+}
+
+.cut-button:focus-visible,
+.cut-icon-button:focus-visible,
+.cut-option:focus-visible,
+.cut-tab:focus-visible,
+.cut-source button:focus-visible,
+.cut-media-clip:focus-visible {
+    outline: 2px solid var(--cut-accent);
+    outline-offset: 1px;
+}
+
+.cut-job {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--cut-border);
+    font-size: 12px;
+}
+
+.cut-job progress {
+    width: min(200px, 30%);
+    accent-color: var(--cut-accent);
+}
+
+.cut-cue-editor {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+}
+
+.cut-notice {
+    display: flex;
+    min-height: 30px;
+    align-items: center;
+    padding: 4px 16px;
+    border-bottom: 1px solid var(--cut-border);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.cut-cue-text {
+    max-width: 150px;
+    height: 23px;
+    font-size: 11px;
+}
+
+.cut-clip-controls {
+    display: inline-flex;
+    gap: 2px;
+}
+
+.cut-error-cover {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: var(--cut-bg);
+}
+
+@media (max-width: 960px) {
+    .cut-workspace {
+        grid-template-columns: 144px minmax(0, 1fr) 260px;
+    }
+}
+
+@media (max-width: 720px) {
+    .canvas-cut-modal .ant-modal-content {
+        padding: 0;
+    }
+
+    .cut-workspace {
+        overflow: auto;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: 105px 230px 194px minmax(300px, auto);
+    }
+
+    .cut-pool {
+        grid-column: 1;
+        grid-row: 1;
+        flex-direction: row;
+        padding: 9px;
+        border-right: 0;
+        border-bottom: 1px solid var(--cut-border);
+    }
+
+    .cut-pool > :not(.cut-source) {
+        display: none;
+    }
+
+    .cut-source {
+        width: 113px;
+    }
+
+    .cut-source .cut-source-preview {
+        height: 42px;
+    }
+
+    .cut-preview {
+        grid-column: 1;
+        grid-row: 2;
+    }
+
+    .cut-timeline {
+        grid-column: 1;
+        grid-row: 3;
+    }
+
+    .cut-inspector {
+        grid-column: 1;
+        grid-row: 4;
+        border-left: 0;
+        border-top: 1px solid var(--cut-border);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cut-desk * {
+        transition-duration: 0ms !important;
+        animation-duration: 0ms !important;
+    }
+}

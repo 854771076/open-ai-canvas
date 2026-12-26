@@ -5,6 +5,14 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
+## 画布剪辑节点
+
+- `web/src/lib/cut/`：剪辑模型、字幕、音频、文本、转场、调色与纯函数编辑；`web/src/lib/cut/models/`：浏览器离线 Whisper 模型读取、mel 特征、词表与生成选项。
+- `web/src/lib/canvas/canvas-cut.ts`：`CanvasCutDocument` 与画布媒体节点的素材快照、连线对账、成片回填；`web/src/lib/canvas/canvas-cut-storage.ts`：本机大文件存储。
+- `web/src/lib/canvas-clip/`：浏览器 FFmpeg 导出与预览素材读取（`render.ts`）、时间线与属性工具组件、`media.ts` 导入与资源定位。
+- `web/src/pages/canvas/use-canvas-cut.ts`：素材入库、连线、稿件提交、成片 / 派生音轨回写与编辑台开关；`web/src/components/canvas/nodes/cut-node.tsx`：剪辑节点；`web/src/components/canvas/cut/canvas-clip-desk.tsx`：剪辑台。
+- `web/src/components/canvas/cut/cut-offline-model.ts`、`cut-offline-worker.ts`：浏览器内离线 Whisper 字幕识别（仅英语 Tiny 模型）。
+
 ## 画布双模式迁移
 
 - `internal/canvastransfer/`：统一清单、依赖闭包、敏感信息清理、身份重写、ZIP 校验与画布合并。

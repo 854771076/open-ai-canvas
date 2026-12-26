@@ -12,3 +12,6 @@ bun.lock
 *.gif
 *.webp
 *.svg
+
+# 离线模型资产按上游原样保存并用摘要校验，不参与排版
+public/cut/models/

@@ -200,6 +200,8 @@ import { useCanvasDrama, type UseCanvasDramaInput } from "./use-canvas-drama";
 import { useCanvasStoryboard } from "./use-canvas-storyboard";
 import { useCanvasUpload } from "./use-canvas-upload";
 import { useCanvasProjectAssetPicker } from "./use-canvas-project-asset-picker";
+import { useCanvasCut } from "./use-canvas-cut";
+import { emptyCanvasCutDocument, readCanvasCutDocument } from "@/lib/canvas/canvas-cut";
 import { useCanvasViewportController } from "./use-canvas-viewport-controller";
 import "./canvas-agent-focus.css";
 import {
@@ -224,6 +226,7 @@ import { copyImageToSystemClipboard } from "./canvas-clipboard";
 
 const CanvasPrevisWorkbench = lazy(() => import("@/components/canvas/previs/canvas-previs-workbench").then((module) => ({ default: module.CanvasPrevisWorkbench })));
 const CanvasDirectorWorkbench = lazy(() => import("@/components/canvas/previs/canvas-director-workbench").then((module) => ({ default: module.CanvasDirectorWorkbench })));
+const CanvasClipDesk = lazy(() => import("@/components/canvas/cut/canvas-clip-desk").then((module) => ({ default: module.CanvasCutDesk })));
 const CanvasDrawingEditorModal = lazy(() => import("@/components/canvas/canvas-drawing-editor-modal").then((module) => ({ default: module.CanvasDrawingEditorModal })));
 
 const CanvasTextEditorModal = lazy(() => import("@/components/canvas/canvas-text-editor-modal").then((module) => ({ default: module.CanvasTextEditorModal })));
@@ -1442,6 +1445,7 @@ function CanvasViewportPage() {
         handleNodePromptChange,
         handleNodeResize,
         handleNodeTitleChange,
+        handleCutEdit,
         openingBatchIds,
         saveNodeAsset,
         setBatchPrimary,
@@ -1821,6 +1825,33 @@ function CanvasViewportPage() {
         });
     }, []);
     const getNodeFromContent = useCallback((nodeId: string) => nodesRef.current.find((node) => node.id === nodeId), []);
+    const clipDesk = useCanvasCut({
+        canvasId: projectId,
+        nodesRef,
+        connectionsRef,
+        setNodes,
+        setConnections,
+        editNode: handleCutEdit,
+        insertAssets: handleAssetsInsert,
+        refresh: persistLocalEdits,
+        onError: (text) => message.error(text),
+    });
+    const openCutDesk = useCallback(
+        (node: CanvasNodeData) => {
+            if (node.type === CanvasNodeType.Cut && !node.metadata?.locked) void clipDesk.openCutDesk(node);
+        },
+        [clipDesk.openCutDesk],
+    );
+    useEffect(() => {
+        if (!projectLoaded) return;
+        if (!clipDesk.deskId) return;
+        const node = nodes.find((item) => item.id === clipDesk.deskId && item.type === CanvasNodeType.Cut);
+        if (!node) {
+            clipDesk.setDeskId(null);
+            return;
+        }
+        clipDesk.reconcileCutSources(node.id);
+    }, [connections, nodes, projectLoaded, clipDesk.deskId, clipDesk.setDeskId, clipDesk.reconcileCutSources]);
     const pendingMediaUpdatesRef = useRef(new Map<string, (node: CanvasNodeData) => CanvasNodeData>());
     const mediaUpdateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const updateMediaNodeFromContent = useCallback((nodeId: string, update: (node: CanvasNodeData) => CanvasNodeData) => {
@@ -1862,6 +1893,10 @@ function CanvasViewportPage() {
             openMediaVersions: (node: CanvasNodeData) => setMediaVersionNodeId(node.id),
             dramaStaleNodeIds: drama.staleNodeIds,
             refreshFromDrama: drama.active ? drama.refreshNode : undefined,
+            openCutDesk,
+            addCutMaterial: (node: CanvasNodeData) => {
+                if (!node.metadata?.locked) clipDesk.openCutMaterialPicker(node);
+            },
         }),
         [
             addPanoramaCaptureNode,
@@ -1874,6 +1909,7 @@ function CanvasViewportPage() {
             extractLayerMaterials,
             getNodeFromContent,
             openArtCritique,
+            openCutDesk,
             replaceCanvasNodeMedia,
             updateMediaNodeFromContent,
             updateNodeFromContent,
@@ -4287,6 +4323,38 @@ function CanvasViewportPage() {
                                 }}
                                 onClose={closeAssetPicker}
                             />
+                            <AssetPickerModal open={Boolean(clipDesk.pickerId)} multiple onInsert={clipDesk.handleCutAssetInsert} onClose={clipDesk.closeCutMaterialPicker} />
+                            {clipDesk.deskId
+                                ? (() => {
+                                      const node = nodes.find((item) => item.id === clipDesk.deskId && item.type === CanvasNodeType.Cut);
+                                      if (!node) return null;
+                                      return (
+                                          <Suspense fallback={null}>
+                                              <CanvasClipDesk
+                                                  nodeId={node.id}
+                                                  nodeTitle={node.title}
+                                                  canvasId={projectId}
+                                                  initialDocument={readCanvasCutDocument(node.metadata?.cut) ?? emptyCanvasCutDocument()}
+                                                  onCommit={(id, doc) => {
+                                                      clipDesk.commitCutDocument(id, doc);
+                                                      commitHistoryNow();
+                                                  }}
+                                                  onClose={() => clipDesk.setDeskId(null)}
+                                                  initialEditing={node.metadata?.locked ? "节点已锁定" : ""}
+                                                  onFlush={async () => {
+                                                      await clipDesk.closeCutDesk();
+                                                      commitHistoryNow();
+                                                  }}
+                                                  onPickAssets={() => clipDesk.setPickerId(node.id)}
+                                                  insertCutAssets={clipDesk.insertCutAssets}
+                                                  attachCutOutput={clipDesk.attachCutOutput}
+                                                  storeDerivedAudio={clipDesk.storeDerivedAudio}
+                                                  placeCutStems={clipDesk.placeCutStems}
+                                              />
+                                          </Suspense>
+                                      );
+                                  })()
+                                : null}
                             <CanvasPoseLibraryModal open={Boolean(poseLibraryRequest)} onClose={() => setPoseLibraryRequest(null)} onInsert={(payloads) => handleAssetsInsert(payloads, poseLibraryRequest?.position)} />
                             <CanvasCharacterLibraryModal
                                 open={characterLibraryOpen}

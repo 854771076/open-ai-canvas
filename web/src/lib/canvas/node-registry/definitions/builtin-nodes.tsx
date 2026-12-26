@@ -137,6 +137,13 @@ const BUILTIN_NODE_TRAITS = {
         resourceKind: () => "image",
         inputKind: "image",
     },
+    [CanvasNodeType.Cut]: {
+        label: "剪辑",
+        icon: <Clapperboard />,
+        minSize: { width: 480, height: 320 },
+        showInCreateMenu: true,
+        acceptsInputKind: ["image", "video", "audio"],
+    },
 } satisfies Record<string, Omit<CanvasNodeDefinition, "type" | "defaultTitle" | "defaultSize" | "defaultMetadata">>;
 
 export const BUILTIN_NODE_DEFINITIONS: CanvasNodeDefinition[] = (Object.keys(BUILTIN_NODE_TRAITS) as CanvasNodeType[]).map((type) => {

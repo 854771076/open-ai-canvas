@@ -34,6 +34,10 @@ export type CanvasNodeActionContextValue = {
     dramaStaleNodeIds?: ReadonlySet<string>;
     /** 把节点换成短剧当前的媒体，原画面进入版本历史。 */
     refreshFromDrama?: (node: CanvasNodeData) => void;
+    /** 打开画布剪辑节点的全屏剪辑台。 */
+    openCutDesk?: (node: CanvasNodeData) => void;
+    /** 为剪辑节点从资产库补入素材。 */
+    addCutMaterial?: (node: CanvasNodeData) => void;
 };
 
 export const CanvasNodeActionContext = createContext<CanvasNodeActionContextValue>({});

@@ -1,5 +1,6 @@
 import type { CanvasColorGrade } from "@/lib/canvas/canvas-color-grade";
 import type { MediaConversionNodeState } from "@/lib/media-conversion/contracts";
+import type { CanvasCutDocument } from "@/lib/canvas/canvas-cut";
 import type { AssetCategory } from "@/lib/asset-category";
 import type { PortraitTextureSettings } from "@/lib/canvas/canvas-portrait-texture";
 import type { StyleExecutionPlan } from "@/lib/canvas/style-profile";
@@ -38,6 +39,7 @@ export enum CanvasNodeType {
     ColorGrade = "colorgrade",
     MediaConversion = "media-conversion",
     BatchTable = "batch-table",
+    Cut = "cut",
 }
 
 /** Runtime IDs contributed by plugins share the persisted node type field. */
@@ -298,6 +300,10 @@ export type CanvasDramaRef = {
 };
 
 export type CanvasNodeMetadata = {
+    /** 画布剪辑节点的时间线及其素材来源。 */
+    cut?: CanvasCutDocument;
+    /** 该视频节点由哪个剪辑节点导出，用于再次导出时更新同一成片节点。 */
+    generatedByCutNodeId?: string;
     /** Credential-free editable generation contract; submitted recipes live with tasks. */
     generationSpec?: GenerationSpec;
     dramaRef?: CanvasDramaRef;

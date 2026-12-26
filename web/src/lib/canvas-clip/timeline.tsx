@@ -146,8 +146,8 @@ export function CutTimeline({
                     <div className="cut-lane-title">时间</div>
                     <div className="cut-ruler">
                         <div className="cut-ticks" aria-hidden>
-                            {ticks.map((time) => (
-                                <span key={time}>{formatClock(time)}</span>
+                            {ticks.map((time, index) => (
+                                <span key={`${index}-${time}`}>{formatClock(time)}</span>
                             ))}
                         </div>
                         <input data-cut-playhead type="range" aria-label="时间线播放头" min={0} max={duration || 1} step={1} value={position} disabled={!duration || disabled} onChange={(event) => onSeek(Number(event.target.value))} />

@@ -22,6 +22,7 @@ export async function transcribeCutAudio(input: Blob, options: { model?: string;
     }
     onProgress({ label: "正在准备离线语音样本…" });
     let samples: Float32Array;
+    let samplesMs = 0;
     try {
         // 用浏览器重采样器处理多声道和不同采样率，避免直接截取前两声道改变混音比例。
         // wanted 为毫秒，16 kHz 单声道样本数 = 毫秒 × 16。
@@ -34,6 +35,8 @@ export async function transcribeCutAudio(input: Blob, options: { model?: string;
         const rendered = (await context.startRendering()).getChannelData(0);
         const count = Math.min(rendered.length, Math.max(1, Math.round(wanted * 16)));
         samples = rendered.slice(0, count);
+        // 转移给 worker 后主线程的 samples 会被分离，提前记录时长供字幕回填裁剪使用。
+        samplesMs = Math.round(samples.length / 16);
     } catch (error) {
         signal.throwIfAborted();
         throw new Error("请先为片段添加可解码的声音，再生成字幕", { cause: error });
@@ -80,7 +83,7 @@ export async function transcribeCutAudio(input: Blob, options: { model?: string;
                     onProgress({ label: "正在本机识别语音…", percent: Math.min(99, 18 + Math.floor(message.value * 80)) });
                 } else if (message.type === "completed" && message.result) {
                     finished = true;
-                    const cues = buildCues(message.result, Math.min(samples.length / 16, wanted));
+                    const cues = buildCues(message.result, Math.min(samplesMs, wanted));
                     if (cues.length) resolve(cues);
                     else reject(new Error("本机模型未识别出英语语音，请检查声音和音轨音量"));
                 } else if (message.type === "failed") {
@@ -89,7 +92,7 @@ export async function transcribeCutAudio(input: Blob, options: { model?: string;
                 }
             };
             const bytes = samples.buffer as ArrayBuffer;
-            worker.postMessage({ type: "run", bytes, durationMs: samples.length / 16 }, [bytes]);
+            worker.postMessage({ type: "run", bytes, durationMs: samplesMs }, [bytes]);
         });
     } finally {
         if (abort) signal.removeEventListener("abort", abort);

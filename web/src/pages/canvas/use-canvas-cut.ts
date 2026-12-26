@@ -53,9 +53,16 @@ export function useCanvasCut({ canvasId, nodesRef, connectionsRef, setNodes, set
     // 真正写入前等待服务端授予的编辑权限；本地输入和正在上传的资源不冒充已取得租约。
     const grant = async (id: string, scope = getActiveUserScope(), session = canvasEditLeases.session()) => {
         if (!current(id)) throw new Error("剪辑节点已锁定或已关闭");
-        if (!canvasEditLeases.state(canvasId, id).typing) await canvasEditLeases.retry(canvasId, id);
+        let state = canvasEditLeases.state(canvasId, id);
+        if (!state.typing && !state.acquiring) await canvasEditLeases.retry(canvasId, id);
+        // 共享租约客户端正在申请时，等待授予或失败后再判定，避免刚 input() 就误判为没有权限。
+        for (let attempt = 0; state.acquiring && attempt < 80; attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            if (scope !== getActiveUserScope() || session !== canvasEditLeases.session()) break;
+            state = canvasEditLeases.state(canvasId, id);
+        }
         if (scope !== getActiveUserScope() || session !== canvasEditLeases.session()) throw new Error("账号或编辑会话已改变，未提交");
-        const state = canvasEditLeases.state(canvasId, id);
+        state = canvasEditLeases.state(canvasId, id);
         if (state.error || state.acquiring || state.remote || !state.typing) throw new Error(state.error || (state.remote ? "其他人正在编辑此节点，状态稍后自动刷新" : "尚未取得编辑权限，请重试保存"));
     };
     const connect = (cutId: string, added: CanvasNodeData[]) => {

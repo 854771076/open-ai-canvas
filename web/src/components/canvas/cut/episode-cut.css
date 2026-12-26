@@ -56,6 +56,18 @@
     background: var(--cut-panel);
 }
 
+/* 复用工具面板样式时，标题不参与主轴伸缩，列表项文字在按钮内省略而不是溢出。 */
+.canvas-cut-desk .cut-heading {
+    flex: none;
+}
+
+.canvas-cut-desk .cut-option {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .cut-header {
     display: flex;
     flex: none;
@@ -363,6 +375,7 @@
 }
 
 .cut-job {
+    flex: none;
     display: flex;
     min-width: 0;
     align-items: center;
@@ -386,6 +399,7 @@
 }
 
 .cut-notice {
+    flex: none;
     display: flex;
     min-height: 30px;
     align-items: center;

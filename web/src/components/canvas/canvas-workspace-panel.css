@@ -78,6 +78,11 @@
 .canvas-main-with-workspace .canvas-editor-shell[data-previs-open] {
     z-index: var(--z-toast);
 }
+
+/* 剪辑台是全屏浮层，打开时需盖过左上角的工作区导航栏。 */
+.canvas-main-with-workspace .canvas-editor-shell[data-clip-desk-open] {
+    z-index: var(--z-toast);
+}
 .canvas-main-with-workspace .canvas-asset-view-layer {
     left: var(--canvas-workspace-inset);
 }

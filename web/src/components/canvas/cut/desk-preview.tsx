@@ -5,7 +5,7 @@ import { cutLayoutWithTransitions } from "@/lib/cut/cut-transition";
 import type { CanvasCutDocument } from "@/lib/canvas/canvas-cut";
 import { cutAssetUrl } from "@/lib/canvas-clip/media";
 import { activeCutTexts } from "@/lib/cut/cut-text";
-import { cutCaptionFontScale, cutCaptionStyleWithOverride } from "@/lib/cut/cut-caption";
+import { cutCaptionStyleWithOverride, cutCaptionStyleWithScale, paintCutCaption, type CutCaptionStyle } from "@/lib/cut/cut-caption";
 import { CutTaskProgress } from "@/lib/canvas-clip/task-progress";
 import type { CutRenderProgress } from "@/lib/canvas-clip/render";
 import type { StoreApi } from "zustand";
@@ -117,7 +117,7 @@ export function DeskPreview({
     const frame = cutFrameSize(doc.ratio, "720p");
     const style = cutCaptionStyleWithOverride(doc.captionStyle, doc.captionStyleOverride);
     const texts = activeCutTexts(doc.cut.texts, time);
-    const caption = [cue?.text, cue?.translation].filter(Boolean).join("\n");
+    const caption = doc.bilingualSubtitles && cue?.translation ? `${cue.text}\n${cue.translation}` : cue?.text || "";
     return (
         <main className="cut-preview">
             <div className="relative flex min-h-[190px] flex-1 items-center justify-center overflow-hidden p-3">
@@ -162,14 +162,7 @@ export function DeskPreview({
                             {layer.text}
                         </span>
                     ))}
-                    {!!caption && (
-                        <p
-                            className="pointer-events-none absolute inset-x-3 whitespace-pre-line break-words text-center font-semibold"
-                            style={{ bottom: `${Math.max(4, style.bottom * 100)}%`, color: style.color, fontSize: `${Math.max(12, Math.min(frame.width, 640) * style.fontSizeRatio * cutCaptionFontScale(cue?.fontScale))}px`, textShadow: "0 1px 2px #000" }}
-                        >
-                            {doc.bilingualSubtitles && cue?.translation ? [cue.text, cue.translation].join("\n") : caption}
-                        </p>
-                    )}
+                    {!!caption && <PreviewCaption text={caption} style={style} fontScale={cue?.fontScale} x={cue?.x} y={cue?.y} width={frame.width} height={frame.height} />}
                 </div>
             </div>
             <div className="cut-toolbar gap-2">
@@ -211,6 +204,19 @@ export function DeskPreview({
             {mixTask && <CutTaskProgress store={mixTask} onCancel={onMixCancel} />}
         </main>
     );
+}
+
+/** 用与成片导出相同的绘制函数渲染字幕，保证预览的字体、描边和位置与烧录结果一致。 */
+function PreviewCaption({ text, style, fontScale, x, y, width, height }: { text: string; style: CutCaptionStyle; fontScale?: number; x?: number; y?: number; width: number; height: number }) {
+    const ref = useRef<HTMLCanvasElement>(null);
+    useEffect(() => {
+        const canvas = ref.current;
+        if (!canvas) return;
+        canvas.width = width;
+        canvas.height = height;
+        paintCutCaption(canvas, text, cutCaptionStyleWithScale(style, fontScale), { x, y });
+    }, [text, style, fontScale, x, y, width, height]);
+    return <canvas ref={ref} className="pointer-events-none absolute inset-0 size-full" aria-hidden="true" />;
 }
 function PlaybackClip({
     clip,

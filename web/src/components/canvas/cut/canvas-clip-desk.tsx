@@ -101,7 +101,8 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, in
     const onCommitRef = useRef(onCommit);
     onCommitRef.current = onCommit;
 
-    const canWrite = remote.typing && !remote.acquiring && !remote.remote && !remote.error;
+    // 本地草稿不依赖租约即时授予；空闲后租约会被释放，继续输入时由 input() 重新申请，写入前再等 grant。
+    const canWrite = !remote.remote;
     const locked = !canWrite || Boolean(job);
 
     const layout = useMemo(() => cutLayoutWithTransitions(doc.cut.clips, doc.transitions), [doc.cut.clips, doc.transitions]);
@@ -183,8 +184,8 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, in
     }, [initialDocument]);
 
     function mutate(next: CanvasCutDocument, record = true) {
-        if (!canWrite) {
-            setNotice(remote.error || (remote.remote ? "其他人正在编辑此节点" : "正在取得编辑权限"));
+        if (remote.remote) {
+            setNotice("其他人正在编辑此节点");
             return false;
         }
         const previous = docRef.current;
@@ -197,6 +198,20 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, in
         docRef.current = next;
         setDoc(next);
         return true;
+    }
+
+    /** 异步任务回写前等待服务端授予编辑租约（空闲释放后会自动重新申请）。 */
+    async function ensureWriteLease() {
+        let state = canvasEditLeases.state(canvasId, nodeId);
+        if (!state.typing && !state.acquiring) await canvasEditLeases.retry(canvasId, nodeId);
+        const deadline = Date.now() + 8000;
+        while (state.acquiring || (!state.typing && !state.remote && !state.error)) {
+            if (Date.now() > deadline) break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            state = canvasEditLeases.state(canvasId, nodeId);
+        }
+        if (state.remote) throw new Error("其他人正在编辑此节点，状态稍后自动刷新");
+        if (!state.typing) throw new Error(state.error || "尚未取得编辑权限，请重试保存");
     }
 
     function cutEdit(edit: CutEdit) {
@@ -392,9 +407,11 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, in
             let latest = before;
             for (const { stem, blob } of outputs) {
                 signal.throwIfAborted();
-                if (docRef.current !== latest || session.version !== captureUserSession().version || lease !== canvasEditLeases.session() || !canvasEditLeases.state(canvasId, nodeId).typing) {
+                if (docRef.current !== latest || session.version !== captureUserSession().version || lease !== canvasEditLeases.session()) {
                     throw new Error("账号、稿件或权限已改变，分离结果未使用");
                 }
+                await ensureWriteLease();
+                if (docRef.current !== latest) throw new Error("稿件已改变，分离结果未回写");
                 const saved = await storeDerivedAudio(nodeId, target, stem, blob, session);
                 if (docRef.current !== latest) throw new Error("稿件已改变，分离结果未回写");
                 latest = upsertCanvasCutSource(latest, saved);
@@ -453,9 +470,11 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, in
             const { transcribeCutAudio } = await import("./cut-offline-model");
             const cues = await transcribeCutAudio(audio, { model: "whisper-tiny-en", language: "en" }, signal, ({ label, percent }) => report(label, percent === undefined ? undefined : 18 + Math.floor(percent * 0.8)), canvasCutDuration(before));
             signal.throwIfAborted();
-            if (docRef.current !== before || session.version !== captureUserSession().version || lease !== canvasEditLeases.session() || !canvasEditLeases.state(canvasId, nodeId).typing) {
+            if (docRef.current !== before || session.version !== captureUserSession().version || lease !== canvasEditLeases.session()) {
                 throw new Error("识别已完成，但稿件、账号或权限已改变，未覆盖当前字幕");
             }
+            await ensureWriteLease();
+            if (docRef.current !== before) throw new Error("识别已完成，但稿件已改变，未覆盖当前字幕");
             mutate({ ...before, captionLanguage: "en", captionModel: "whisper-tiny-en", cut: { ...before.cut, captions: cues } });
             setTab("captions");
             setNotice(`已生成 ${cues.length} 条英语字幕`);
@@ -519,9 +538,11 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, in
             }
             const size = result as { blob: Blob; durationMs: number; width?: number; height?: number };
             if (!size.width || !size.height) throw new Error("成片尺寸无效，未回写画布");
-            if (docRef.current !== before || session.version !== captureUserSession().version || lease !== canvasEditLeases.session() || !canvasEditLeases.state(canvasId, nodeId).typing) {
+            if (docRef.current !== before || session.version !== captureUserSession().version || lease !== canvasEditLeases.session()) {
                 throw new Error("成片已生成，但账号、稿件或权限已改变，未回写画布");
             }
+            await ensureWriteLease();
+            if (docRef.current !== before) throw new Error("成片已生成，但稿件已改变，未回写画布");
             report("正在保存成片到画布…", 99);
             await attachCutOutput(nodeId, { blob: result.blob, durationMs: result.durationMs, width: size.width, height: size.height }, session);
             setNotice("成片已导出到画布");
@@ -586,6 +607,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, in
 
     return (
         <div
+            data-canvas-clip-desk=""
             className="fixed inset-0 z-50 flex bg-black/40 p-2"
             onPointerDown={(event) => {
                 if (event.target === event.currentTarget) void close();

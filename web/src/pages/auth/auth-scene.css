@@ -52,9 +52,8 @@
     }
 
     .auth-scene[data-cinematic="true"] .auth-scene-brand img {
-        /* 固定展示在深色银幕上，彩色或浅色底 Logo 统一收成单色。 */
-        filter: brightness(0) invert(1);
-        opacity: 0.96;
+        /* 保留后台配置的品牌原色；自带浅底或彩色图标都直接展示在银幕上。 */
+        border-radius: var(--r-sm);
     }
 
     .auth-scene[data-cinematic="true"] .auth-scene-brand-name {
@@ -237,6 +236,17 @@
     .auth-scene[data-cinematic="true"] .auth-panel :where(.ant-input, .ant-input-affix-wrapper) {
         min-height: 50px;
         font-size: 16px;
+    }
+
+    /* 密码框外层自身带上下内边距，内层输入不能再撑高，否则会比账号框高出一截。 */
+    .auth-scene[data-cinematic="true"] .auth-panel .ant-input-affix-wrapper {
+        align-items: center;
+        padding-block: 0;
+    }
+
+    .auth-scene[data-cinematic="true"] .auth-panel .ant-input-affix-wrapper > .ant-input {
+        min-height: 0;
+        padding-block: 0;
     }
 
     .auth-scene[data-cinematic="true"] .auth-form .ant-btn {

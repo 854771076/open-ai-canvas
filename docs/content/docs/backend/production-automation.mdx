@@ -52,6 +52,7 @@ Skill 与恢复状态、凭据分开保存。使用隐藏输入或宿主秘密�
 | canvas_delete_preview / delete / nodes_delete | 预览及确认删除画布，或按快照删除节点及连线；不直接删除物理资源 |
 | canvas_get_state / read_text / read_storyboard / read_batch_table | 分页状态和结构化精读 |
 | canvas_apply_ops / arrange_nodes / defaults_read / defaults_update | 节点与连线编辑、排列、默认设置 |
+| canvas_cut_read / canvas_cut_edit | 读取真实剪辑节点与时间线；按快照、空间授权和幂等键对既有主轨执行 compose/trim/split/move/remove/speed/volume/caption，不负责素材新增、字幕识别、声音分离或渲染导出 |
 | canvas_create_storyboard / edit_storyboard / create_character / edit_batch_table / build_board | 共用站内业务工具的分镜、角色卡、批量表和看板 |
 | canvas_assets_list / resource_get / resource_attach | 当前空间素材、受权资源信息和下载、绑定媒体为新节点 |
 | canvas_model_list / model_list / preflight | 文本及媒体系统模型目录、媒体输入约束和批量前置检查 |
@@ -59,6 +60,8 @@ Skill 与恢复状态、凭据分开保存。使用隐藏输入或宿主秘密�
 | canvas_task_get / task_events / task_cancel | 原授权下的任务、文本增量及游标、取消；查询可补写已有结果，不重新生成 |
 
 上述组中的简写均带 `canvas_` 前缀，`model_list` 是独立工具名；精确名称及 Schema 以 tools/list 为准。复合操作仍受节点能力、快照冲突、素材归属、系统模型准入和存储配额约束。生成使用稳定幂等键；提交成功但响应丢失时查询原预检或任务，不换键重开。要新增收费请求需重新预检，所有消耗仍累计在原空间授权中。
+
+剪辑写入 `canvas_cut_edit` 像其他画布写工具一样需要 `canvas:write` 和对应空间的写授权，并强制 8–120 字节稳定幂等键；成功后必须重新 `canvas_cut_read`，旧 `nodeSnapshotHash` 返回快照冲突。`compose` 会重建主轨并清空现有字幕、转场和标注；新增素材、转场/调色/叠加、离线字幕、声音分离和成片导出仍由用户在浏览器完成。
 
 资源下载通过 `GET /api/production/canvas-resources/:id?workspaceId=...`，凭据只在请求头传递，先校验空间和资源归属。云存储重定向继续遵循既有分发合同，不能向外域转发 Bearer。导演实时预演、绘图渲染和浏览器导出需要浏览器交接；个人短剧生产不会自动升级为团队短剧生产。
 

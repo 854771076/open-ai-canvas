@@ -17,7 +17,7 @@ type ClientMCPTool struct {
 	InputSchema map[string]any `json:"inputSchema"`
 }
 
-var clientMCPCanvasNative = []string{"canvas_list_node_types", "canvas_get_state", "canvas_read_text", "canvas_read_storyboard", "canvas_read_batch_table", "canvas_defaults_read", "canvas_defaults_update", "canvas_create_storyboard", "canvas_edit_storyboard", "canvas_create_character", "canvas_edit_batch_table", "canvas_apply_ops", "canvas_arrange_nodes", "canvas_build_board", "model_list", "canvas_preflight"}
+var clientMCPCanvasNative = []string{"canvas_list_node_types", "canvas_get_state", "canvas_read_text", "canvas_read_storyboard", "canvas_read_batch_table", "canvas_defaults_read", "canvas_defaults_update", "canvas_create_storyboard", "canvas_edit_storyboard", "canvas_create_character", "canvas_edit_batch_table", "canvas_apply_ops", "canvas_arrange_nodes", "canvas_build_board", "canvas_cut_read", "canvas_cut_edit", "model_list", "canvas_preflight"}
 
 type clientMCPRequest struct {
 	WorkspaceID    string          `json:"workspaceId"`

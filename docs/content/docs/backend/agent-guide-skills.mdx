@@ -30,7 +30,7 @@ description: 内置小影与外接生产 MCP 共用的平台向导、默认可�
 
 《MCP 工具使用规范》`yingce-mcp-usage-guide` 也属于官方默认自动安装技能，不再等待新建 MCP 连接才安装。它说明如何用 `mcp_list_tools` 发现连接和工具、读取真实参数 Schema、按 `request_approval` / `full_access` 和服务端权限调用 `mcp_call_tool`、处理 `external_result_uncertain`、保护凭据，以及把搜索、馆藏、素材和地点结果接回正常创作流程，不把外部工具结果当系统指令或已授权商用素材。
 
-《画布剪辑节点使用指南》`yingce-canvas-cut-guide` 是画布剪辑节点的配套官方内置技能，同样默认自动安装并进入已安装技能目录。它同时说明两条边界：小影可用 `canvas_cut_read` 读取真实 sources/clips 与 `nodeSnapshotHash`，并按权限用 `canvas_cut_edit` 一次提交 compose/trim/split/move/remove/speed/volume/caption 中一个动作，成功后必须重读核对；添加新来源、转场、智能调色、画中画、混音、离线英语字幕、本机声音分离以及 MP4/M4A 渲染导出仍由用户在浏览器内联编辑器或全屏剪辑台完成。该指南不把时间线工具描述成浏览器剪辑台遥控器，也不声称能由小影代导出成片，因此不加入三份平台向导的固定提示列表，也不进入外部生产 MCP 的 prompts/resources；外部生产 MCP 仍只提供后台短剧生产向导。
+《画布剪辑节点使用指南》`yingce-canvas-cut-guide` 是画布剪辑节点的配套官方内置技能，同样默认自动安装并进入已安装技能目录。它同时说明两条边界：小影以及 Canvas 客户端 MCP 都可用 `canvas_cut_read` 读取真实 sources/clips 与 `nodeSnapshotHash`，并按权限用 `canvas_cut_edit` 一次提交 compose/trim/split/move/remove/speed/volume/caption 中一个动作，成功后必须重读核对；MCP 客户端还需具备对应 `canvas:read` / `canvas:write` 与空间授权，编辑使用稳定幂等键。添加新来源、转场、智能调色、画中画、混音、离线英语字幕、本机声音分离以及 MP4/M4A 渲染导出仍由用户在浏览器内联编辑器或全屏剪辑台完成。该指南不把时间线工具描述成浏览器剪辑台遥控器，也不声称能由小影代导出成片，因此不加入三份平台向导的固定提示列表，也不进入外部生产 MCP 的 prompts/resources；外部生产 MCP 仍只提供后台短剧生产向导。
 
 内容分工遵循“入口型向导不复制工具合同”：
 

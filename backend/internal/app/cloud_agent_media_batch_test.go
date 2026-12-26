@@ -5,11 +5,57 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
+
+func TestCloudAgentAutoBatchSubmitsWithoutApproval(t *testing.T) {
+	s, db := agentMediaBatchFixture(t)
+	// This test exercises the real background runner instead of manual steps.
+	s.approvedMediaMu.Lock()
+	s.approvedMediaClosed = false
+	s.approvedMediaMu.Unlock()
+	run, state := agentMediaBatchRun(t, s, agentMediaBatchArgs("v1", "v2"), 4)
+	state.Request.PermissionMode = "auto"
+	if err := s.repo.MutateCloudAgent("user", run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
+		return cloudAgentSave(current, &state)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run, state = agentMediaBatchState(t, s, run.ID)
+	if err := s.advanceCloudAgentTool(run, &state); err != nil {
+		t.Fatal(err)
+	}
+	run, state = agentMediaBatchState(t, s, run.ID)
+	if state.Approval != nil || state.MediaBatch == nil || run.Status == "waiting_approval" {
+		t.Fatalf("auto batch still waited for approval: status=%s approval=%+v batch=%+v", run.Status, state.Approval, state.MediaBatch)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var tasks, orders int64
+		if err := db.Model(&model.Task{}).Where("type = ?", "canvas_video").Count(&tasks).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Model(&model.BillingOrder{}).Count(&orders).Error; err != nil {
+			t.Fatal(err)
+		}
+		if tasks == 2 && orders >= 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			latestRun, latestState := agentMediaBatchState(t, s, run.ID)
+			t.Fatalf("auto batch did not submit both items: tasks=%d orders=%d status=%s phase=%s items=%+v generations=%d", tasks, orders, latestRun.Status, latestState.MediaBatch.Phase, latestState.MediaBatch.Items, latestState.Generations)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_, state = agentMediaBatchState(t, s, run.ID)
+	if state.Generations != 2 || state.MediaBatch.inFlight() != 2 {
+		t.Fatalf("auto batch counters wrong: generations=%d inFlight=%d", state.Generations, state.MediaBatch.inFlight())
+	}
+}
 
 // agentMediaBatchFixture 在媒体测试画布上加两个视频占位节点，各自连一张已就绪的参考图。
 func agentMediaBatchFixture(t *testing.T, extraNodes ...map[string]any) (*Service, *gorm.DB) {
@@ -50,7 +96,7 @@ func agentMediaBatchFixture(t *testing.T, extraNodes ...map[string]any) (*Servic
 func agentMediaBatchRun(t *testing.T, s *Service, args map[string]any, maxGenerations int) (*model.CloudAgentExecution, cloudAgentRuntime) {
 	t.Helper()
 	req := agentTestRequest()
-	req.PermissionMode = "auto"
+	req.PermissionMode = "request_approval"
 	req.Budget.MaxGenerationTasks = maxGenerations
 	req.Budget.MaxVideoSeconds = 60
 	root, err := s.CreateCloudAgentRun("user", req, "")

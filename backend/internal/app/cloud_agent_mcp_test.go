@@ -189,8 +189,8 @@ func assertMCPErrorStatus(t *testing.T, err error, status int) {
 func TestMCPToolPolicyRequiresApprovalWithoutCanvas(t *testing.T) {
 	for _, mode := range []string{"auto", "request_approval"} {
 		req := CloudAgentRequest{PermissionMode: mode}
-		if !cloudAgentToolAllowed(req, agenttool.MCPCallTool) || !agenttool.Of(agenttool.MCPCallTool).ApprovalRequired(mode) {
-			t.Fatalf("platform conversation MCP call must be available and require approval in %s", mode)
+		if !cloudAgentToolAllowed(req, agenttool.MCPCallTool) || agenttool.Of(agenttool.MCPCallTool).ApprovalRequired(mode) != (mode == "request_approval") {
+			t.Fatalf("platform conversation MCP call policy mismatch in %s", mode)
 		}
 	}
 	readOnly := CloudAgentRequest{PermissionMode: "read_only", MemoryMode: "auto"}

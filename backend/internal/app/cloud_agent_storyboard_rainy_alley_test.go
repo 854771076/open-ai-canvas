@@ -177,10 +177,17 @@ func TestCloudAgentRainyAlleyThirdShotReachesMediaApproval(t *testing.T) {
 	args["nodeId"], args["prompt"], args["referenceNodeIds"] = row["imageNodeId"], row["imageGenerationPrompt"], references
 	dispatch("generate_media", "request-keyframe", args)
 	run, state := load()
-	if run.Status != "waiting_approval" || state.Approval == nil || state.Approval.Prepared == nil || state.Approval.Prepared.Quote.AmountMicrocredits <= 0 {
-		t.Fatalf("第 3 镜未进入媒体报价审批: %s %s", run.Status, run.FailureMessage)
+	if state.Approval != nil || state.MediaTaskID == "" {
+		t.Fatalf("全权执行没有直接提交第 3 镜媒体任务: %s %s", run.Status, run.FailureMessage)
 	}
-	input := state.Approval.Prepared.Input
+	submittedTask, err := service.repo.TaskForUser("user", state.MediaTaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input map[string]any
+	if err := json.Unmarshal([]byte(submittedTask.InputJSON), &input); err != nil {
+		t.Fatal(err)
+	}
 	images := creationMaps(input["referenceImages"])
 	if len(images) != 2 || images[0]["id"] != references[0] || images[0]["storageKey"] != "resource:character-image" || images[1]["id"] != references[1] || images[1]["storageKey"] != "resource:ref-one" || !strings.Contains(stringValue(input["prompt"]), stringValue(row["imageGenerationPrompt"])) {
 		t.Fatalf("待审批输入丢失参考顺序或镜头提示词: %#v", input)
@@ -188,7 +195,7 @@ func TestCloudAgentRainyAlleyThirdShotReachesMediaApproval(t *testing.T) {
 	target := creationMaps(read("canvas_get_state", map[string]any{"nodeIds": []string{draft.NodeID}})["nodes"])[0]
 	finalRow, _ := readThird()
 	bound := creationMaps(finalRow["assetBindings"])
-	if finalRow["imageNodeId"] != target["id"] || len(bound) != 2 || !slices.Equal([]string{stringValue(bound[0]["nodeId"]), stringValue(bound[1]["nodeId"])}, references) || target["generationDraft"].(map[string]any)["submitted"] != false {
+	if finalRow["imageNodeId"] != target["id"] || len(bound) != 2 || !slices.Equal([]string{stringValue(bound[0]["nodeId"]), stringValue(bound[1]["nodeId"])}, references) {
 		t.Fatalf("审批后的目标行或草稿状态异常: %#v %#v", finalRow, target)
 	}
 	all := creationMaps(read("canvas_get_state", map[string]any{})["nodes"])
@@ -199,8 +206,8 @@ func TestCloudAgentRainyAlleyThirdShotReachesMediaApproval(t *testing.T) {
 		}
 	}
 	var mediaTasks int64
-	if err := db.Model(&model.Task{}).Where("user_id = ? AND type IN ?", "user", []string{"canvas_image", "canvas_video", "canvas_audio"}).Count(&mediaTasks).Error; err != nil || mediaTasks != 0 {
-		t.Fatalf("审批前的媒体任务计数为 %d，错误 %v", mediaTasks, err)
+	if err := db.Model(&model.Task{}).Where("user_id = ? AND type IN ?", "user", []string{"canvas_image", "canvas_video", "canvas_audio"}).Count(&mediaTasks).Error; err != nil || mediaTasks != 1 {
+		t.Fatalf("全权执行应直接提交 1 条媒体任务，实际 %d，错误 %v", mediaTasks, err)
 	}
 }
 

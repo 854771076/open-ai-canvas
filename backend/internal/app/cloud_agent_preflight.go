@@ -28,6 +28,9 @@ func cloudAgentHandleCanvasPreflight(repo *repository.Repository, userID string,
 	if err != nil {
 		return nil, err
 	}
+	if err := applyCloudAgentMediaDefaultsToBatchArgs(&args, state, call.Function.Arguments); err != nil {
+		return nil, err
+	}
 	canvas, err := repo.CanvasProjectForUser(userID, state.Request.CanvasID)
 	if err != nil {
 		return nil, err
@@ -41,6 +44,10 @@ func cloudAgentHandleCanvasPreflight(repo *repository.Repository, userID string,
 		return nil, err
 	}
 	withModel := args.LogicalModelID != "" || (args.ChannelID != "" && args.ChannelModelKey != "")
+	if !withModel && state.ProductionDefaults != nil {
+		defaults := state.ProductionDefaults.ForMode(args.Mode)
+		withModel = defaults != nil && defaults.ModelSelection != nil
+	}
 	run, err := repo.CloudAgent(userID, state.RuntimeRunID)
 	if err != nil {
 		return nil, err

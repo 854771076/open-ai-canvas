@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+	"yingce/backend/internal/canvas/contract"
 	canvasdoc "yingce/backend/internal/canvas/document"
 	"yingce/backend/internal/kernel"
 
@@ -634,6 +635,15 @@ func canvasProjectFromJSONWithValidation(userID string, raw json.RawMessage, val
 		return model.CanvasProject{}, kernel.BadAuthRequest(err.Error())
 	}
 	raw = canonical
+	var defaultsEnvelope struct {
+		Defaults json.RawMessage `json:"productionDefaults"`
+	}
+	if err := json.Unmarshal(raw, &defaultsEnvelope); err != nil {
+		return model.CanvasProject{}, kernel.BadAuthRequest("画布数据格式错误")
+	}
+	if _, err := contract.ParseProductionDefaults(defaultsEnvelope.Defaults); err != nil {
+		return model.CanvasProject{}, kernel.BadAuthRequest(err.Error())
+	}
 	if validate {
 		if err := ValidateSyncedPayload(raw, "画布"); err != nil {
 			return model.CanvasProject{}, err

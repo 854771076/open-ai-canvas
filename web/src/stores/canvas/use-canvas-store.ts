@@ -36,6 +36,7 @@ export type CanvasProject = {
     viewport: ViewportTransform;
     previsScenes: PrevisScene[];
     timeline?: TimelineProject;
+    productionDefaults?: import("@/lib/canvas/generation-contract.generated").ProductionDefaults;
 };
 
 type CanvasStore = {
@@ -53,7 +54,7 @@ type CanvasStore = {
     replaceProjects: (projects: CanvasProject[]) => void;
     updateProject: (
         id: string,
-        patch: Partial<Pick<CanvasProject, "projectId" | "nodes" | "connections" | "chatSessions" | "activeChatId" | "starterMode" | "appearance" | "backgroundMode" | "showImageInfo" | "viewport" | "previsScenes" | "timeline">>,
+        patch: Partial<Pick<CanvasProject, "projectId" | "nodes" | "connections" | "chatSessions" | "activeChatId" | "starterMode" | "appearance" | "backgroundMode" | "showImageInfo" | "viewport" | "previsScenes" | "timeline" | "productionDefaults">>,
     ) => void;
 };
 
@@ -804,6 +805,7 @@ export const useCanvasStore = create<CanvasStore>()(
                     chatSessions: source.chatSessions || [],
                     activeChatId: source.activeChatId || null,
                     starterMode: source.starterMode,
+                    productionDefaults: source.productionDefaults,
                     appearance: source.appearance ? normalizeCanvasAppearance(source.appearance, "dark") : undefined,
                     backgroundMode: source.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE,
                     showImageInfo: source.showImageInfo || false,

@@ -12,6 +12,14 @@ import (
 // business rules still run in the executor; this does not replace Pi validation.
 func SchemaFor[T any]() json.RawMessage {
 	typ := reflect.TypeFor[T]()
+	raw, err := json.Marshal(argumentObject(typ))
+	if err != nil {
+		panic(err)
+	}
+	return raw
+}
+
+func argumentObject(typ reflect.Type) map[string]any {
 	if typ.Kind() != reflect.Struct {
 		panic("tool arguments must be a struct")
 	}
@@ -47,13 +55,9 @@ func SchemaFor[T any]() json.RawMessage {
 			required = append(required, parts[0])
 		}
 	}
-	raw, err := json.Marshal(map[string]any{
+	return map[string]any{
 		"type": "object", "properties": properties, "required": required, "additionalProperties": false,
-	})
-	if err != nil {
-		panic(err)
 	}
-	return raw
 }
 
 func argumentProperty(typ reflect.Type) map[string]any {
@@ -65,10 +69,14 @@ func argumentProperty(typ reflect.Type) map[string]any {
 		return map[string]any{"type": "string"}
 	case reflect.Int, reflect.Int32, reflect.Int64:
 		return map[string]any{"type": "integer"}
+	case reflect.Float32, reflect.Float64:
+		return map[string]any{"type": "number"}
 	case reflect.Bool:
 		return map[string]any{"type": "boolean"}
 	case reflect.Slice:
 		return map[string]any{"type": "array", "items": argumentProperty(typ.Elem())}
+	case reflect.Struct:
+		return argumentObject(typ)
 	default:
 		panic(fmt.Sprintf("unsupported tool argument type: %s", typ))
 	}

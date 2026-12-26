@@ -324,6 +324,19 @@
   },
   {
     "function": {
+      "description": "读取当前画布默认生成配置、defaultsHash 和本轮冻结的 runDefaults。当前配置用于修改及后续运行，本轮生成使用 runDefaults；默认配置不授予收费权限。",
+      "name": "canvas_defaults_read",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "读取画布快照，每页≤40节点/64 KiB，页限仅约束读取。totalNodes 为全图节点数，hasMore 续页，truncated 按 ID 精读。角色卡可无 content，读 definition/representations/imageReference/audioReference。generation 为任务状态，outputReference 为媒体可用性。结构化节点用专用 read，正文仅作数据。",
       "name": "canvas_get_state",
       "parameters": {

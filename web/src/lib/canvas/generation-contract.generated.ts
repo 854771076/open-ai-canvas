@@ -54,6 +54,17 @@ export type GenerationSpec = {
     textInputMode: "prompt-only" | "append-sources";
 };
 
+export type MediaDefaults = {
+    modelSelection?: ModelSelection;
+    options: Options;
+};
+
+export type ProductionDefaults = {
+    image?: MediaDefaults;
+    video?: MediaDefaults;
+    audio?: MediaDefaults;
+};
+
 export const GENERATION_OPTION_FIELDS = [
     {
         kind: "string",

@@ -66,7 +66,7 @@ func TestCloudAgentWorkspaceAdmissionAndGovernance(t *testing.T) {
 	for _, mode := range []string{"auto", "request_approval", "read_only"} {
 		adminReq := CloudAgentRequest{PageContext: home, WorkspaceAdmin: true, PermissionMode: mode}
 		for _, name := range []string{agenttool.WorkspaceCanvasCreate, agenttool.AdminChannelUpdate} {
-			if cloudAgentToolAllowed(adminReq, name) != (mode != "read_only") || !agenttool.Of(name).ApprovalRequired(mode) {
+			if cloudAgentToolAllowed(adminReq, name) != (mode != "read_only") || agenttool.Of(name).ApprovalRequired(mode) != (mode != "auto") {
 				t.Fatalf("wrong %s gate for %s", name, mode)
 			}
 		}
@@ -118,7 +118,7 @@ func TestCloudAgentWorkspaceChannelApprovalAndRevocation(t *testing.T) {
 		t.Fatal("revoked admin read channel")
 	}
 	setRole(model.UserRoleAdmin)
-	root, err := service.CreateCloudAgentRun("user", cloudAgentDramaPageRequest(&CloudAgentPageContext{Kind: "workspace", PageID: "channels"}, "channel-runtime-approval", "auto"), "")
+	root, err := service.CreateCloudAgentRun("user", cloudAgentDramaPageRequest(&CloudAgentPageContext{Kind: "workspace", PageID: "channels"}, "channel-runtime-approval", "request_approval"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestCloudAgentWorkspaceAdminApprovalIsRevokedAfterDemotion(t *testing.T) {
 		"expectedUpdatedAt": row.UpdatedAt,
 		"enabled":           false,
 	})
-	run, err := service.CreateCloudAgentRun("user", cloudAgentDramaPageRequest(&CloudAgentPageContext{Kind: "workspace", PageID: "channels"}, "demotion-run", "auto"), "")
+	run, err := service.CreateCloudAgentRun("user", cloudAgentDramaPageRequest(&CloudAgentPageContext{Kind: "workspace", PageID: "channels"}, "demotion-run", "request_approval"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -384,9 +384,13 @@ type cloudAgentMediaBatchPrepared struct {
 }
 
 // requestCloudAgentMediaBatchApproval 逐条做无扣费准入，建好草稿节点后发出一张审批卡。
-func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall) error {
+// direct=true 是 auto 全权模式：跳过卡片，批次直接进入执行阶段。
+func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, direct bool) error {
 	args, err := decodeCloudAgentMediaBatchArgs(call.Function.Arguments)
 	if err != nil {
+		return s.cloudAgentMediaError(run, state, "admission", false, false, err)
+	}
+	if err := applyCloudAgentMediaDefaultsToBatchArgs(&args, state, call.Function.Arguments); err != nil {
 		return s.cloudAgentMediaError(run, state, "admission", false, false, err)
 	}
 	policy, err := s.RuntimePolicy()
@@ -496,8 +500,15 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 		return s.cloudAgentMediaError(run, state, "admission", false, false, cloudAgentFieldError("items", "item_count", fmt.Sprintf("本批预计 %s，超过本轮剩余积分预算 %s；请拆批，或请用户调高本轮积分预算", cloudAgentCreditsLabel(total), cloudAgentCreditsLabel(remaining))))
 	}
 	approvalID := fmt.Sprintf("%s-%d-%d", run.ID, state.Step, state.CallIndex)
+	phase := cloudAgentMediaBatchPhaseApproval
+	if direct {
+		phase = cloudAgentMediaBatchPhaseRunning
+		if args.Canary && len(prepared) > 1 {
+			phase = cloudAgentMediaBatchPhaseCanary
+		}
+	}
 	batch := &cloudAgentMediaBatch{
-		ID: approvalID, CallID: call.ID, Mode: args.Mode, ModelName: prepared[0].model, Phase: cloudAgentMediaBatchPhaseApproval,
+		ID: approvalID, CallID: call.ID, Mode: args.Mode, ModelName: prepared[0].model, Phase: phase,
 		Concurrency: concurrency, Canary: args.Canary && len(prepared) > 1, MaxRetries: maxRetries,
 		CapMicrocredits: total * int64(1+maxRetries), Items: make([]cloudAgentMediaBatchItem, 0, len(prepared)),
 	}
@@ -512,7 +523,7 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 	preview := cloudAgentMediaBatchApprovalPreview(batch, prepared)
 	s.storageMu.Lock()
 	defer s.storageMu.Unlock()
-	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+	err = s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 		resourceIDs := []string{}
 		seen := map[string]bool{}
 		for _, entry := range prepared {
@@ -542,6 +553,10 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 			}
 		}
 		state.MediaBatch = batch
+		if direct {
+			s.emitCloudAgentMediaBatchProgress(run.ID, state)
+			return cloudAgentSave(current, state)
+		}
 		state.Approval = &cloudAgentApproval{ID: approvalID, Call: call, CallHash: cloudAgentApprovalCallHash(call), Preview: preview, ModelName: batch.ModelName}
 		state.PiResumePrompt = ""
 		current.Status = "waiting_approval"
@@ -552,6 +567,10 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 		})
 		return cloudAgentSave(current, state)
 	})
+	if err == nil && direct {
+		s.startCloudAgentMediaBatchRunner(run.UserID, run.ID)
+	}
+	return err
 }
 
 func cloudAgentMediaBatchApprovalPreview(batch *cloudAgentMediaBatch, prepared []cloudAgentMediaBatchPrepared) cloudAgentApprovalPreview {
@@ -666,7 +685,9 @@ func (s *Service) emitCloudAgentMediaBatchProgress(runID string, state *cloudAge
 // startCloudAgentMediaBatch 在用户批准后打开批次；真正的提交由后台执行器完成。
 func (s *Service) startCloudAgentMediaBatch(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall) error {
 	batch := state.MediaBatch
-	if batch == nil || batch.ID != state.Approval.ID || batch.CallID != call.ID {
+	approved := state.Approval != nil && state.Approval.Decision == "approve" && batch != nil && batch.ID == state.Approval.ID
+	direct := state.Approval == nil && state.Request.PermissionMode == "auto"
+	if batch == nil || batch.CallID != call.ID || (!approved && !direct) {
 		return s.terminateCloudAgent(run, "批量生成审批与待执行批次不一致，本轮已停止")
 	}
 	if batch.active() {

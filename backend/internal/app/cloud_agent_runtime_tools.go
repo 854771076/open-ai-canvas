@@ -502,9 +502,12 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 		// 外部 MCP 信任由当前连接决定，不能由会话模式或模型参数提升权限。
 		approvalRequired = cloudAgentMCPRequiresApproval(s.repo, run.UserID, call)
 	}
-	if allowed && approvalRequired && state.Approval == nil {
+	// auto 是用户明确授予的全权执行模式：收费媒体也直接提交，仍走完整准入、
+	// 报价和预算校验；只有 request_approval 才创建审批卡等待用户。
+	autoExecute := allowed && state.Request.PermissionMode == "auto" && state.Approval == nil && cloudAgentMediaTool(call.Function.Name)
+	if allowed && (approvalRequired || autoExecute) && state.Approval == nil {
 		if call.Function.Name == agenttool.GenerateMediaBatch {
-			return s.requestCloudAgentMediaBatchApproval(run, state, call)
+			return s.requestCloudAgentMediaBatchApproval(run, state, call, autoExecute)
 		}
 		var plan *cloudAgentMediaPlan
 		var modelName string
@@ -555,8 +558,8 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 		}
 
 		s.storageMu.Lock()
-		defer s.storageMu.Unlock()
-		return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+		autoPrepared := false
+		err = s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 			var preview cloudAgentApprovalPreview
 			var preparedMedia *cloudAgentPreparedMedia
 			if plan != nil {
@@ -606,6 +609,14 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 					return mutationErr
 				}
 			}
+			if autoExecute {
+				// Reuse the approved-media submission path with an internal,
+				// durable prepared admission; no approval card or wait state.
+				state.AutoPreparedMedia = preparedMedia
+				state.AutoPreparedCallHash = cloudAgentApprovalCallHash(call)
+				autoPrepared = true
+				return cloudAgentSave(current, state)
+			}
 			state.Approval = &cloudAgentApproval{ID: fmt.Sprintf("%s-%d-%d", run.ID, state.Step, state.CallIndex), Call: call, CallHash: cloudAgentApprovalCallHash(call), Preview: preview, ModelName: modelName, Prepared: preparedMedia}
 			if preparedMedia != nil {
 				if err := pinCloudAgentPreparedMedia(repo, run.UserID, run.ID, state.Approval.ID, preparedMedia); err != nil {
@@ -619,6 +630,22 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 			state.event(run.ID, "approval_requested", map[string]any{"approvalId": state.Approval.ID, "callId": call.ID, "toolName": call.Function.Name, "modelName": modelName, "arguments": json.RawMessage(call.Function.Arguments), "preview": preview, "prepared": preparedMedia.publicView(), "text": preview.Description})
 			return cloudAgentSave(current, state)
 		})
+		s.storageMu.Unlock()
+		if err != nil || !autoPrepared {
+			return err
+		}
+		latest, loadErr := s.repo.CloudAgent(run.UserID, run.ID)
+		if loadErr != nil {
+			return loadErr
+		}
+		fresh, decodeErr := cloudAgentDecode(latest)
+		if decodeErr != nil {
+			return decodeErr
+		}
+		if fresh.CallIndex >= len(fresh.Calls) {
+			return s.terminateCloudAgent(latest, "Agent 媒体调用状态无效，本轮已停止")
+		}
+		return s.advanceCloudAgentMedia(latest, &fresh, fresh.Calls[fresh.CallIndex])
 	}
 	if allowed && call.Function.Name == agenttool.PlanUpdate && cloudAgentPlanRequiresFirstApproval(state, call) {
 		if preview, ok := cloudAgentPlanApprovalPreview(call); ok {

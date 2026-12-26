@@ -66,10 +66,11 @@ func TestCloudAgentDramaPageToolsUsePageScopeAndApproval(t *testing.T) {
 		if !advertised[agenttool.DramaShotRead] || advertised[agenttool.DramaShotUpdate] != (mode != "read_only") {
 			t.Fatalf("wrong page tools for %s: %v", mode, advertised)
 		}
-		if !advertised[agenttool.DramaStudioRead] || !advertised[agenttool.DramaOpenView] || advertised[agenttool.DramaSettingsUpdate] != (mode != "read_only") || !agenttool.Of(agenttool.DramaSettingsUpdate).ApprovalRequired(mode) {
+		wantApproval := mode != "auto"
+		if !advertised[agenttool.DramaStudioRead] || !advertised[agenttool.DramaOpenView] || advertised[agenttool.DramaSettingsUpdate] != (mode != "read_only") || agenttool.Of(agenttool.DramaSettingsUpdate).ApprovalRequired(mode) != wantApproval {
 			t.Fatalf("unexpected studio permissions for %s", mode)
 		}
-		if !agenttool.Of(agenttool.DramaShotUpdate).ApprovalRequired(mode) {
+		if agenttool.Of(agenttool.DramaShotUpdate).ApprovalRequired(mode) != wantApproval {
 			t.Fatalf("page mutation bypassed approval in %s", mode)
 		}
 		if advertised[agenttool.CanvasGetState] || advertised[agenttool.DramaGetContext] || advertised[agenttool.GenerateMedia] {
@@ -118,7 +119,7 @@ func TestCloudAgentStudioSettingsApprovalAndConflicts(t *testing.T) {
 	service, _, shot := cloudAgentDramaPageFixture(t)
 	page := &CloudAgentPageContext{Kind: "drama", ProjectID: shot.ProjectID, View: "overview"}
 	call := cloudAgentStoryboardCall(t, agenttool.DramaSettingsUpdate, "studio-edit", map[string]any{"expectedRevision": 0, "fields": map[string]any{"concurrency": 2, "pacing": "slow"}})
-	root, err := service.CreateCloudAgentRun("user", cloudAgentDramaPageRequest(page, "studio-edit-approval", "auto"), "")
+	root, err := service.CreateCloudAgentRun("user", cloudAgentDramaPageRequest(page, "studio-edit-approval", "request_approval"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +426,7 @@ func TestCloudAgentDramaPageUpdateValidationAndRollback(t *testing.T) {
 
 func TestCloudAgentDramaPageAutoRunStillApprovesAndCommitsOnce(t *testing.T) {
 	s, _, page := cloudAgentDramaPageFixture(t)
-	root, err := s.CreateCloudAgentRun("user", cloudAgentDramaPageRequest(page, "page-approval-run", "auto"), "")
+	root, err := s.CreateCloudAgentRun("user", cloudAgentDramaPageRequest(page, "page-approval-run", "request_approval"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

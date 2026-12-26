@@ -51,7 +51,7 @@ func TestCloudAgentMediaVersionPreservesExecutionThroughApproval(t *testing.T) {
 	if err := s.saveTaskCompletionWithinStorageQuota(originalTask, []byte(`{}`), nil, false); err != nil {
 		t.Fatal(err)
 	}
-	run, state := agentMediaRun(t, s, a, "auto")
+	run, state := agentMediaRun(t, s, a, "request_approval")
 	call := cloudAgentCall{ID: "revise-original"}
 	call.Function.Name = "generate_media"
 	call.Function.Arguments = `{"mode":"video","prompt":"仅修改结尾","inheritFromNodeId":"original","channelId":"channel","channelModelKey":"seedance-test"}`

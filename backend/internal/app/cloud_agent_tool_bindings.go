@@ -23,6 +23,8 @@ func cloudAgentToolHandlers() map[string]cloudAgentToolHandler {
 		agenttool.PrevisApplyPatch:       {Write: applyCloudAgentPrevisMutation, Preview: cloudAgentPreviewPrevisPatch},
 		agenttool.CanvasListNodeTypes:    {Read: cloudAgentHandleCanvasListNodeTypes},
 		agenttool.CanvasGetState:         {Read: cloudAgentHandleCanvasGetState},
+		agenttool.CanvasDefaultsRead:     {Read: cloudAgentHandleDefaultsRead},
+		agenttool.CanvasDefaultsUpdate:   {Write: applyCloudAgentDefaults},
 		agenttool.CanvasReadText:         {Read: cloudAgentHandleCanvasReadText},
 		agenttool.CanvasReadBatchTable:   {Read: cloudAgentHandleCanvasReadBatchTable},
 		agenttool.CanvasReadStoryboard:   {Read: cloudAgentHandleCanvasReadStoryboard},

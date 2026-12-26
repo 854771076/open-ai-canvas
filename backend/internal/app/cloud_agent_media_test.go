@@ -912,7 +912,7 @@ func TestCloudAgentMediaPreviousDraftRequiresNewApproval(t *testing.T) {
 
 // 界面承诺“图片、视频始终先创建草稿，再经独立审批才提交”：auto 也必须先审批，
 // 审批前不建任务、不扣费；批准后恰好提交一次。
-func TestCloudAgentAutoMediaRequiresApprovalBeforeSubmit(t *testing.T) {
+func TestCloudAgentAutoMediaSubmitsDirectlyWithinBudget(t *testing.T) {
 	s, db, a := agentMediaFixture(t)
 	// Omitted size and duration should be filled by the selected model's catalog
 	// defaults during admission instead of producing a repair turn.
@@ -931,25 +931,8 @@ func TestCloudAgentAutoMediaRequiresApprovalBeforeSubmit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.Status != "waiting_approval" || state.Approval == nil {
-		t.Fatalf("auto mode submitted media without approval: status=%s", run.Status)
-	}
-	var pendingTasks, pendingOrders int64
-	db.Model(&model.Task{}).Where("type = ?", "canvas_video").Count(&pendingTasks)
-	db.Model(&model.BillingOrder{}).Count(&pendingOrders)
-	if pendingTasks != 0 || pendingOrders != ordersBefore {
-		t.Fatalf("charged/submitted before approval: tasks=%d orders=%d before=%d", pendingTasks, pendingOrders, ordersBefore)
-	}
-	if err := s.DecideCloudAgentApproval("user", run.ID, state.Approval.ID, "approve", ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.advanceCloudAgentByID("user", run.ID); err != nil {
-		t.Fatal(err)
-	}
-	run, _ = s.repo.CloudAgent("user", run.ID)
-	state, err = cloudAgentDecode(run)
-	if err != nil {
-		t.Fatal(err)
+	if state.Approval != nil || run.Status == "waiting_approval" {
+		t.Fatalf("auto mode still waited for approval: status=%s approval=%+v", run.Status, state.Approval)
 	}
 	if state.MediaTaskID == "" {
 		t.Fatalf("approved auto media was not submitted: status=%s", run.Status)
@@ -980,7 +963,7 @@ func TestCloudAgentAutoMediaRequiresApprovalBeforeSubmit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if tasks != 1 || orders != ordersBefore+1 {
-		t.Fatalf("approved submission created unexpected records: tasks=%d orders=%d before=%d", tasks, orders, ordersBefore)
+		t.Fatalf("auto submission created unexpected records: tasks=%d orders=%d before=%d", tasks, orders, ordersBefore)
 	}
 	// Re-entering a submitted call is idempotent and must not reserve/submit a
 	// second generation.
@@ -994,8 +977,8 @@ func TestCloudAgentAutoMediaRequiresApprovalBeforeSubmit(t *testing.T) {
 		t.Fatalf("re-entering approved media duplicated task: %d", tasks)
 	}
 
-	// Admission failures are still non-billed tool failures and do not create an
-	// approval or a draft task.
+	// Admission failures are still non-billed tool failures and never create a
+	// billable task, approval card or draft task.
 	invalidService, invalidDB, invalidArgs := agentMediaFixture(t)
 	invalidArgs.ChannelModelKey = "removed-model"
 	invalidRun, _ := agentMediaRun(t, invalidService, invalidArgs, "auto")

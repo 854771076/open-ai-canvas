@@ -87,6 +87,25 @@ func (s *Service) resolveCloudAgentMediaConfiguration(a *cloudAgentMediaArgs, st
 	if err != nil {
 		return err
 	}
+	if selection == nil && a.InheritedOptions == nil {
+		defaultSelection, defaultOptions, defaultsErr := cloudAgentMediaDefaults(*a, state, raw)
+		if defaultsErr != nil {
+			return defaultsErr
+		}
+		if defaultSelection != nil {
+			selection = defaultSelection
+		}
+		// Existing draft fields win; canvas defaults only fill what the new
+		// creation did not specify.
+		merged := defaultOptions.TaskConfig()
+		for key, value := range options.TaskConfig() {
+			merged[key] = value
+		}
+		options, err = contract.OptionsFromTaskConfig(a.Mode, merged)
+		if err != nil {
+			return err
+		}
+	}
 	if a.InheritedOptions != nil {
 		options = *a.InheritedOptions
 	}

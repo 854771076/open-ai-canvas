@@ -8,6 +8,7 @@ const (
 	PlatformGuideSkillID        = "yingce-platform-guide"
 	DramaProductionGuideSkillID = "yingce-drama-production-guide"
 	DirectorGuideSkillID        = "yingce-director-guide"
+	CanvasCutGuideSkillID       = "yingce-canvas-cut-guide"
 	MCPUsageGuideSkillID        = "yingce-mcp-usage-guide"
 	ShortDramaWorkflowSkillID   = "yingce-short-drama-workflow"
 	PlatformGuideOwnerID        = "yingce-system"
@@ -34,6 +35,7 @@ var OfficialAutoInstallSkillIDs = []string{
 	PlatformGuideSkillID,
 	DramaProductionGuideSkillID,
 	DirectorGuideSkillID,
+	CanvasCutGuideSkillID,
 	MCPUsageGuideSkillID,
 }
 

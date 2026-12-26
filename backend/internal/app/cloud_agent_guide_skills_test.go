@@ -60,6 +60,46 @@ func TestPlatformGuidesAreAutoAvailableToCanvasAgent(t *testing.T) {
 	}
 }
 
+func TestCanvasCutGuideAutoAvailableAndSearchableForCanvasAgent(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
+	if err := s.EnsureBuiltinSkills(); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := s.cloudAgentBuildSkillPool("user", "帮我把画布里的素材剪辑一下，加英语字幕、分离人声并导出成片", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pool.Versions[model.CanvasCutGuideSkillID] == "" {
+		t.Fatalf("canvas cut guide was not auto-installed into the Agent skill pool: %v", pool.Versions)
+	}
+	var stateRow model.UserSkillState
+	if err := db.First(&stateRow, "user_id = ? AND skill_id = ?", "user", model.CanvasCutGuideSkillID).Error; err != nil || !stateRow.Added || stateRow.AgentMode != model.UserSkillAgentModeAuto {
+		t.Fatalf("canvas cut guide should be installed in auto mode by default: %+v %v", stateRow, err)
+	}
+	state := &cloudAgentRuntime{SkillVersions: pool.Versions, Request: CloudAgentRequest{SkillsEnabled: true}}
+	search := cloudAgentCall{ID: "cut-guide-search"}
+	search.Function.Name = "skill_search"
+	search.Function.Arguments = `{"keyword":"画布剪辑 字幕 声音分离 导出成片"}`
+	found, err := cloudAgentReadTool(nil, "user", state, search, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matches, _ := found.(map[string]any)["matches"].([]map[string]any)
+	if len(matches) == 0 || matches[0]["skillId"] != model.CanvasCutGuideSkillID {
+		t.Fatalf("canvas cut guide was not ranked for its entry terms: %#v", found)
+	}
+	read, err := cloudAgentReadTool(nil, "user", state, skillFeedbackCall(model.CanvasCutGuideSkillID, "SKILL.md"), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, _ := read.(map[string]any)["content"].(string)
+	for _, phrase := range []string{"打开剪辑台", "导出到画布", "没有 `cut_*`"} {
+		if !strings.Contains(content, phrase) {
+			t.Fatalf("canvas cut guide body lost usage or boundary contract %q", phrase)
+		}
+	}
+}
+
 func TestNewMCPConnectionInstallsUsageGuideSkill(t *testing.T) {
 	remote := newAgentMCPTestServer(t)
 	s, _, _, _ := creationTestService(t)

@@ -973,6 +973,7 @@ func (s *Service) prepareCloudAgentMedia(run *model.CloudAgentExecution, state *
 				}
 			}
 		}
+		a.Prompt = cloudAgentApplyStyleDefault(a.Prompt, state, a.Mode)
 		if utf8.RuneCountInString(a.Prompt) > 16000 {
 			return CreateTaskRequest{}, nil, BadAuthRequest("角色卡设定与生成提示词合计超过16000字符，请精简后重新提交")
 		}

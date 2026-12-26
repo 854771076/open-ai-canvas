@@ -21,13 +21,17 @@ type UseCanvasStyleWorkflowOptions = {
     setSelectedConnectionId: Dispatch<SetStateAction<string | null>>;
     setDialogNodeId: Dispatch<SetStateAction<string | null>>;
     setStylePickerOpen: Dispatch<SetStateAction<boolean>>;
+    /** 画布默认画风与画风节点共用同一次成功应用，避免保存失败时出现两份不一致的数据。 */
+    onApplied?: (profileJson: string) => void;
 };
 
-export function useCanvasStyleWorkflow({ canvasId, domainProjectId, nodesRef, selectedNodeIdsRef, getCanvasCenter, setNodes, setSelectedNodeIds, setSelectedConnectionId, setDialogNodeId, setStylePickerOpen }: UseCanvasStyleWorkflowOptions) {
+export function useCanvasStyleWorkflow({ canvasId, domainProjectId, nodesRef, selectedNodeIdsRef, getCanvasCenter, setNodes, setSelectedNodeIds, setSelectedConnectionId, setDialogNodeId, setStylePickerOpen, onApplied }: UseCanvasStyleWorkflowOptions) {
     const { message } = App.useApp();
     const queryClient = useQueryClient();
     const liveContext = useRef({ canvasId, domainProjectId, mounted: true });
     liveContext.current = { canvasId, domainProjectId, mounted: liveContext.current.mounted };
+    const appliedCallbackRef = useRef(onApplied);
+    appliedCallbackRef.current = onApplied;
     const applyingRef = useRef(false);
     useEffect(() => { liveContext.current.mounted = true; return () => { liveContext.current.mounted = false; }; }, []);
 
@@ -87,6 +91,7 @@ export function useCanvasStyleWorkflow({ canvasId, domainProjectId, nodesRef, se
             }
             if (!liveContext.current.mounted || liveContext.current.canvasId !== canvasId || liveContext.current.domainProjectId !== domainProjectId || getActiveUserScope() !== scope) throw new Error(translate("canvasPage.style.contextChanged"));
             applyCanvasStyle(preset, profileJson);
+            appliedCallbackRef.current?.(profileJson);
         } finally { applyingRef.current = false; }
     }, [canvasId, domainProjectId, persistStyleMutation.mutateAsync, queryClient, applyCanvasStyle]);
 

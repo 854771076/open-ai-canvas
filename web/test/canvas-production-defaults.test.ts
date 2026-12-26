@@ -2,6 +2,9 @@ import { expect, test } from "bun:test";
 
 import { buildCanvasOperations } from "@/services/user-data-sync";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
+import { createModelChannel, defaultConfig, encodeChannelModel } from "@/stores/use-config-store";
+import { applyCanvasProductionDefaults, canvasStyleDefaultsFromProfile } from "@/lib/canvas/production-defaults";
+import { createStyleProfileSnapshot } from "@/lib/canvas/style-profile";
 
 function canvas(patch: Partial<CanvasProject> = {}): CanvasProject {
     return {
@@ -47,4 +50,48 @@ test("canvas productionDefaults changes are sent as a revision-guarded field", (
         },
     ]);
     expect(buildCanvasOperations(after, canvas({ productionDefaults: { ...defaults } }))).toEqual([]);
+});
+
+test("canvas production defaults override browser defaults per mode and keep explicit node fields for buildGenerationConfig", () => {
+    const channel = createModelChannel({ id: "local", name: "Local", apiKey: "", models: ["mock-image", "mock-video", "mock-audio", "mock-text"] });
+    const config = {
+        ...defaultConfig,
+        channels: [channel],
+        model: encodeChannelModel("local", "mock-text"),
+        imageModel: encodeChannelModel("local", "mock-text"),
+        videoModel: encodeChannelModel("local", "mock-text"),
+        audioModel: encodeChannelModel("local", "mock-text"),
+        textModel: encodeChannelModel("local", "mock-text"),
+    };
+    const defaults = {
+        image: { modelSelection: { kind: "channel" as const, channelId: "local", modelKey: "mock-image" }, options: { size: "9:16", quality: "high", count: 4, transparentBackground: true } },
+        video: { modelSelection: { kind: "channel" as const, channelId: "local", modelKey: "mock-video" }, options: { size: "16:9", durationSeconds: 6, resolution: "1080p", generateAudio: false } },
+        audio: { options: { audioVoice: "alloy", audioSpeed: "1.1", audioEmotionControlMethod: "自定义", audioEmotionHappy: "0.6" } },
+        text: { modelSelection: { kind: "channel" as const, channelId: "local", modelKey: "mock-text" } },
+    };
+    const image = applyCanvasProductionDefaults(config, defaults, "image");
+    expect(image.model).toBe(encodeChannelModel("local", "mock-image"));
+    expect(image.imageModel).toBe(encodeChannelModel("local", "mock-image"));
+    expect(image.size).toBe("9:16");
+    expect(image.quality).toBe("high");
+    expect(image.count).toBe("4");
+    expect(image.canvasImageCount).toBe("4");
+    expect(image.transparentBackground).toBe("true");
+    const video = applyCanvasProductionDefaults(config, defaults, "video");
+    expect(video.model).toBe(encodeChannelModel("local", "mock-video"));
+    expect(video.size).toBe("16:9");
+    expect(video.videoSeconds).toBe("6");
+    expect(video.vquality).toBe("1080p");
+    expect(video.videoGenerateAudio).toBe("false");
+    const audio = applyCanvasProductionDefaults(config, defaults, "audio");
+    expect(audio.audioVoice).toBe("alloy");
+    expect(audio.audioSpeed).toBe("1.1");
+    expect(audio.audioEmotionControlMethod).toBe("自定义");
+    expect(audio.audioEmotionHappy).toBe("0.6");
+    expect(applyCanvasProductionDefaults(config, undefined, "image")).toBe(config);
+});
+
+test("style defaults reuse the existing style profile snapshot fields", () => {
+    const profile = createStyleProfileSnapshot({ presetId: "ink", title: "水墨", description: "留白", tags: ["国风"], prompt: "水墨笔触", negativePrompt: "照片" });
+    expect(canvasStyleDefaultsFromProfile(profile)).toEqual({ presetId: "ink", title: "水墨", description: "留白", tags: ["国风"], prompt: "水墨笔触", negativePrompt: "照片" });
 });

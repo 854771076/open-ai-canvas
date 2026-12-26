@@ -1,7 +1,7 @@
 import { workspacePath } from "@/lib/workspace-routes";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Clapperboard, CloudDownload, CopyPlus, Ellipsis, Focus, FolderKanban, Home, ImagePlus, LayoutGrid, Workflow, LoaderCircle, Menu, PanelsLeftBottom, Pencil, Plus, Redo2, Save, Search, Share2, Trash2, Undo2, Upload } from "lucide-react";
+import { Clapperboard, CloudDownload, CopyPlus, Ellipsis, Focus, FolderKanban, Home, ImagePlus, LayoutGrid, Palette, Workflow, LoaderCircle, Menu, PanelsLeftBottom, Pencil, Plus, Redo2, Save, Search, Share2, Trash2, Undo2, Upload } from "lucide-react";
 import { Button, Dropdown } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 
@@ -40,6 +40,7 @@ type CanvasProjectHeadingProps = {
     onRedo: () => void;
     syncIcon?: ReactNode;
     onOpenSearch: () => void;
+    onOpenProductionDefaults?: () => void;
     /** kind=drama 表示关联的是自动制作短剧，链接回短剧制作台。 */
     projectContext?: CanvasContextSummary & { projectId: string; projectName: string; kind?: "drama" };
 };
@@ -79,6 +80,7 @@ export function CanvasProjectHeading({
     onRedo,
     syncIcon,
     onOpenSearch,
+    onOpenProductionDefaults,
     projectContext,
 }: CanvasProjectHeadingProps) {
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
@@ -118,6 +120,7 @@ export function CanvasProjectHeading({
                             { type: "divider" },
                             { key: "import", icon: <Upload className="size-4" />, label: "导入素材", onClick: onImportImage },
                             { key: "search", icon: <Search className="size-4" />, label: <MenuLabel text="搜索节点" shortcut="⌘ F" />, onClick: onOpenSearch },
+                            { key: "production-defaults", icon: <Palette className="size-4" />, label: "画布生成默认", onClick: onOpenProductionDefaults },
                             { type: "divider" },
                             { key: "undo", disabled: !canUndo, icon: <Undo2 className="size-4" />, label: <MenuLabel text="撤销" shortcut="⌘ Z" />, onClick: onUndo },
                             { key: "redo", disabled: !canRedo, icon: <Redo2 className="size-4" />, label: <MenuLabel text="重做" shortcut="⌘ ⇧ Z / ⌘ Y" />, onClick: onRedo },

@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	agenttool "yingce/backend/internal/agent/tool"
@@ -266,5 +267,55 @@ func TestCloudAgentDefaultsApplyToBatchItems(t *testing.T) {
 	}
 	if resolved.ChannelID != "channel" || resolved.ChannelModelKey != "seedance-test" || resolved.Size != "9:16" || resolved.Duration != 6 || resolved.VideoGenerateAudio == nil || *resolved.VideoGenerateAudio {
 		t.Fatalf("batch item did not inherit canvas defaults or lost explicit false: %+v", resolved)
+	}
+}
+
+func TestCloudAgentDefaultsTextStyleAndAudioOptions(t *testing.T) {
+	s, _, _ := agentMediaFixture(t)
+	textCall := defaultsCall(agenttool.CanvasDefaultsUpdate, map[string]any{
+		"defaultsHash": cloudAgentDefaultsHash(nil), "mode": "text",
+		"text": map[string]any{"modelSelection": map[string]any{"kind": "logical", "logicalModelId": "logical-text"}},
+	})
+	if _, err := applyCloudAgentDefaults(s.repo, "user", "agent-canvas", textCall, mustRuntimePolicy(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	project, err := s.repo.CanvasProjectForUser("user", "agent-canvas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := creationDocument(project.PayloadJSON)
+	afterText, err := cloudAgentDefaultsFromDocument(doc)
+	if err != nil || afterText.Text == nil || afterText.Text.ModelSelection == nil || afterText.Text.ModelSelection.LogicalModelID != "logical-text" {
+		t.Fatalf("text default not stored: %+v, %v", afterText, err)
+	}
+	styleCall := defaultsCall(agenttool.CanvasDefaultsUpdate, map[string]any{
+		"defaultsHash": cloudAgentDefaultsHash(afterText), "mode": "style",
+		"style": map[string]any{"presetId": "qa-ink", "title": "QA 水墨", "prompt": "统一使用水墨笔触与留白构图"},
+	})
+	result, err := applyCloudAgentDefaults(s.repo, "user", "agent-canvas", styleCall, mustRuntimePolicy(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := result.(map[string]any)["defaults"].(contract.ProductionDefaults)
+	state := &cloudAgentRuntime{ProductionDefaults: &updated}
+	if state.ProductionDefaults.Style == nil || state.ProductionDefaults.Style.Prompt == "" || state.ProductionDefaults.Text == nil {
+		t.Fatalf("style or text default missing after update: %+v", state.ProductionDefaults)
+	}
+	styled := cloudAgentApplyStyleDefault("一只猫坐在窗边", state, "image")
+	if !strings.Contains(styled, "【画布默认画风】") || !strings.Contains(styled, "水墨笔触") {
+		t.Fatalf("agent image prompt did not inherit canvas style: %q", styled)
+	}
+	if again := cloudAgentApplyStyleDefault(styled, state, "image"); again != styled {
+		t.Fatalf("style prompt was appended twice: %q", again)
+	}
+	if audio := cloudAgentApplyStyleDefault("配音文本", state, "audio"); audio != "配音文本" {
+		t.Fatalf("audio prompt was unexpectedly changed: %q", audio)
+	}
+	audioDefaults, err := contract.ParseProductionDefaults(json.RawMessage(`{"audio":{"options":{"audioEmotionControlMethod":"自定义","audioEmotionHappy":"0.6","audioSpeed":"1.1"}}}`))
+	if err != nil || audioDefaults.Audio == nil || audioDefaults.Audio.Options.AudioEmotionHappy == nil || *audioDefaults.Audio.Options.AudioEmotionHappy != "0.6" {
+		t.Fatalf("audio emotion default rejected: %+v, %v", audioDefaults, err)
+	}
+	if _, err := contract.ParseProductionDefaults(json.RawMessage(`{"style":{"presetId":"x","title":"x","prompt":""}}`)); err == nil {
+		t.Fatal("empty style prompt must be rejected")
 	}
 }

@@ -55,7 +55,8 @@ import { CanvasCharacterReferenceNodeContent } from "@/components/canvas/canvas-
 import { CanvasCharacterReferenceModal } from "@/components/canvas/canvas-character-reference-modal";
 import { WorkspaceState } from "@/components/layout/workspace-state";
 import { resolveProjectCanvasStyle } from "@/components/canvas/canvas-style-picker-modal";
-import { createStyleProfileSnapshot, resolveStyleProfile, serializeStyleProfile } from "@/lib/canvas/style-profile";
+import { createStyleProfileSnapshot, parseStyleProfile, resolveStyleProfile, serializeStyleProfile } from "@/lib/canvas/style-profile";
+import { canvasStyleDefaultsFromProfile } from "@/lib/canvas/production-defaults";
 import { CanvasNodeToolbar, CanvasNodeInfoModal } from "@/components/canvas/canvas-node-toolbar";
 import { CanvasMediaVersionModal } from "@/components/canvas/canvas-media-version-modal";
 import { CanvasVideoFrameDialog } from "@/components/canvas/canvas-video-frame-dialog";
@@ -67,6 +68,7 @@ import { CanvasNodeAnglePanel } from "@/components/canvas/canvas-node-angle-dial
 import { CanvasNodeLightingPanel } from "@/components/canvas/canvas-node-lighting-dialog";
 import { CanvasNodeSearchModal } from "@/components/canvas/canvas-node-search-modal";
 import { CanvasStylePickerModal } from "@/components/canvas/canvas-style-picker-modal";
+import { CanvasProductionDefaultsDialog } from "@/components/canvas/canvas-production-defaults-dialog";
 import { CanvasFileDropOverlay } from "@/components/canvas/canvas-file-drop-overlay";
 import { CanvasUploadModal } from "@/components/canvas/canvas-upload-modal";
 import { CanvasPanoramaConfigModal } from "@/components/canvas/canvas-panorama-config-modal";
@@ -331,6 +333,7 @@ function CanvasViewportPage() {
     const [characterLibraryPosition, setCharacterLibraryPosition] = useState<Position | undefined>();
     const [drawingNodeId, setDrawingNodeId] = useState<string | null>(null);
     const [stylePickerOpen, setStylePickerOpen] = useState(false);
+    const [productionDefaultsOpen, setProductionDefaultsOpen] = useState(false);
     // 姿势库：null 表示未打开，position 为右键菜单落点，缺省插到视口中心。
     const [poseLibraryRequest, setPoseLibraryRequest] = useState<{ position?: Position } | null>(null);
     const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
@@ -833,6 +836,37 @@ function CanvasViewportPage() {
         node.height = 240;
         setNodes((nodes) => [...nodes, node]);
     }, [drama.active, getCanvasCenter, linkedProjectQuery.data?.project, projectLoaded, setNodes]);
+
+    useEffect(() => {
+        // Agent 或其它端更新画布默认画风后，同步到既有画风节点，保持生成执行器只有一份画风来源。
+        if (drama.active || !projectLoaded) return;
+        const style = currentProject?.productionDefaults?.style;
+        if (!style) return;
+        const profile = createStyleProfileSnapshot({ ...style, description: style.description || "", tags: style.tags || [], source: "user", revision: 1 });
+        const profileJson = serializeStyleProfile(profile);
+        const current = nodesRef.current.find((node) => node.type === CanvasNodeType.Text && node.metadata?.workflowKind === "styleboard");
+        if (current && current.metadata?.stylePresetId === profile.presetId && current.metadata?.content === profile.prompt && current.metadata?.styleProfileJson === profileJson) return;
+        const metadata = {
+            content: profile.prompt,
+            prompt: profile.prompt,
+            status: NODE_STATUS_SUCCESS,
+            workflowKind: "styleboard" as const,
+            workflowTitle: "项目画风",
+            workflowDescription: profile.description,
+            stylePresetId: profile.presetId,
+            styleProfileJson: profileJson,
+            fontSize: 14,
+        };
+        if (current) {
+            setNodes((nodes) => nodes.map((node) => (node.id === current.id ? { ...node, title: `项目画风 · ${profile.title}`, metadata: { ...node.metadata, ...metadata } } : node)));
+            return;
+        }
+        const node = createCanvasNode(CanvasNodeType.Text, getCanvasCenter(), metadata);
+        node.title = `项目画风 · ${profile.title}`;
+        node.width = 420;
+        node.height = 240;
+        setNodes((nodes) => [...nodes, node]);
+    }, [currentProject?.productionDefaults?.style, drama.active, getCanvasCenter, nodesRef, projectLoaded, setNodes]);
 
     const {
         assetPickerOpen,
@@ -1793,6 +1827,11 @@ function CanvasViewportPage() {
         setSelectedConnectionId,
         setDialogNodeId,
         setStylePickerOpen,
+        onApplied: (profileJson) => {
+            const profile = parseStyleProfile(profileJson);
+            if (!profile) return;
+            updateProject(projectId, { productionDefaults: { ...(currentProject?.productionDefaults || {}), style: canvasStyleDefaultsFromProfile(profile) } });
+        },
     });
 
     const { addPrevisToCanvas, applyPrevisOutput, createPrevisShot, openPrevisWorkbench, prepareDramaPrevis, savePrevisScene } = useCanvasPrevis({
@@ -3059,6 +3098,7 @@ function CanvasViewportPage() {
             onRedo={redoCanvas}
             syncIcon={<CanvasSyncStatus projectId={projectId} />}
             onOpenSearch={() => setNodeSearchOpen(true)}
+            onOpenProductionDefaults={() => setProductionDefaultsOpen(true)}
             projectContext={
                 shortDramaEnabled && currentProject?.projectId
                     ? {
@@ -3192,6 +3232,25 @@ function CanvasViewportPage() {
                             ) : null}
 
                             <CanvasStylePickerModal open={stylePickerOpen} value={activeStylePresetId} applying={styleApplying} onClose={() => setStylePickerOpen(false)} onSelect={selectCanvasStyle} />
+                            <CanvasProductionDefaultsDialog
+                                open={productionDefaultsOpen}
+                                defaults={currentProject?.productionDefaults}
+                                currentStyleTitle={currentProject?.productionDefaults?.style?.title || nodesRef.current.find((node) => node.metadata?.workflowKind === "styleboard")?.metadata?.stylePresetId}
+                                styleApplying={styleApplying}
+                                onClose={() => setProductionDefaultsOpen(false)}
+                                onSave={(next) => {
+                                    updateProject(projectId, { productionDefaults: next });
+                                    setProductionDefaultsOpen(false);
+                                    message.success("画布生成默认已保存，仅影响当前画布的后续生成");
+                                }}
+                                onChooseStyle={() => setStylePickerOpen(true)}
+                                onClearStyle={() => {
+                                    const current = currentProject?.productionDefaults;
+                                    if (!current) return;
+                                    const { style: _removed, ...rest } = current;
+                                    updateProject(projectId, { productionDefaults: Object.keys(rest).length ? rest : undefined });
+                                }}
+                            />
 
                             <div className="relative flex min-h-0 min-w-0 flex-1">
                                 <div className="relative min-w-0 flex-1 overflow-clip">

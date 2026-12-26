@@ -29,6 +29,16 @@ export type Options = {
     audioLanguage?: string;
     audioDialect?: string;
     audioInstructions?: string;
+    audioEmotionControlMethod?: string;
+    audioEmotionRandom?: string;
+    audioEmotionHappy?: string;
+    audioEmotionAngry?: string;
+    audioEmotionSad?: string;
+    audioEmotionAfraid?: string;
+    audioEmotionDisgusted?: string;
+    audioEmotionMelancholic?: string;
+    audioEmotionSurprised?: string;
+    audioEmotionCalm?: string;
 };
 
 export type ReferenceBinding = {
@@ -59,10 +69,25 @@ export type MediaDefaults = {
     options: Options;
 };
 
+export type TextDefaults = {
+    modelSelection?: ModelSelection;
+};
+
+export type StyleDefaults = {
+    presetId: string;
+    title: string;
+    description?: string;
+    tags?: string[];
+    prompt: string;
+    negativePrompt?: string;
+};
+
 export type ProductionDefaults = {
     image?: MediaDefaults;
     video?: MediaDefaults;
     audio?: MediaDefaults;
+    text?: TextDefaults;
+    style?: StyleDefaults;
 };
 
 export const GENERATION_OPTION_FIELDS = [
@@ -191,5 +216,75 @@ export const GENERATION_OPTION_FIELDS = [
         name: "audioInstructions",
         node: "audioInstructions",
         task: "audioInstructions",
+    },
+    {
+        kind: "string",
+        modes: ["audio"],
+        name: "audioEmotionControlMethod",
+        node: "audioEmotionControlMethod",
+        task: "audioEmotionControlMethod",
+    },
+    {
+        kind: "string",
+        modes: ["audio"],
+        name: "audioEmotionRandom",
+        node: "audioEmotionRandom",
+        task: "audioEmotionRandom",
+    },
+    {
+        kind: "string",
+        modes: ["audio"],
+        name: "audioEmotionHappy",
+        node: "audioEmotionHappy",
+        task: "audioEmotionHappy",
+    },
+    {
+        kind: "string",
+        modes: ["audio"],
+        name: "audioEmotionAngry",
+        node: "audioEmotionAngry",
+        task: "audioEmotionAngry",
+    },
+    {
+        kind: "string",
+        modes: ["audio"],
+        name: "audioEmotionSad",
+        node: "audioEmotionSad",
+        task: "audioEmotionSad",
+    },
+    {
+        kind: "string",
+        modes: ["audio"],
+        name: "audioEmotionAfraid",
+        node: "audioEmotionAfraid",
+        task: "audioEmotionAfraid",
+    },
+    {
+        kind: "string",
+        modes: ["audio"],
+        name: "audioEmotionDisgusted",
+        node: "audioEmotionDisgusted",
+        task: "audioEmotionDisgusted",
+    },
+    {
+        kind: "string",
+        modes: ["audio"],
+        name: "audioEmotionMelancholic",
+        node: "audioEmotionMelancholic",
+        task: "audioEmotionMelancholic",
+    },
+    {
+        kind: "string",
+        modes: ["audio"],
+        name: "audioEmotionSurprised",
+        node: "audioEmotionSurprised",
+        task: "audioEmotionSurprised",
+    },
+    {
+        kind: "string",
+        modes: ["audio"],
+        name: "audioEmotionCalm",
+        node: "audioEmotionCalm",
+        task: "audioEmotionCalm",
     },
 ] as const;

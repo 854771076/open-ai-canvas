@@ -1194,14 +1194,14 @@
   },
   {
     "function": {
-      "description": "用户要求或已委托时修改默认值。先读取 defaultsHash；defaults 替换 mode 的完整配置，inherit=true 恢复继承，仅影响后续运行和新节点。临时选择不写默认，不改预算或权限。恢复旧值也须最新哈希。",
+      "description": "用户要求或已委托时修改默认值。先读取 defaultsHash；image/video/audio 用 defaults 替换完整配置，text 用 text 设置文本默认模型，style 用 style 设置画布默认画风；inherit=true 恢复继承。仅影响后续运行和新节点，不追改已有节点，不改预算或权限。",
       "name": "canvas_defaults_update",
       "parameters": {
         "additionalProperties": false,
         "properties": {
           "defaults": {
             "additionalProperties": false,
-            "description": "替换指定模式的完整配置，其他模式保持不变",
+            "description": "替换 image、video、audio 指定模式的完整配置，其他模式保持不变",
             "properties": {
               "modelSelection": {
                 "additionalProperties": false,
@@ -1235,6 +1235,36 @@
                     "type": "boolean"
                   },
                   "audioDialect": {
+                    "type": "string"
+                  },
+                  "audioEmotionAfraid": {
+                    "type": "string"
+                  },
+                  "audioEmotionAngry": {
+                    "type": "string"
+                  },
+                  "audioEmotionCalm": {
+                    "type": "string"
+                  },
+                  "audioEmotionControlMethod": {
+                    "type": "string"
+                  },
+                  "audioEmotionDisgusted": {
+                    "type": "string"
+                  },
+                  "audioEmotionHappy": {
+                    "type": "string"
+                  },
+                  "audioEmotionMelancholic": {
+                    "type": "string"
+                  },
+                  "audioEmotionRandom": {
+                    "type": "string"
+                  },
+                  "audioEmotionSad": {
+                    "type": "string"
+                  },
+                  "audioEmotionSurprised": {
                     "type": "string"
                   },
                   "audioFormat": {
@@ -1300,16 +1330,84 @@
             "type": "string"
           },
           "inherit": {
-            "description": "true 清除该模式的画布覆盖，不能同时提供 defaults",
+            "description": "true 清除该模式的画布覆盖，不能同时提供任何值",
             "type": "boolean"
           },
           "mode": {
             "enum": [
               "image",
               "video",
-              "audio"
+              "audio",
+              "text",
+              "style"
             ],
             "type": "string"
+          },
+          "style": {
+            "additionalProperties": false,
+            "description": "仅 mode=style 时提供，替换画布默认画风快照",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "negativePrompt": {
+                "type": "string"
+              },
+              "presetId": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "presetId",
+              "title",
+              "prompt"
+            ],
+            "type": "object"
+          },
+          "text": {
+            "additionalProperties": false,
+            "description": "仅 mode=text 时提供，替换文本节点默认模型选择",
+            "properties": {
+              "modelSelection": {
+                "additionalProperties": false,
+                "properties": {
+                  "channelId": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "logical",
+                      "channel"
+                    ],
+                    "type": "string"
+                  },
+                  "logicalModelId": {
+                    "type": "string"
+                  },
+                  "modelKey": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [],
+            "type": "object"
           }
         },
         "required": [

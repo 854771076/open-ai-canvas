@@ -50,6 +50,8 @@ func cloudAgentToolHandlers() map[string]cloudAgentToolHandler {
 		agenttool.CanvasCreateCharacter:  {Write: applyCloudAgentCharacterCreate, Preview: cloudAgentPreviewCharacterCreate},
 		agenttool.CanvasEditBatchTable:   {Write: applyCloudAgentBatchTableMutation, Preview: cloudAgentPreviewBatchTable},
 		agenttool.CanvasApplyOps:         {Write: applyCloudAgentCanvas, Preview: cloudAgentPreviewCanvas},
+		agenttool.CanvasCutRead:          {Read: cloudAgentHandleCanvasCutRead},
+		agenttool.CanvasCutEdit:          {Write: applyCloudAgentCutEdit, Preview: cloudAgentPreviewCutEdit},
 		agenttool.CanvasArrangeNodes:     {Write: applyCloudAgentArrangeNodes, Preview: cloudAgentPreviewArrange},
 		agenttool.GenerateMedia:          {Pipeline: cloudAgentToolMedia},
 		agenttool.GenerateMediaBatch:     {Pipeline: cloudAgentToolMedia},

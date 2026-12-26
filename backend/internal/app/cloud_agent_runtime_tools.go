@@ -125,6 +125,10 @@ func cloudAgentToolResult(runID string, state *cloudAgentRuntime, call cloudAgen
 				detail["exampleArguments"] = map[string]any{"snapshotHash": "<canvas_read_storyboard.nodeSnapshotHash>", "nodeId": "<script-node-id>", "action": "update", "rowId": "<row-id-from-canvas_read_storyboard>", "patch": map[string]any{"videoMotionPrompt": "<更新后的视频提示词>"}}
 			case agenttool.CanvasBuildBoard:
 				detail["exampleArguments"] = map[string]any{"snapshotHash": "<canvas_read_storyboard.canvasSnapshotHash>", "storyboardNodeId": "<script-node-id>", "keyframes": true, "videos": true}
+			case agenttool.CanvasCutRead:
+				detail["exampleArguments"] = map[string]any{"nodeId": "<type-cut-node-id-from-canvas_get_state>"}
+			case agenttool.CanvasCutEdit:
+				detail["exampleArguments"] = map[string]any{"nodeId": "<cut-node-id>", "nodeSnapshotHash": "<canvas_cut_read.nodeSnapshotHash>", "action": "compose", "sourceIds": []string{"canvas:<video-1-node-id>", "canvas:<video-2-node-id>"}}
 			}
 		}
 		// 稳定归类 + 可行动字段：只加标注，不改任何放行/拒绝判定。
@@ -416,7 +420,7 @@ func cloudAgentInvalidateReadCache(state *cloudAgentRuntime) {
 	// profile preferences, and the model catalog do not change when a canvas is
 	// edited, so retaining them avoids re-reading large unrelated tool results.
 	for key := range state.ToolReadResults {
-		if strings.HasPrefix(key, "canvas_get_state:") || strings.HasPrefix(key, "canvas_read_storyboard:") || strings.HasPrefix(key, "admin_channel_read:") {
+		if strings.HasPrefix(key, "canvas_get_state:") || strings.HasPrefix(key, "canvas_cut_read:") || strings.HasPrefix(key, "canvas_read_storyboard:") || strings.HasPrefix(key, "admin_channel_read:") {
 			delete(state.ToolReadResults, key)
 			delete(state.ToolReadReplays, key)
 		}

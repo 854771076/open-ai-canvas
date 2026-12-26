@@ -4357,6 +4357,20 @@ function CanvasViewportPage() {
                                                   }}
                                                   insertCutAssets={clipDesk.insertCutAssets}
                                                   attachCutOutput={clipDesk.attachCutOutput}
+                                                  onAskAgent={(message) => {
+                                                      const target = nodesRef.current.find((item) => item.id === node.id);
+                                                      clipDesk.closeCutDesk();
+                                                      if (target) {
+                                                          const selection = new Set([target.id]);
+                                                          selectedNodeIdsRef.current = selection;
+                                                          setSelectedNodeIds(selection);
+                                                      }
+                                                      openAgent();
+                                                      setAgentPrefillRequest((current) => ({
+                                                          id: (current?.id ?? 0) + 1,
+                                                          text: `请结合当前画布上的剪辑节点「${node.title}」帮我完成这次剪辑：${message}\n先使用 canvas_get_state 和 canvas_cut_read 确认真实视频节点、素材 sourceId 与 clipId；如果是把多个视频编排在一起，使用 canvas_cut_edit 的 compose，并按 sourceIds 给出顺序。用户没有指定入出点时保留素材的可用区间，不要擅自删减。完成后重新读取核对。`,
+                                                      }));
+                                                  }}
                                               />
                                           </Suspense>
                                       );

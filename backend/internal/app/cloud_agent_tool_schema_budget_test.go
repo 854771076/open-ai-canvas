@@ -77,9 +77,11 @@ func TestCloudAgentToolSchemaStaysCompact(t *testing.T) {
 	// 世界引擎扩展与主分支批量工具后为 37 个工具、47,545 字节，预算显式上调到 49,000，保留约3%的余量。
 	// 合并上游 ask_user recommended、上游工具描述更新与主干的视频观察、画布默认配置读写、
 	// Sculpt/Mesh 建模字段、V3 预演参数后，完整夹具按 Go JSON 编码实测为 44 个工具、
-	// 56,462 字节。预算显式调整为 57,000，保留约 0.95% 的余量；再加字段前请先压缩
-	// 描述，或重新测量后有意识地上调这个数字，而不是让 schema 悄悄膨胀。
-	const budget = 57000
+	// 56,462 字节。预算显式调整为 57,000，保留约 0.95% 的余量；再加入画布剪辑读取
+	// 与编辑工具（canvas_cut_read / canvas_cut_edit）后实测 46 个工具、59,431 字节，
+	// 预算显式调整为 63,000，保留约 6% 的余量；再加字段前请先压缩描述，或重新测量后
+	// 有意识地上调这个数字，而不是让 schema 悄悄膨胀。
+	const budget = 63000
 	if len(raw) > budget {
 		t.Fatalf("平台工具 schema 体积 %d 字节超出预算 %d：请压缩描述或显式调整预算", len(raw), budget)
 	}

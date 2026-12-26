@@ -320,6 +320,36 @@ func cloudAgentAllToolSchemas() []map[string]any {
 		},
 	}
 	add("canvas_apply_ops", "建空节点、编辑或连线，生成用 generate_media。禁删除、任意 metadata 和媒体 URL。省略 x/y 自动排位，批量排位用 canvas_arrange_nodes。更新按能力填 patch（坐标、视频首尾帧等）。镜头绑定示例：资产→分镜 {\"toHandleId\":\"row:<rowId>\"}，输出示例：分镜→图片/视频 {\"fromHandleId\":\"row:<rowId>\"}。rowId 取读取结果，不是镜头编号，整表用 storyboard:context。来源须 canSource，目标须 canTarget 并接受来源 inputKind。连线不改变已提交任务。", map[string]any{"snapshotHash": str("先读 canvas_get_state 取 snapshotHash"), "ops": map[string]any{"type": "array", "maxItems": 20, "items": opItem}}, "snapshotHash", "ops")
+	add("canvas_cut_read", "读取 type=cut 的画布剪辑节点。先用 canvas_get_state 找到真实 nodeId，再读取素材来源、片段 clipId、时间范围、速度、音量、字幕和配乐。返回的 nodeSnapshotHash 只用于后续 canvas_cut_edit。", map[string]any{
+		"nodeId": str("真实剪辑节点 ID；必须是 canvas_get_state 返回的 type=cut 节点"),
+	}, "nodeId")
+	add("canvas_cut_edit", "修改画布剪辑节点，必须先 canvas_cut_read。一次只执行一个明确动作，不能提交完整 metadata。compose 用 sourceIds 按顺序重建主视频轨，适合‘把视频1、视频2剪辑在一起’；trim、split、move、remove、speed、volume、caption 修改已有片段。时间单位均为毫秒，写入成功后必须重新 canvas_cut_read 核对。", map[string]any{
+		"nodeId":           str("真实剪辑节点 ID"),
+		"nodeSnapshotHash": str("canvas_cut_read 返回的 nodeSnapshotHash"),
+		"action":           map[string]any{"type": "string", "enum": []string{"compose", "trim", "split", "move", "remove", "speed", "volume", "caption"}},
+		"sourceIds":        map[string]any{"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true, "items": str("compose 使用的素材 source id，来自 canvas_cut_read.sources；按成片顺序填写")},
+		"clipId":           str("目标片段 clipId，来自 canvas_cut_read.clips"),
+		"newId":            str("split 生成的新片段 ID，必须唯一"),
+		"offsetMs":         map[string]any{"type": "integer", "minimum": 100, "description": "split 在当前片段内的相对位置"},
+		"inMs":             map[string]any{"type": "integer", "minimum": 0, "description": "trim 源素材入点"},
+		"outMs":            map[string]any{"type": "integer", "minimum": 100, "description": "trim 源素材出点，必须大于 inMs"},
+		"toIndex":          map[string]any{"type": "integer", "minimum": 0, "description": "move 的目标片段序号，从0开始"},
+		"speed":            map[string]any{"type": "number", "enum": []float64{0.5, 0.75, 1, 1.25, 1.5, 2}},
+		"volume":           map[string]any{"type": "number", "minimum": 0, "maximum": 1, "description": "原声音量，1为原音量"},
+		"text":             str("caption 的片段字幕文本"),
+	}, "nodeId", "nodeSnapshotHash", "action")
+	cutEditFunction := tools[len(tools)-1]["function"].(map[string]any)
+	cutEditParameters := cutEditFunction["parameters"].(map[string]any)
+	cutEditParameters["oneOf"] = []map[string]any{
+		{"properties": map[string]any{"action": map[string]any{"const": "compose"}}, "required": []string{"sourceIds"}},
+		{"properties": map[string]any{"action": map[string]any{"const": "trim"}}, "required": []string{"clipId", "inMs", "outMs"}},
+		{"properties": map[string]any{"action": map[string]any{"const": "split"}}, "required": []string{"clipId", "offsetMs", "newId"}},
+		{"properties": map[string]any{"action": map[string]any{"const": "move"}}, "required": []string{"clipId", "toIndex"}},
+		{"properties": map[string]any{"action": map[string]any{"const": "remove"}}, "required": []string{"clipId"}},
+		{"properties": map[string]any{"action": map[string]any{"const": "speed"}}, "required": []string{"clipId", "speed"}},
+		{"properties": map[string]any{"action": map[string]any{"const": "volume"}}, "required": []string{"clipId", "volume"}},
+		{"properties": map[string]any{"action": map[string]any{"const": "caption"}}, "required": []string{"clipId", "text"}},
+	}
 	add("canvas_arrange_nodes", "整理节点位置：只改坐标，不改内容、不改/建连线、不增删；先读并传 snapshotHash。mode 默认 auto（有连线按依赖，否则按媒体类型分区）；groups 为横向分带（label 展示名，可覆盖组 mode）。省略 nodeIds 整理全部可整理节点（跳过锁定、容器、批次子节点、已归属背板）；align 对齐/等距，dryRun 仅预演；最多50节点；单节点用 update_node x/y。", map[string]any{
 		"snapshotHash": str("最近一次画布读取的 snapshotHash"),
 		"nodeIds":      map[string]any{"type": "array", "maxItems": cloudAgentArrangeMaxNodes, "items": str("节点ID；省略=全部可整理")},

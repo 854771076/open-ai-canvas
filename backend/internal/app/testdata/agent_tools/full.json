@@ -2639,6 +2639,214 @@
   },
   {
     "function": {
+      "description": "读取 type=cut 的画布剪辑节点。先用 canvas_get_state 找到真实 nodeId，再读取素材来源、片段 clipId、时间范围、速度、音量、字幕和配乐。返回的 nodeSnapshotHash 只用于后续 canvas_cut_edit。",
+      "name": "canvas_cut_read",
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "nodeId": {
+            "description": "真实剪辑节点 ID；必须是 canvas_get_state 返回的 type=cut 节点",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nodeId"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
+      "description": "修改画布剪辑节点，必须先 canvas_cut_read。一次只执行一个明确动作，不能提交完整 metadata。compose 用 sourceIds 按顺序重建主视频轨，适合‘把视频1、视频2剪辑在一起’；trim、split、move、remove、speed、volume、caption 修改已有片段。时间单位均为毫秒，写入成功后必须重新 canvas_cut_read 核对。",
+      "name": "canvas_cut_edit",
+      "parameters": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "properties": {
+              "action": {
+                "const": "compose"
+              }
+            },
+            "required": [
+              "sourceIds"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "trim"
+              }
+            },
+            "required": [
+              "clipId",
+              "inMs",
+              "outMs"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "split"
+              }
+            },
+            "required": [
+              "clipId",
+              "offsetMs",
+              "newId"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "move"
+              }
+            },
+            "required": [
+              "clipId",
+              "toIndex"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "remove"
+              }
+            },
+            "required": [
+              "clipId"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "speed"
+              }
+            },
+            "required": [
+              "clipId",
+              "speed"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "volume"
+              }
+            },
+            "required": [
+              "clipId",
+              "volume"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "caption"
+              }
+            },
+            "required": [
+              "clipId",
+              "text"
+            ]
+          }
+        ],
+        "properties": {
+          "action": {
+            "enum": [
+              "compose",
+              "trim",
+              "split",
+              "move",
+              "remove",
+              "speed",
+              "volume",
+              "caption"
+            ],
+            "type": "string"
+          },
+          "clipId": {
+            "description": "目标片段 clipId，来自 canvas_cut_read.clips",
+            "type": "string"
+          },
+          "inMs": {
+            "description": "trim 源素材入点",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "newId": {
+            "description": "split 生成的新片段 ID，必须唯一",
+            "type": "string"
+          },
+          "nodeId": {
+            "description": "真实剪辑节点 ID",
+            "type": "string"
+          },
+          "nodeSnapshotHash": {
+            "description": "canvas_cut_read 返回的 nodeSnapshotHash",
+            "type": "string"
+          },
+          "offsetMs": {
+            "description": "split 在当前片段内的相对位置",
+            "minimum": 100,
+            "type": "integer"
+          },
+          "outMs": {
+            "description": "trim 源素材出点，必须大于 inMs",
+            "minimum": 100,
+            "type": "integer"
+          },
+          "sourceIds": {
+            "items": {
+              "description": "compose 使用的素材 source id，来自 canvas_cut_read.sources；按成片顺序填写",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "speed": {
+            "enum": [
+              0.5,
+              0.75,
+              1,
+              1.25,
+              1.5,
+              2
+            ],
+            "type": "number"
+          },
+          "text": {
+            "description": "caption 的片段字幕文本",
+            "type": "string"
+          },
+          "toIndex": {
+            "description": "move 的目标片段序号，从0开始",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "volume": {
+            "description": "原声音量，1为原音量",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "nodeId",
+          "nodeSnapshotHash",
+          "action"
+        ],
+        "type": "object"
+      }
+    },
+    "type": "function"
+  },
+  {
+    "function": {
       "description": "整理节点位置：只改坐标，不改内容、不改/建连线、不增删；先读并传 snapshotHash。mode 默认 auto（有连线按依赖，否则按媒体类型分区）；groups 为横向分带（label 展示名，可覆盖组 mode）。省略 nodeIds 整理全部可整理节点（跳过锁定、容器、批次子节点、已归属背板）；align 对齐/等距，dryRun 仅预演；最多50节点；单节点用 update_node x/y。",
       "name": "canvas_arrange_nodes",
       "parameters": {

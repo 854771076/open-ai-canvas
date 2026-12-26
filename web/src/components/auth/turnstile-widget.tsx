@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { CircleAlert, RefreshCw } from "lucide-react";
 
 type TurnstileWidget = {
     render: (container: HTMLElement, options: Record<string, unknown>) => string | number;
@@ -120,14 +121,20 @@ export function TurnstileWidget({ siteKey, onToken, resetKey = 0 }: { siteKey: s
 
     if (!siteKey) return null;
     return (
-        <div className="auth-turnstile-status">
+        <div className="auth-turnstile-status" data-state={error ? "error" : "ready"}>
             <div ref={containerRef} className="auth-turnstile" aria-label="Cloudflare Turnstile 人机验证" />
             {error ? (
-                <div role="status">
-                    {error}{" "}
-                    <button type="button" className="auth-form-link" onClick={() => setRetryKey((value) => value + 1)}>
-                        重新加载验证
-                    </button>
+                <div role="status" className="auth-turnstile-error">
+                    <span className="auth-turnstile-error-icon" aria-hidden="true">
+                        <CircleAlert />
+                    </span>
+                    <span className="auth-turnstile-error-copy">
+                        <span>{error}</span>
+                        <button type="button" className="auth-form-link is-strong auth-turnstile-retry" onClick={() => setRetryKey((value) => value + 1)}>
+                            <RefreshCw aria-hidden="true" />
+                            重新加载验证
+                        </button>
+                    </span>
                 </div>
             ) : null}
         </div>

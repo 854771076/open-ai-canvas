@@ -67,9 +67,71 @@
 }
 
 .auth-turnstile-status {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
     min-width: 0;
     color: var(--auth-muted);
     font-size: var(--fs-caption);
+}
+
+/* 验证厂商的 iframe 在失败时会展开成一块不可控的报错框；失败后由页面接管为紧凑、可重试的提示。 */
+.auth-turnstile-status[data-state="error"] .auth-turnstile {
+    display: none;
+}
+
+.auth-turnstile-error {
+    display: flex;
+    width: 100%;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: var(--control-border-width) solid color-mix(in srgb, var(--destructive) 24%, transparent);
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--destructive) 6%, transparent);
+    color: var(--foreground);
+    font-size: var(--fs-ui);
+    line-height: 1.55;
+    text-align: start;
+}
+
+.auth-turnstile-error-icon {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    place-items: center;
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--destructive) 14%, transparent);
+    color: var(--destructive);
+}
+
+.auth-turnstile-error-icon svg {
+    width: 17px;
+    height: 17px;
+}
+
+.auth-turnstile-error-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+}
+
+.auth-turnstile-retry.auth-form-link {
+    display: inline-flex;
+    min-height: 24px;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--fs-caption);
+}
+
+.auth-turnstile-retry svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
 }
 
 .auth-form-pair {

@@ -17,6 +17,8 @@ import { useAuthDialogStore } from "@/stores/use-auth-dialog-store";
 import { brandStudioLabel, useAppearanceStore } from "@/stores/use-appearance-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { useThemePack } from "@/themes/use-theme-pack";
+import "./auth-scene.css";
 
 /**
  * /login、/register、/forgot-password 的路由外壳。后台选择弹窗模式时，
@@ -56,6 +58,9 @@ function AuthPageScene() {
     const theme = useThemeStore((state) => state.theme);
     const reducedMotion = useReducedMotion();
     const { t } = useTranslation();
+    // 自带完整插画与宣纸/云笺体系的主题包保留各自的手机版登录构图。
+    const themePack = useThemePack();
+    const cinematicMobile = !themePack;
     const videoRef = useRef<HTMLVideoElement>(null);
     const [manualVideoActive, setManualVideoActive] = useState(false);
     const [videoPlaying, setVideoPlaying] = useState(false);
@@ -76,8 +81,8 @@ function AuthPageScene() {
     };
 
     return (
-        <main className="auth-scene h-dvh min-h-0 overflow-y-auto lg:overflow-hidden">
-            <div className="grid min-h-full lg:h-full lg:grid-cols-[minmax(0,1.32fr)_minmax(520px,1fr)]">
+        <main className="auth-scene h-dvh min-h-0 overflow-y-auto lg:overflow-hidden" data-cinematic={cinematicMobile ? "true" : undefined}>
+            <div className="auth-scene-layout grid min-h-full lg:h-full lg:grid-cols-[minmax(0,1.32fr)_minmax(520px,1fr)]">
                 <section className="auth-scene-hero relative min-h-[250px] overflow-hidden sm:min-h-[320px] lg:min-h-0" aria-label={t("auth.brandFilm", { brand: appearance.brandName })}>
                     {videoActive && appearance.authVideoUrl ? (
                         <video
@@ -98,10 +103,10 @@ function AuthPageScene() {
                     ) : null}
                     <div aria-hidden className="auth-scene-hero-overlay absolute inset-0" />
                     <div aria-hidden className="auth-scene-video-blend absolute inset-y-0 right-0 hidden w-[clamp(120px,14vw,240px)] lg:block" />
-                    <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-4 p-5 sm:p-7 lg:p-9">
+                    <div className="auth-scene-hero-top absolute inset-x-0 top-0 flex items-center justify-between gap-4 p-5 sm:p-7 lg:p-9">
                         <Link to="/" className="auth-scene-brand inline-flex items-center gap-2 text-sm font-semibold drop-shadow-sm transition-opacity hover:opacity-80">
                             <BrandLogo theme={theme} className="size-7" alt="" fallback={<span className="size-7 bg-current" style={{ mask: "url(/logo.svg) center / contain no-repeat", WebkitMask: "url(/logo.svg) center / contain no-repeat" }} />} />
-                            {appearance.brandName}
+                            <span className="auth-scene-brand-name">{appearance.brandName}</span>
                         </Link>
                         <button
                             type="button"
@@ -111,14 +116,14 @@ function AuthPageScene() {
                             aria-pressed={videoPlaying}
                         >
                             <Play className="size-3 fill-current" />
-                            {videoPlaying ? t("auth.videoPlaying") : t("auth.playVideo")}
+                            <span className="auth-scene-hero-control-label">{videoPlaying ? t("auth.videoPlaying") : t("auth.playVideo")}</span>
                         </button>
                     </div>
                     <motion.div
                         initial={reducedMotion ? false : { opacity: 0, y: 18 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: aceternityMotion.duration.panel, ease: aceternityMotion.easing.enter }}
-                        className="absolute inset-x-0 bottom-0 max-w-2xl p-5 sm:p-7 lg:p-10"
+                        className="auth-scene-hero-copy absolute inset-x-0 bottom-0 max-w-2xl p-5 sm:p-7 lg:p-10"
                     >
                         <p className="auth-scene-hero-muted text-xs font-semibold tracking-[0.18em]">{brandStudioLabel(appearance)}</p>
                         <h1 className="auth-scene-hero-title mt-3 max-w-xl whitespace-pre-line text-3xl font-semibold leading-tight sm:text-4xl lg:text-5xl">{appearance.authHeroTitle}</h1>
@@ -127,7 +132,7 @@ function AuthPageScene() {
                 </section>
 
                 <section className="auth-scene-form-pane relative flex min-h-[660px] flex-col items-center overflow-y-auto px-4 pt-20 sm:px-8 lg:min-h-0 lg:px-10 lg:pt-20">
-                    <div className="absolute right-5 top-5 z-20 flex items-center gap-2 lg:right-8 lg:top-8">
+                    <div className="auth-scene-controls absolute right-5 top-5 z-20 flex items-center gap-2 lg:right-8 lg:top-8">
                         <LanguageMenu variant="auth" />
                         <Link to="/" className="auth-scene-return inline-flex h-9 items-center gap-2 rounded-full px-4 text-xs backdrop-blur-xl transition">
                             <ArrowLeft className="size-3.5" />
@@ -135,13 +140,13 @@ function AuthPageScene() {
                         </Link>
                     </div>
 
-                    <div className="flex w-full flex-1 items-center justify-center">
+                    <div className="auth-scene-form-pane-inner flex w-full flex-1 items-center justify-center">
                         <motion.div
                             initial={reducedMotion ? false : { opacity: 0, y: 14 }}
                             animate={{ opacity: 1, y: 0 }}
                             layout={!reducedMotion}
                             transition={{ duration: aceternityMotion.duration.panel, ease: aceternityMotion.easing.enter }}
-                            className="my-auto w-full max-w-[460px] py-6"
+                            className="auth-scene-form-stage my-auto w-full max-w-[460px] py-6"
                         >
                             <Outlet />
                         </motion.div>

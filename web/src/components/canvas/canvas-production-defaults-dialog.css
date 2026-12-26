@@ -497,8 +497,8 @@
     margin: 0;
     max-height: 152px;
     overflow-y: auto;
-    padding-left: 16px;
-    border-left: 2px solid rgba(242, 180, 93, 0.64);
+    padding-top: 14px;
+    border-top: 1px solid rgba(242, 180, 93, 0.32);
     color: rgba(245, 241, 232, 0.72);
     font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
     font-size: 11.5px;
@@ -509,7 +509,7 @@
 }
 
 .cd-style-prompt.is-empty {
-    border-left-color: rgba(255, 255, 255, 0.16);
+    border-top-color: rgba(255, 255, 255, 0.16);
     color: rgba(245, 241, 232, 0.44);
     font-family: inherit;
     font-size: 12px;
@@ -694,8 +694,8 @@
 .cd-note {
     margin: 0;
     padding: 13px 15px;
-    border-left: 2px solid color-mix(in srgb, var(--cd-amber) 70%, transparent);
-    border-radius: 0 10px 10px 0;
+    border: 1px solid color-mix(in srgb, var(--cd-amber) 24%, transparent);
+    border-radius: 12px;
     background: color-mix(in srgb, var(--cd-amber) 7%, transparent);
     color: color-mix(in srgb, var(--foreground) 62%, transparent);
     font-size: 11.5px;

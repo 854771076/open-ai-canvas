@@ -318,4 +318,15 @@ func TestCloudAgentDefaultsTextStyleAndAudioOptions(t *testing.T) {
 	if _, err := contract.ParseProductionDefaults(json.RawMessage(`{"style":{"presetId":"x","title":"x","prompt":""}}`)); err == nil {
 		t.Fatal("empty style prompt must be rejected")
 	}
+	legacyDoc := map[string]any{"nodes": []map[string]any{{
+		"id": "style-1", "type": "text", "title": "项目画风 · 节点旧画风",
+		"metadata": map[string]any{"workflowKind": "styleboard", "stylePresetId": "node-old", "prompt": "旧画风节点提示词", "content": "旧画风节点提示词"},
+	}}}
+	effective, err := cloudAgentRunDefaultsFromDocument(legacyDoc)
+	if err != nil || effective == nil || effective.Style == nil || effective.Style.PresetId != "node-old" || effective.Style.Prompt != "旧画风节点提示词" {
+		t.Fatalf("run defaults did not fall back to existing styleboard node: %+v, %v", effective, err)
+	}
+	if stored, _ := cloudAgentDefaultsFromDocument(legacyDoc); stored != nil {
+		t.Fatal("run-time style fallback must not be persisted as an explicit canvas override")
+	}
 }

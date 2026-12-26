@@ -845,7 +845,8 @@ function CanvasViewportPage() {
         const profile = createStyleProfileSnapshot({ ...style, description: style.description || "", tags: style.tags || [], source: "user", revision: 1 });
         const profileJson = serializeStyleProfile(profile);
         const current = nodesRef.current.find((node) => node.type === CanvasNodeType.Text && node.metadata?.workflowKind === "styleboard");
-        if (current && current.metadata?.stylePresetId === profile.presetId && current.metadata?.content === profile.prompt && current.metadata?.styleProfileJson === profileJson) return;
+        // 用户从风格中心选择时，画风节点已保存完整档案（含资产与执行策略）；只在预设或提示词确实不同时才用默认快照同步。
+        if (current && current.metadata?.stylePresetId === profile.presetId && current.metadata?.content === profile.prompt) return;
         const metadata = {
             content: profile.prompt,
             prompt: profile.prompt,
@@ -3235,7 +3236,13 @@ function CanvasViewportPage() {
                             <CanvasProductionDefaultsDialog
                                 open={productionDefaultsOpen}
                                 defaults={currentProject?.productionDefaults}
-                                currentStyleTitle={currentProject?.productionDefaults?.style?.title || nodesRef.current.find((node) => node.metadata?.workflowKind === "styleboard")?.metadata?.stylePresetId}
+                                currentStyleTitle={
+                                    currentProject?.productionDefaults?.style?.title ||
+                                    nodesRef.current
+                                        .find((node) => node.metadata?.workflowKind === "styleboard")
+                                        ?.title?.replace(/^(?:项目)?画风\s*[·：:]?\s*/, "")
+                                        .trim()
+                                }
                                 styleApplying={styleApplying}
                                 onClose={() => setProductionDefaultsOpen(false)}
                                 onSave={(next) => {

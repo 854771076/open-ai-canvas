@@ -206,7 +206,8 @@ export function CanvasProductionDefaultsDialog({ open, defaults, currentStyleTit
                                         {style ? `已固定：${style.title}` : currentStyleTitle ? `当前画风节点：${currentStyleTitle}（未固定为画布默认）` : "尚未选择画布默认画风"}
                                     </div>
                                     {style?.prompt && <p className="mt-2 line-clamp-4 whitespace-pre-wrap break-words text-xs leading-5 text-foreground/65">{style.prompt}</p>}
-                                    {!style && <p className="mt-1.5 text-xs leading-5 text-foreground/55">不固定时沿用现有风格节点/项目画风或模型默认；选择后会同步到画布画风节点。</p>}
+                                    {!style && <p className="mt-1.5 text-xs leading-5 text-foreground/55">不固定时沿用现有画风节点/项目画风或模型默认；选择或清除画风会立即同步到画布画风节点，无需等待底部保存。</p>}
+                                    {style && <p className="mt-1.5 text-xs leading-5 text-foreground/50">画风的选择与清除立即生效；本页其他模式的修改需点击底部保存。</p>}
                                 </div>
                             </div>
                         </section>

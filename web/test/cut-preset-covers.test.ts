@@ -1,35 +1,33 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { CUT_GRADE_PRESETS, NEUTRAL_CUT_GRADE, cutGradePreviewStyle } from "../src/lib/cut/cut-grade";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CUT_GRADE_PRESETS } from "../src/lib/cut/cut-grade";
 import { CUT_TRANSITION_PRESETS } from "../src/lib/cut/cut-transition";
 
+const publicDir = fileURLToPath(new URL("../public", import.meta.url));
 const deskSource = readFileSync(new URL("../src/components/canvas/cut/canvas-cut-desk.tsx", import.meta.url), "utf8");
-const deskCss = readFileSync(new URL("../src/components/canvas/cut/canvas-cut-desk.css", import.meta.url), "utf8");
+
+function publicAssetSize(urlPath: string) {
+    const file = join(publicDir, urlPath.replace(/^\//, ""));
+    return existsSync(file) ? statSync(file).size : 0;
+}
 
 describe("cut preset covers", () => {
-    test("official grade and transition cards never request absent reference images", () => {
-        expect(deskSource).not.toContain("/cut/reference/");
-        expect(CUT_GRADE_PRESETS.length).toBe(29);
-        expect(CUT_GRADE_PRESETS.every((preset) => !("image" in preset))).toBe(true);
-        expect(CUT_TRANSITION_PRESETS.map((preset) => preset.kind)).toEqual(["dissolve", "fadeblack", "fadewhite", "push", "wipeleft", "wiperight"]);
-        expect(deskSource).toContain("data-kind={preset.kind}");
-    });
-
-    test("grade cover uses the current sample frame with the preset filter", () => {
-        const style = cutGradePreviewStyle(NEUTRAL_CUT_GRADE, "blob:current-frame");
-        expect(style.filter).toBeTruthy();
-        expect(style.backgroundImage).toBe('url("blob:current-frame")');
-        expect(style.backgroundSize).toBe("cover");
-        const fallback = cutGradePreviewStyle(NEUTRAL_CUT_GRADE);
-        expect(fallback.filter).toBeTruthy();
-        expect("backgroundImage" in fallback).toBe(false);
-    });
-
-    test("grade and transition swatches retain visible CSS gradient fallbacks", () => {
-        expect(deskCss).toMatch(/\.canvas-cut-grade-swatch\s*\{[^}]*background:\s*linear-gradient/s);
-        expect(deskCss).toMatch(/\.canvas-cut-transition-thumb\s*\{[^}]*background:\s*linear-gradient/s);
-        for (const kind of ["fadeblack", "fadewhite", "push", "wipeleft", "wiperight"]) {
-            expect(deskCss).toMatch(new RegExp(`\\.canvas-cut-transition-thumb\\[data-kind="${kind}"\\]\\s*\\{[^}]*background:\\s*linear-gradient`, "s"));
+    test("official grade presets ship their reference thumbnails", () => {
+        const imagePresets = CUT_GRADE_PRESETS.filter((preset) => preset.image);
+        expect(imagePresets).toHaveLength(28);
+        for (const preset of imagePresets) {
+            expect(preset.image?.startsWith("/cut/reference/grades/")).toBe(true);
+            expect(publicAssetSize(preset.image!)).toBeGreaterThan(0);
         }
+    });
+
+    test("transition presets ship their reference thumbnails and the desk renders them", () => {
+        expect(CUT_TRANSITION_PRESETS.map((preset) => preset.kind)).toEqual(["dissolve", "fadeblack", "fadewhite", "push", "wipeleft", "wiperight"]);
+        for (const preset of CUT_TRANSITION_PRESETS) {
+            expect(publicAssetSize(`/cut/reference/transitions/${preset.kind}.jpg`)).toBeGreaterThan(0);
+        }
+        expect(deskSource).toContain("/cut/reference/transitions/${preset.kind}.jpg");
     });
 });

@@ -84,7 +84,7 @@ import {
 import { cutCaptionTrack, cutCueCaptionText, editedCueTrack } from "@/lib/cut/cut-captions";
 import { transcribeCutAudio } from "@/components/canvas/cut/cut-offline-model";
 import { CUT_CAPTION_STYLES, cutCaptionStyleById, cutCaptionStyleWithOverride, type CutCaptionStyleOverride } from "@/lib/cut/cut-caption";
-import { CUT_GRADE_PRESETS, NEUTRAL_CUT_GRADE, gradeFromImagePixels, isNeutralCutGrade, isSameCutGrade } from "@/lib/cut/cut-grade";
+import { CUT_GRADE_PRESETS, NEUTRAL_CUT_GRADE, cutGradePreviewStyle, gradeFromImagePixels, isNeutralCutGrade, isSameCutGrade } from "@/lib/cut/cut-grade";
 import { parseCutLutCube, scaleCutLutCube, type CutLut } from "@/lib/cut/cut-lut";
 import { CUT_TEXT_PRESETS, activeCutTexts, cutTextStyleById, type CutTextLayer } from "@/lib/cut/cut-text";
 import { CUT_TRANSITION_PRESETS, cutLayoutWithTransitions, normalizeCutTransitions, type CutTransition, type CutTransitionKind } from "@/lib/cut/cut-transition";
@@ -1536,12 +1536,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                                         aria-pressed={boundaryTransition?.kind === preset.kind}
                                                         onClick={() => setBoundaryTransition(preset.kind)}
                                                     >
-                                                        <span
-                                                            className="canvas-cut-transition-thumb"
-                                                            data-kind={preset.kind}
-                                                            aria-hidden
-                                                            style={{ backgroundImage: `url("/cut/reference/transitions/${preset.kind}.jpg")`, backgroundSize: "cover", backgroundPosition: "center" }}
-                                                        />
+                                                        <span className="canvas-cut-transition-thumb" data-kind={preset.kind} aria-hidden />
                                                         <span>{preset.label}</span>
                                                     </button>
                                                 ))}
@@ -1626,17 +1621,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                                                 aria-pressed={isSameCutGrade(grade, preset.grade)}
                                                                 onClick={() => updateGrade(preset.id === "original" ? null : preset.grade)}
                                                             >
-                                                                <span
-                                                                    className="canvas-cut-grade-swatch"
-                                                                    style={
-                                                                        preset.image
-                                                                            ? { backgroundImage: `url("${preset.image}")`, backgroundSize: "cover", backgroundPosition: "center" }
-                                                                            : {
-                                                                                  filter: colorGradeCssFilter(preset.grade),
-                                                                                  ...(gradeSampleUrl ? { backgroundImage: `url("${gradeSampleUrl}")`, backgroundSize: "cover", backgroundPosition: "center" } : {}),
-                                                                              }
-                                                                    }
-                                                                />
+                                                                <span className="canvas-cut-grade-swatch" style={cutGradePreviewStyle(preset.grade, gradeSampleUrl)} />
                                                                 <span className="canvas-cut-grade-name">{preset.label}</span>
                                                             </button>
                                                         ))}
@@ -1689,13 +1674,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                                             {cutDocument.savedGrades.map((saved) => (
                                                                 <div key={saved.id} className="canvas-cut-my-grade">
                                                                     <button type="button" className="canvas-cut-grade-card" aria-pressed={isSameCutGrade(grade, saved.grade)} onClick={() => updateGrade({ ...saved.grade })}>
-                                                                        <span
-                                                                            className="canvas-cut-grade-swatch"
-                                                                            style={{
-                                                                                filter: colorGradeCssFilter(saved.grade),
-                                                                                ...(gradeSampleUrl ? { backgroundImage: `url("${gradeSampleUrl}")`, backgroundSize: "cover", backgroundPosition: "center" } : {}),
-                                                                            }}
-                                                                        />
+                                                                        <span className="canvas-cut-grade-swatch" style={cutGradePreviewStyle(saved.grade, gradeSampleUrl)} />
                                                                         <span className="canvas-cut-grade-name">{saved.name}</span>
                                                                     </button>
                                                                     <button

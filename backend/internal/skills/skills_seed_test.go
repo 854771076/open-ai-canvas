@@ -64,8 +64,8 @@ func TestCuratedSkillsSeedOfflineAndPreserveCatalogState(t *testing.T) {
 	if err := svc.EnsureBuiltinSkills(); err != nil {
 		t.Fatal(err)
 	}
-	// First-party packages are the official auto-installed skills; the deleted curated package drops its version while the disabled one remains.
-	firstPartyPackages := len(model.OfficialAutoInstallSkillIDs)
+	// 真人漫剧导演随包发布，但不占默认安装名额。
+	firstPartyPackages := len(model.OfficialAutoInstallSkillIDs) + 1
 	var versions, active int64
 	if err := db.Model(&model.SkillVersion{}).Count(&versions).Error; err != nil || versions != int64(len(entries)+firstPartyPackages-1) {
 		t.Fatalf("unexpected versions after second boot: %d %v", versions, err)

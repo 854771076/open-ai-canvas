@@ -7,6 +7,40 @@ import (
 	"yingce/backend/internal/model"
 )
 
+func TestDramaRhythmIncludedAndLiveComicDirectorOptional(t *testing.T) {
+	svc, db := newCatalogTest(t)
+	svc.SetBrandNameResolver(func() string { return "云踪" })
+	if err := svc.EnsureBuiltinSkills(); err != nil {
+		t.Fatal(err)
+	}
+	user := createSkillTestUser(t, db, "drama-reader", model.UserRoleUser, model.UserStatusActive)
+	const id = "yingce-live-comic-director"
+	director, err := svc.SkillDetail(user.ID, id)
+	if err != nil || director.SkillName != "云踪 · 电影级真人漫剧导演" {
+		t.Fatalf("专项技能未上架或品牌错误: %v", err)
+	}
+	added, err := svc.AddedSkills(user.ID)
+	if err != nil || len(added) != 6 {
+		t.Fatalf("默认安装数量异常: %d %v", len(added), err)
+	}
+	for _, item := range added {
+		if item.SkillID == id {
+			t.Fatal("专项技能不应默认安装")
+		}
+	}
+	rhythm, err := svc.SkillPackageFile(user.ID, model.ShortDramaWorkflowSkillID, "references/storyboard-rhythm.md")
+	if err != nil || !strings.Contains(rhythm.Content, "手写") || !strings.Contains(rhythm.Content, "节奏曲线") {
+		t.Fatalf("工作流缺失节奏规则: %v", err)
+	}
+	if _, err := svc.SetSkillAdded(user.ID, id, true); err != nil {
+		t.Fatal(err)
+	}
+	cards, err := svc.SkillPackageFile(user.ID, id, "references/visual-cards.md")
+	if err != nil || !strings.Contains(cards.Content, "场景九宫格") {
+		t.Fatalf("手动安装后无法读取资产卡: %v", err)
+	}
+}
+
 func TestOfficialSkillsRenderConfiguredBrandAndRefreshOnChange(t *testing.T) {
 	svc, _ := newCatalogTest(t)
 	brand := "云踪"

@@ -290,14 +290,30 @@ func TestSharedMediaToolsRejectPublicBypassesAndFreezeParameters(t *testing.T) {
 }
 
 func TestSharedMediaToolsAutoApprovalRecoveryAndIdempotency(t *testing.T) {
+	t.Run("auto", func(t *testing.T) {
+		s, db, args, _ := sharedMediaToolFixture(t, "enhance")
+		run, state := agentMediaRun(t, s, args, "auto")
+		if err := s.advanceCloudAgentTool(run, &state); err != nil {
+			t.Fatal(err)
+		}
+		current, err := s.CloudAgentRun("user", run.ID)
+		if err != nil || current.Approval != nil {
+			t.Fatalf("全权模式不应等待逐项审批: %v", err)
+		}
+		var count int64
+		if err := db.Model(&model.Task{}).Where("type = ?", "canvas_video").Count(&count).Error; err != nil || count != 1 {
+			t.Fatalf("全权模式应提交一个处理任务: %d %v", count, err)
+		}
+	})
+
 	s, db, args, _ := sharedMediaToolFixture(t, "enhance")
-	run, state := agentMediaRun(t, s, args, "auto")
+	run, state := agentMediaRun(t, s, args, "request_approval")
 	if err := s.advanceCloudAgentTool(run, &state); err != nil {
 		t.Fatal(err)
 	}
 	waiting, err := s.CloudAgentRun("user", run.ID)
 	if err != nil || waiting.Approval == nil {
-		t.Fatalf("auto processing must request independent approval: %#v %v", waiting, err)
+		t.Fatalf("逐项审批模式应等待确认: %v", err)
 	}
 	var count int64
 	db.Model(&model.Task{}).Where("type = ?", "canvas_video").Count(&count)
@@ -354,7 +370,7 @@ func TestSharedMediaToolsApprovalEditRequotesAndKeepsOperation(t *testing.T) {
 	if err := db.Create(&tier).Error; err != nil {
 		t.Fatal(err)
 	}
-	run, state := agentMediaRun(t, s, args, "auto")
+	run, state := agentMediaRun(t, s, args, "request_approval")
 	if err := s.advanceCloudAgentTool(run, &state); err != nil {
 		t.Fatal(err)
 	}

@@ -1,13 +1,15 @@
 import { parseSrt, serializeSrtEntries } from "@/lib/timeline/srt-parser";
-import { CUT_FPS, cutLayout, type CutCue, type EpisodeCut } from "./cut-document";
+import { CUT_FPS, type CutCue, type EpisodeCut } from "./cut-document";
+import { cutLayoutWithTransitions, type CutTransition } from "./cut-transition";
 
-export function cutCaptionTrack(cut: EpisodeCut): CutCue[] {
-    return (
-        cut.captions ??
-        cutLayout(cut.clips)
-            .filter(({ clip }) => clip.caption.trim())
-            .map(({ clip, start, end }) => ({ id: `caption-${clip.id}`, text: clip.caption, startMs: start, endMs: end }))
-    );
+export function cutCaptionTrack(cut: EpisodeCut, transitions?: CutTransition[]): CutCue[] {
+    if (cut.captions) return cut.captions;
+    const rows = cutLayoutWithTransitions(cut.clips, transitions);
+    return rows.flatMap(({ clip, start, end }, index) => {
+        if (!clip.caption.trim()) return [];
+        const next = rows[index + 1];
+        return [{ id: `caption-${clip.id}`, text: clip.caption, startMs: start, endMs: next?.transition ? next.start : end }];
+    });
 }
 
 export function editedCueTrack(current: CutCue[], changed: CutCue[], duration: number) {
@@ -56,7 +58,8 @@ export function cutCaptionFrameSpans(cues: CutCue[], duration: number, bilingual
     const last = Math.ceil((duration * CUT_FPS) / 1000);
     let cursor = 0;
     for (const cue of cues) {
-        const start = Math.ceil((cue.startMs * CUT_FPS) / 1000);
+        // 已保存的重叠字幕与预览一样优先显示前一条，不能重复输出同一帧。
+        const start = Math.max(cursor, Math.ceil((cue.startMs * CUT_FPS) / 1000));
         if (start >= last) break;
         const end = Math.min(last, Math.ceil((cue.endMs * CUT_FPS) / 1000));
         if (end <= start) continue;

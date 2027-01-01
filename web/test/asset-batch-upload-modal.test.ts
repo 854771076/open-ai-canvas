@@ -13,7 +13,8 @@ function section(startMarker: string, endMarker: string) {
 
 test("批量上传把真实上传进度传给列表，进度条不挤掉文件名", () => {
     const upload = section("const uploadBatch = async", "const close = ");
-    expect(upload).toMatch(/uploadImage\(item\.file, \(loaded, total\) =>/);
+    expect(upload).toContain("uploadImage(item.file, onProgress)");
+    expect(upload).toContain("uploadAssetMedia(item.file, onProgress)");
     expect(upload).toContain("percent }");
     expect(source).not.toMatch(/<Progress[^>]*className="w-20"/);
     expect(source).toMatch(/<div className="w-20 shrink-0">\s*<Progress/);

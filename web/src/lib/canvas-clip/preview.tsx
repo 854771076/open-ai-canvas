@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Film } from "lucide-react";
 import {
     clipDuration,
@@ -24,7 +24,7 @@ import { cutAudioSeam, musicFadeLength } from "@/lib/cut/cut-audio";
 import { cutCaptionStyleWithScale, DEFAULT_CUT_CAPTION_STYLE, paintCutCaption, type CutCaptionStyle } from "@/lib/cut/cut-caption";
 import { cutTextLayerStyle, cutTextStyleById, type CutTextLayer } from "@/lib/cut/cut-text";
 import { colorGradeCssFilter, type CanvasColorGrade } from "@/lib/canvas/canvas-color-grade";
-import type { CutTransitionKind } from "@/lib/cut/cut-transition";
+import { transitionAudioVolumes, type CutTransitionKind } from "@/lib/cut/cut-transition";
 import { cutAssetUrl } from "@/lib/canvas-clip/media";
 import { CutLutVideo } from "@/components/canvas/cut/cut-lut-video";
 import type { CutLut } from "@/lib/cut/cut-lut";
@@ -123,6 +123,7 @@ export function CutPreview({
     captionInteraction?: CutTextInteraction;
 }) {
     const video = useRef<HTMLVideoElement>(null);
+    const image = useRef<HTMLImageElement>(null);
     const transitionVideo = useRef<HTMLVideoElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const clock = useRef(position);
@@ -135,8 +136,9 @@ export function CutPreview({
     const { width, height } = cutFrameSize(ratio, resolution);
     const lutActive = Boolean(gradeLut && gradeLut.intensity > 0 && gradeLut.lut.size >= 2);
     const clip = active?.clip;
+    const still = clip?.asset.kind === "image";
     const gap = !clip && clips.length > 0;
-    const contiguousNextId = clip && nextClip && nextClip.asset.origin === clip.asset.origin && nextClip.asset.id === clip.asset.id && nextClip.inMs === clip.outMs ? nextClip.id : undefined;
+    const contiguousNextId = !transition && clip && nextClip && nextClip.asset.origin === clip.asset.origin && nextClip.asset.id === clip.asset.id && nextClip.inMs === clip.outMs ? nextClip.id : undefined;
     const start = active?.start ?? 0;
     const offset = Math.max(0, position - start);
     const duration = clip ? clipDuration(clip) : 0;
@@ -147,18 +149,31 @@ export function CutPreview({
     const activeOverlays = overlays ?? (overlay ? [overlay] : []);
     const transitionFade = transition?.kind === "fadeblack" || transition?.kind === "fadewhite";
     const transitionT = transition ? Math.max(0, Math.min(1, (position - transition.startMs) / Math.max(1, transition.endMs - transition.startMs))) : 0;
+    const incomingOffset = transition ? Math.max(0, position - transition.startMs) : 0;
+    const incomingSeam = transition && clips[index + 1] ? cutAudioSeam(clips, index + 1).fadeIn : 0;
+    const incomingGain = transition ? cutFadeGain(cutFadeWindow(transition.clip), incomingOffset) * (incomingSeam ? Math.min(1, incomingOffset / incomingSeam) : 1) : 0;
+    const [outVolume, inVolume] = transitionAudioVolumes(transitionT, (clip?.volume ?? 0) * sourceGain, (transition?.clip.volume ?? 0) * incomingGain, Boolean(mixUrl));
     const transitionAfterMid = transitionFade && transitionT >= 0.5;
     const baseOpacity = gain * (transitionFade && transitionAfterMid ? 0 : 1);
+    // 转场结束后由主播放器接管，移除 DOM 前先停掉第二路原声。
+    useLayoutEffect(() => {
+        const element = transitionVideo.current;
+        return () => element?.pause();
+    }, [transitionSrc.url, transition?.clip.id]);
     useEffect(() => {
         const element = transitionVideo.current;
         if (!element || !transition || !transitionSrc.url) return;
         const target = sourceAt(transition.clip, Math.max(0, position - transition.startMs)) / 1000;
+        element.volume = inVolume;
         element.playbackRate = transition.clip.speed ?? 1;
         if (Math.abs(element.currentTime - target) > 0.05) element.currentTime = target;
         if (playing) {
-            if (element.paused) void element.play().catch(() => undefined);
+            if (element.paused)
+                void element.play().catch((error) => {
+                    if (error?.name !== "AbortError" && transitionVideo.current === element) callbacks.current.onError("转场预览播放失败，请检查源视频");
+                });
         } else element.pause();
-    }, [transition, transitionSrc.url, position, playing]);
+    }, [transition, transitionSrc.url, position, playing, inVolume]);
     useEffect(() => {
         if (canvas.current) paintCutCaption(canvas.current, caption, cutCaptionStyleWithScale(captionStyle, captionCue?.fontScale), { x: captionCue?.x, y: captionCue?.y });
     }, [caption, captionStyle, captionCue?.x, captionCue?.y, captionCue?.fontScale, width, height]);
@@ -198,8 +213,8 @@ export function CutPreview({
         };
     }, [videoSrc.url, clip?.id, clip?.inMs, clip?.outMs, clip?.speed, start, seekSerial, playing]);
     useEffect(() => {
-        if (video.current && clip) video.current.volume = mixUrl ? 0 : clip.volume * sourceGain;
-    }, [clip?.volume, clip?.id, videoSrc.url, sourceGain, mixUrl]);
+        if (video.current) video.current.volume = outVolume;
+    }, [clip?.id, videoSrc.url, outVolume]);
     useEffect(() => {
         const element = video.current;
         if (!element || !clip || !playing || !videoSrc.url) return;
@@ -227,6 +242,21 @@ export function CutPreview({
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
     }, [videoSrc.url, clip?.id, clip?.inMs, clip?.outMs, clip?.speed, start, duration, contiguousNextId, playing, seekSerial]);
+    // 静帧没有媒体时钟，拖动播放头或切换片段后从新的时间点计时。
+    useEffect(() => {
+        if (!still || !playing || !videoSrc.url) return;
+        const base = clock.current;
+        const from = performance.now();
+        let frame = 0;
+        function tick() {
+            const next = base + Math.round(performance.now() - from);
+            if (next >= start + duration) return callbacks.current.onEnd();
+            callbacks.current.onTime(next);
+            frame = requestAnimationFrame(tick);
+        }
+        frame = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(frame);
+    }, [still, playing, videoSrc.url, clip?.id, seekSerial, start, duration]);
     return (
         <div className="cut-monitor">
             <div
@@ -239,7 +269,15 @@ export function CutPreview({
                     captionInteraction?.onSelect(null);
                 }}
             >
-                {clip && videoSrc.url ? (
+                {still && videoSrc.url ? (
+                    <img
+                        alt="静帧预览"
+                        ref={image}
+                        src={videoSrc.url}
+                        onError={() => onError("无法读取静帧")}
+                        style={{ width: "100%", height: "100%", objectFit: "contain", opacity: baseOpacity, transform: `translate(${transform.x}%,${transform.y}%) scale(${transform.scale})`, filter: grade ? colorGradeCssFilter(grade) : undefined }}
+                    />
+                ) : clip && videoSrc.url ? (
                     <video
                         key={videoSrc.url}
                         ref={video}
@@ -260,12 +298,12 @@ export function CutPreview({
                 ) : (
                     <div className="cut-placeholder">
                         <Film aria-hidden />
-                        <span role={videoSrc.error ? "alert" : "status"}>{videoSrc.error || (gap ? "空白段" : "正在读取镜头…")}</span>
+                        <span role={videoSrc.error ? "alert" : "status"}>{videoSrc.error || (gap ? "空白段" : !clips.length && timelineDuration ? "音频预览" : "正在读取镜头…")}</span>
                     </div>
                 )}
                 {lutActive && clip && videoSrc.url && gradeLut && (
                     <CutLutVideo
-                        video={video}
+                        video={still ? image : video}
                         lut={gradeLut.lut}
                         intensity={gradeLut.intensity}
                         width={width}
@@ -277,18 +315,23 @@ export function CutPreview({
                         }}
                     />
                 )}
-                {transition && transitionSrc.url && (
-                    <video
-                        className="cut-transition-video"
-                        ref={transitionVideo}
-                        src={transitionSrc.url}
-                        aria-label="转场预览"
-                        playsInline
-                        muted
-                        preload="auto"
-                        style={transitionVideoStyle(transition.kind, transitionT)}
-                        onError={() => onError("无法解码转场视频")}
-                    />
+                {transition?.clip.asset.kind === "image" && transitionSrc.url ? (
+                    <img className="cut-transition-video" src={transitionSrc.url} alt="转场预览" style={{ width: "100%", height: "100%", objectFit: "contain", ...transitionVideoStyle(transition.kind, transitionT) }} />
+                ) : (
+                    transition &&
+                    transitionSrc.url && (
+                        <video
+                            className="cut-transition-video"
+                            ref={transitionVideo}
+                            src={transitionSrc.url}
+                            aria-label="转场预览"
+                            playsInline
+                            muted={Boolean(mixUrl) || transition.clip.volume === 0}
+                            preload="auto"
+                            style={transitionVideoStyle(transition.kind, transitionT)}
+                            onError={() => onError("无法解码转场视频")}
+                        />
+                    )
                 )}
                 {transitionFade && <div aria-hidden className="cut-transition-flash" style={{ background: transition?.kind === "fadeblack" ? "#000" : "#fff", opacity: 1 - Math.abs(transitionT * 2 - 1) }} />}
                 {activeOverlays.map((item, index) => (

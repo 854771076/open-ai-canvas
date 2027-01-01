@@ -3,6 +3,7 @@ package repository
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"yingce/backend/internal/model"
 
@@ -38,6 +39,14 @@ func (r *Repository) DeleteDetachedResources(resources []model.Resource, deletio
 		}
 		if err := New(tx).requireNoTaskResourceReferences(current); err != nil {
 			return err
+		}
+		// 引用快照之后，另一轮视频观察可能刚刚续租了旧帧。
+		var leases int64
+		if err := tx.Model(&model.CloudAgentResourceLease{}).Where("resource_id IN ? AND expires_at > ?", resourceIDs, time.Now()).Count(&leases).Error; err != nil {
+			return err
+		}
+		if leases > 0 {
+			return ErrResourceCleanupStillReferenced
 		}
 		// The service performs exact JSON parsing before entering this transaction.
 		// This conservative second check closes the common race where an Asset or

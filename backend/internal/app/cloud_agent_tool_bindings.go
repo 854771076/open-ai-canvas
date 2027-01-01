@@ -6,7 +6,11 @@ import (
 )
 
 func cloudAgentToolHandlers() map[string]cloudAgentToolHandler {
+	social := cloudAgentToolHandler{Read: cloudAgentHandleSocial, Write: cloudAgentExternalWriteAdapter, Preview: cloudAgentPreviewSocial}
 	return map[string]cloudAgentToolHandler{
+		agenttool.SocialSearch:     social,
+		agenttool.SocialResolve:    social,
+		agenttool.SocialImport:     social,
 		agenttool.AgentProfileRead: {Read: cloudAgentHandleAgentProfileRead},
 		agenttool.MemorySearch:     {Read: cloudAgentHandleMemorySearch},
 		agenttool.MCPListTools:     {Read: cloudAgentHandleMCPListTools},
@@ -14,7 +18,7 @@ func cloudAgentToolHandlers() map[string]cloudAgentToolHandler {
 		// checkpoint transaction. Read is the outside-transaction executor; the
 		// non-nil Write adapter keeps the registry's write/preview contract
 		// explicit, while advanceCloudAgentTool routes OutsideTransaction first.
-		agenttool.MCPCallTool:            {Read: cloudAgentHandleMCPCall, Write: cloudAgentMCPWriteAdapter, Preview: cloudAgentPreviewMCPCall},
+		agenttool.MCPCallTool:            {Read: cloudAgentHandleMCPCall, Write: cloudAgentExternalWriteAdapter, Preview: cloudAgentPreviewMCPCall},
 		agenttool.BridgeListDevices:      {Read: cloudAgentHandleBridgeListDevices},
 		agenttool.BridgeListCapabilities: {Read: cloudAgentHandleBridgeListCapabilities},
 		agenttool.BridgeSubmitJob:        {Read: cloudAgentHandleBridgeSubmitJob, Write: cloudAgentBridgeWriteAdapter, Preview: cloudAgentPreviewBridgeSubmitJob},
@@ -80,8 +84,8 @@ func cloudAgentToolHandlers() map[string]cloudAgentToolHandler {
 	}
 }
 
-func cloudAgentMCPWriteAdapter(_ *repository.Repository, _ string, _ string, _ cloudAgentCall, _ RuntimePolicySetting, _ ...cloudAgentMutationRecorder) (any, error) {
-	return nil, BadAuthRequest("MCP 外部调用必须在检查点事务外执行")
+func cloudAgentExternalWriteAdapter(_ *repository.Repository, _ string, _ string, _ cloudAgentCall, _ RuntimePolicySetting, _ ...cloudAgentMutationRecorder) (any, error) {
+	return nil, BadAuthRequest("外部调用必须在检查点事务外执行")
 }
 
 func cloudAgentPreviewCanvas(repo *repository.Repository, userID, canvasID string, call cloudAgentCall) (cloudAgentApprovalPreview, error) {

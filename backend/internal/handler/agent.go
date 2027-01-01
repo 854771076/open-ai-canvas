@@ -31,7 +31,7 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		ok(c, gin.H{"version": 2, "browserAgentEnabled": policy.Task.BrowserAgentEnabled, "browserAgentOnly": svc.BrowserAgentOnly(), "permissionModes": []string{"read_only", "request_approval", "auto"}, "contextScopes": []string{"canvas"}, "skills": skillsEnabled, "writeTools": true, "billing": "fixed_request", "maxHistoryPairs": 10, "maxHistoryBytes": 64000, "maxSteps": 0, "tools": tools, "capabilitySetVersion": capabilities.Version, "capabilitySetHash": capabilities.Hash, "nodeTypes": capabilities.Nodes})
+		ok(c, gin.H{"version": 2, "goalMode": true, "planMode": true, "browserAgentEnabled": policy.Task.BrowserAgentEnabled, "browserAgentOnly": svc.BrowserAgentOnly(), "permissionModes": []string{"read_only", "request_approval", "auto"}, "contextScopes": []string{"canvas"}, "skills": skillsEnabled, "writeTools": true, "billing": "fixed_request", "maxHistoryPairs": 10, "maxHistoryBytes": 64000, "maxSteps": 0, "tools": tools, "capabilitySetVersion": capabilities.Version, "capabilitySetHash": capabilities.Hash, "nodeTypes": capabilities.Nodes})
 	}))
 	// Usage is scoped to the authenticated user's own Agent runs.
 	r.GET("/agent/skills/usage", requireSkillAccess(svc), func(c *gin.Context) {
@@ -51,6 +51,19 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		limit, err := agentConversationLimit(c)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		if c.Query("scope") == "account" && c.Query("canvasId") == "" {
+			page, err := svc.AccountAgentConversations(user.ID, c.Query("before"), limit)
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			ok(c, page)
+			return
+		}
+		if c.Query("scope") != "" {
+			fail(c, http.StatusBadRequest, errors.New("对话查询范围无效"))
 			return
 		}
 		page, err := svc.CloudAgentConversations(user.ID, c.Query("canvasId"), c.Query("before"), limit)
@@ -251,6 +264,18 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"run": run})
 	}))
+	r.POST("/agent/runs/:id/goal/accept", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		if err := svc.AcceptCloudAgentGoal(user.ID, c.Param("id")); err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"accepted": true})
+	})
 	r.POST("/agent/runs/:id/cancel", withUser(svc, func(c *gin.Context, user *model.User) {
 		var err error
 		if err = svc.CancelCloudAgent(c.Request.Context(), user.ID, c.Param("id")); err != nil {

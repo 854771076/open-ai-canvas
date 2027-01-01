@@ -1,9 +1,10 @@
+import { defaultModelCapabilityConfig } from "@/lib/model-capabilities";
 import { expect, test } from "bun:test";
 
 import { buildCanvasOperations } from "@/services/user-data-sync";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { createModelChannel, defaultConfig, encodeChannelModel } from "@/stores/use-config-store";
-import { applyCanvasProductionDefaults, canvasStyleDefaultsFromProfile } from "@/lib/canvas/production-defaults";
+import { agentAccountDefaults, applyCanvasProductionDefaults, canvasStyleDefaultsFromProfile } from "@/lib/canvas/production-defaults";
 import { createStyleProfileSnapshot } from "@/lib/canvas/style-profile";
 
 function canvas(patch: Partial<CanvasProject> = {}): CanvasProject {
@@ -94,4 +95,37 @@ test("canvas production defaults override browser defaults per mode and keep exp
 test("style defaults reuse the existing style profile snapshot fields", () => {
     const profile = createStyleProfileSnapshot({ presetId: "ink", title: "水墨", description: "留白", tags: ["国风"], prompt: "水墨笔触", negativePrompt: "照片" });
     expect(canvasStyleDefaultsFromProfile(profile)).toEqual({ presetId: "ink", title: "水墨", description: "留白", tags: ["国风"], prompt: "水墨笔触", negativePrompt: "照片" });
+});
+
+test("Agent 账号兜底只取公开媒体偏好，不传凭据、歌词、数量和自定义模型", () => {
+    const config = {
+        ...defaultConfig,
+        imageModel: "system::image",
+        model: "system::image",
+        models: ["system::image"],
+        imageModels: ["system::image"],
+        channels: [
+            {
+                id: "system",
+                name: "系统",
+                scope: "system",
+                baseUrl: "/api",
+                apiKey: "",
+                apiFormat: "openai",
+                models: ["image"],
+                modelCosts: [{ model: "image", capability: "image", billingMode: "fixed_request", unitPriceMicrocredits: 1, capabilityConfig: defaultModelCapabilityConfig() }],
+            },
+        ],
+    };
+    config.model = "system::writer";
+    config.channels[0].apiKey = "secret";
+    config.musicLyrics = "private";
+    config.count = "3";
+    const snapshot = agentAccountDefaults(config);
+    expect(snapshot.image?.modelSelection).toEqual({ kind: "channel", channelId: "system", modelKey: "image" });
+    expect(snapshot.video?.options.watermark).toBe(false);
+    expect(snapshot.image?.options.count).toBeUndefined();
+    expect(JSON.stringify(snapshot)).not.toMatch(/secret|private|writer/);
+    config.channels[0].scope = "user";
+    expect(agentAccountDefaults(config).image?.modelSelection).toBeUndefined();
 });

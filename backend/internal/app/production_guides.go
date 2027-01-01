@@ -38,6 +38,10 @@ var productionGuideCatalog = []struct {
 		ID: model.DirectorGuideSkillID, PromptName: "pixelshort-director-desk", URI: "pixelshort://guides/director-desk",
 		Title: model.BuiltinBrandToken + "导演台使用指南", Description: "导演台搭景、走位、动作、机位运镜、预演和交付的操作路线；生产 MCP 当前不开放导演台工具。",
 	},
+	{
+		ID: model.TikHubGuideSkillID, PromptName: "pixelshort-tikhub-guide", URI: "pixelshort://guides/tikhub",
+		Title: "TikHub 短视频搜索与导入", Description: "站内 Agent 搜索 TikTok 和抖音、查询作品数据、导入授权视频的参数、审批和计费规则。",
+	},
 }
 
 // ProductionSkillGuides returns fresh copies of the canonical guide Skills

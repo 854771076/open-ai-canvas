@@ -1,3 +1,4 @@
+import { cutAudioMix as canvasAudioMix } from "../src/lib/cut/cut-audio";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -91,6 +92,44 @@ test("项目自带 WASM 实测接缝时长、响度、配乐淡化与随独立�
     const output = (name: string) => ["-ar", "48000", "-ac", "1", "-f", "f32le", name];
     tone("silence", 100, 0, () => false);
     tone("music", 250, 0.1, () => true);
+    const plain = canvasAudioMix({ clips: [], music: null, audioLayers: [{ id: "a", asset, role: "voice", startMs: 0, volume: 1 }] }, 2000);
+    encode(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "2", "-c:a", "pcm_s16le", "base.mkv"]);
+    encode(["-i", "base.mkv", ...input("music"), "-filter_complex", plain.filters.join(";"), "-map", plain.audio, "-ar", "48000", "-ac", "2", "-f", "f32le", "plain"]);
+    const left = samples("plain").filter((_, index) => index % 2 === 0);
+    expect(amplitude(left, 250, 0.3, 0.08)).toBeCloseTo(0.1, 3);
+    const tail = canvasAudioMix({ clips: [], music: { asset, startMs: 0, volume: 1 } }, 2000, true);
+    encode(["-t", "0.5", "-i", "base.mkv", ...input("music"), "-filter_complex", tail.filters.join(";"), "-map", tail.audio, "-f", "f32le", "tail"]);
+    expect(
+        amplitude(
+            samples("tail").filter((_, i) => i % 2 === 0),
+            250,
+            1.6,
+            0.08,
+        ),
+    ).toBeCloseTo(0.1, 3);
+    encode(["-f", "lavfi", "-i", "color=red:s=64x64:r=30:d=1", "-vf", "tpad=stop_mode=add:stop_duration=1:color=black", "-f", "rawvideo", "padded"]);
+    expect(core.FS.readFile("padded").length).toBe(64 * 64 * 1.5 * 60);
+    encode(["-i", "base.mkv", ...input("music"), "-filter_complex", `[1:a]pan=stereo|c0=c0|c1=0*c0[st];${plain.filters.join(";").replace("[1:a:0]", "[st]")}`, "-map", plain.audio, "-f", "f32le", "split"]);
+    expect(
+        amplitude(
+            samples("split").filter((_, i) => i % 2 === 0),
+            250,
+            0.3,
+            0.08,
+        ),
+    ).toBeCloseTo(0.1, 3);
+    expect(
+        amplitude(
+            samples("split").filter((_, i) => i % 2 === 1),
+            250,
+            0.3,
+            0.08,
+        ),
+    ).toBeCloseTo(0, 3);
+    encode(["-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1", "still.png"]);
+    core.FS.writeFile("source", core.FS.readFile("still.png"));
+    encode(["-stream_loop", "-1", "-i", "source", "-vf", "trim=duration=1,fps=30", "-t", "1", "-f", "rawvideo", "still"]);
+    expect(core.FS.readFile("still").length).toBe(64 * 64 * 3 * 30);
     tone("voice", 1300, 0.45, (time) => time > 0.2 && time < 0.7);
     const graph = cutAudioMix({ ...cut, music: { asset, startMs: 0, volume: 1, fadeMs: 180, duckVoice: true }, audioLayers: [{ id: "voice", role: "voice", asset, startMs: 400, volume: 1 }] }, 2000);
     encode([...input("silence"), ...input("music"), ...input("voice"), "-filter_complex", graph.filters.join(";"), "-map", graph.audio, ...output("mix")]);

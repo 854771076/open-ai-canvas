@@ -4,7 +4,7 @@
 
 import { Dropdown, type MenuProps } from "antd";
 import type { MouseEvent } from "react";
-import { AlertTriangle, AudioLines, Box, Clock3, Copy, Download, FileText, FolderOpen, MoreHorizontal, PencilLine, Play, RotateCcw, Send, ShieldAlert, ShieldCheck, ShieldX, Trash2 } from "lucide-react";
+import { AlertTriangle, AudioLines, Box, Layers, Clock3, Copy, Download, FileText, FolderOpen, MoreHorizontal, PencilLine, Play, RotateCcw, Send, ShieldAlert, ShieldCheck, ShieldX, Trash2 } from "lucide-react";
 import { AssetLibraryCard, AssetLibraryCardMedia } from "@/components/assets/asset-library-card";
 import { type AssetKind } from "@/stores/use-asset-store";
 import { AssetMediaPreview } from "@/components/asset-media-preview";
@@ -81,9 +81,9 @@ export function AssetCard({
         ? [{ key: "restore", icon: <RotateCcw className="size-3.5" />, label: "还原到素材库", onClick: onRestore }, { type: "divider" as const }, { key: "delete", danger: true, icon: <Trash2 className="size-3.5" />, label: "彻底删除", onClick: onDelete }]
         : [
               ...(onRename ? [{ key: "rename", icon: <PencilLine className="size-3.5" />, label: "修改名称", onClick: onRename }] : []),
-              ...(asset.kind === "text" || asset.kind === "image" ? [{ key: "edit", icon: <PencilLine className="size-3.5" />, label: "编辑", onClick: onEdit }] : []),
+              ...(asset.kind !== "entity" ? [{ key: "edit", icon: <PencilLine className="size-3.5" />, label: "编辑", onClick: onEdit }] : []),
               ...(asset.kind === "text" ? [{ key: "copy", icon: <Copy className="size-3.5" />, label: "复制文本", onClick: () => void onCopy(asset) }] : []),
-              ...(asset.kind === "image" || asset.kind === "video" || asset.kind === "audio" || asset.kind === "model" ? [{ key: "download", icon: <Download className="size-3.5" />, label: "下载", onClick: () => onDownload(asset) }] : []),
+              ...(asset.kind !== "text" && asset.kind !== "entity" ? [{ key: "download", icon: <Download className="size-3.5" />, label: "下载", onClick: () => onDownload(asset) }] : []),
               ...(onRecommend && (asset.kind === "image" || asset.kind === "video" || asset.kind === "audio" || asset.kind === "entity")
                   ? [{ key: "recommend", icon: <Send className="size-3.5" />, label: "推荐为官方素材", onClick: () => onRecommend(asset) }]
                   : []),
@@ -143,7 +143,7 @@ export function AssetCard({
 }
 
 export function isKnownAssetKind(kind: unknown): kind is AssetKind {
-    return kind === "image" || kind === "video" || kind === "audio" || kind === "model" || kind === "text" || kind === "entity";
+    return kind === "image" || kind === "video" || kind === "audio" || kind === "model" || kind === "file" || kind === "text" || kind === "entity";
 }
 
 export function AssetCover({
@@ -169,7 +169,7 @@ export function AssetCover({
     const audioPreview = asset.kind === "audio" && !isTrash;
     const clock = asset.kind === "video" || (asset.kind === "audio" && !audioPreview) ? formatAssetClock(asset.data.durationMs) : null;
     const showPlay = asset.kind === "video";
-    const isLight = asset.kind === "audio" || asset.kind === "text" || asset.kind === "model";
+    const isLight = asset.kind === "audio" || asset.kind === "text" || asset.kind === "model" || asset.kind === "file";
     // 图片和视频的画面就是预览本身，类型与分类角标只会遮挡画面；规格写在卡片摘要里。
     const visualMedia = asset.kind === "image" || asset.kind === "video";
     return (
@@ -185,7 +185,7 @@ export function AssetCover({
                     <CharacterAssetCover asset={asset} />
                 ) : asset.kind === "text" ? (
                     <TextCover asset={asset} />
-                ) : asset.kind === "model" ? (
+                ) : asset.kind === "model" || asset.kind === "file" ? (
                     <ModelCover asset={asset} />
                 ) : (
                     <AssetMediaPreview
@@ -293,10 +293,11 @@ export function TextCover({ asset }: { asset: LibraryAsset & { kind: "text" } })
     );
 }
 
-export function ModelCover({ asset }: { asset: LibraryAsset & { kind: "model" } }) {
+export function ModelCover({ asset }: { asset: LibraryAsset & { kind: "model" | "file" } }) {
+    const Icon = assetKindIcons[asset.kind];
     return (
         <div className="assets-cover-model">
-            <Box />
+            <Icon />
             <span>{asset.data.fileName}</span>
         </div>
     );

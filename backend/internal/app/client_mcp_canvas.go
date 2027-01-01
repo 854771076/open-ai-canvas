@@ -220,7 +220,8 @@ func (s *Service) clientMCPResourceAttach(p *ProductionPrincipal, req clientMCPR
 				return nil, err
 			}
 		}
-		meta := map[string]any{"content": resourceFileURL(resource.ID), "storageKey": "resource:" + resource.ID, "resourceId": resource.ID, "assetId": assetID, "status": "success", "naturalWidth": resource.Width, "naturalHeight": resource.Height, "durationMs": resource.DurationMs}
+		meta := canvasResourceMetadata(resource)
+		meta["assetId"] = assetID
 		height := 240.0
 		if resource.Width > 0 && resource.Height > 0 {
 			height = 340 * float64(resource.Height) / float64(resource.Width)
@@ -232,6 +233,14 @@ func (s *Service) clientMCPResourceAttach(p *ProductionPrincipal, req clientMCPR
 		}
 		return map[string]any{"nodeId": args.NodeID, "assetId": assetID, "resourceId": resource.ID, "snapshotHash": cloudAgentCanvasHash(doc)}, nil
 	})
+}
+
+func canvasResourceMetadata(resource *model.Resource) map[string]any {
+	return map[string]any{
+		"content": resourceFileURL(resource.ID), "storageKey": "resource:" + resource.ID,
+		"resourceId": resource.ID, "status": "success", "naturalWidth": resource.Width,
+		"naturalHeight": resource.Height, "durationMs": resource.DurationMs,
+	}
 }
 
 func (s *Service) clientMCPModels(userID string, raw json.RawMessage) (any, error) {

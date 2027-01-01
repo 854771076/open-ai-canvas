@@ -182,7 +182,7 @@ func cloudAgentCanvasPreflight(repo *repository.Repository, userID string, state
 	budgetIssues := []string{}
 	if withModel {
 		budget := state.Request.Budget
-		orders, err := repo.BillingOrdersByTaskIDs(userID, state.TaskIDs)
+		orders, err := state.budgetOrders(repo, userID)
 		if err != nil {
 			return nil, err
 		}

@@ -624,13 +624,13 @@
   },
   {
     "function": {
-      "description": "读取 type=cut 的画布剪辑节点。先用 canvas_get_state 找到真实 nodeId，再读取素材来源、片段 clipId、时间范围、速度、音量、字幕和配乐。返回的 nodeSnapshotHash 只用于后续 canvas_cut_edit。",
+      "description": "读剪辑素材、片段、各轨及编辑用 nodeSnapshotHash。",
       "name": "canvas_cut_read",
       "parameters": {
         "additionalProperties": false,
         "properties": {
           "nodeId": {
-            "description": "真实剪辑节点 ID；必须是 canvas_get_state 返回的 type=cut 节点",
+            "description": "canvas_get_state 的 type=cut 节点 ID",
             "type": "string"
           }
         },

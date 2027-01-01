@@ -28,6 +28,7 @@ describe("canvas node drag overlays", () => {
         );
         expect(projectSource).toContain("onNodeDragEnd: handleNodeDragEnd");
         expect(projectSource).toContain("setDialogNodeId(node.id);");
-        expect(selectionControllerSource).toContain("if (clickedNodeId) onNodeDragEnd?.(clickedNodeId);");
+        expect(selectionControllerSource).toContain("onMediaDrop?.(draggedNodeIds, world)");
+        expect(selectionControllerSource).toContain("if (!imported && clickedNodeId) onNodeDragEnd?.(clickedNodeId);");
     });
 });

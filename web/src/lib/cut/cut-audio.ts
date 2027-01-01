@@ -1,5 +1,8 @@
 import { clipDuration, cutAudioRange, type CutAsset, type CutClip, type EpisodeCut } from "./cut-document";
 
+// 单声道按浏览器播放方式等幅复制到左右声道；立体声保持声道分离。
+const stereo = "pan=stereo|FL<FL+FC+0.707*BL+0.707*SL|FR<FR+FC+0.707*BR+0.707*SR";
+
 export function needsCutMixdown(cut: EpisodeCut) {
     return Boolean(cut.audioLayers?.length || cut.music?.fadeMs || cut.clips.some((clip) => clip.matchLoudness || clip.softenJoin));
 }
@@ -22,16 +25,18 @@ export function musicFadeLength(fadeMs: number | undefined, durationMs: number) 
 }
 
 export function sourceAudioFilters(clip: CutClip, hasAudio: boolean) {
-    const filters = [`atrim=duration=${(clip.outMs - clip.inMs) / 1000}`, "asetpts=PTS-STARTPTS", `atempo=${clip.speed ?? 1}`];
+    const filters = [`atrim=duration=${(clip.outMs - clip.inMs) / 1000}`, "asetpts=PTS-STARTPTS", stereo];
+    if (clip.speed && clip.speed !== 1) filters.push(`atempo=${clip.speed}`);
     if (hasAudio && clip.matchLoudness && clip.volume > 0) filters.push("aformat=sample_rates=48000:channel_layouts=stereo", "loudnorm=I=-18:TP=-1.5:LRA=11", "aformat=sample_rates=48000:channel_layouts=stereo");
     return [...filters, `volume=${clip.volume}`, "apad"];
 }
 
-export function cutAudioMix(cut: EpisodeCut, durationMs: number) {
+export function cutAudioMix(cut: EpisodeCut, durationMs: number, padBase = false) {
     const sources: CutAsset[] = [];
     const filters: string[] = [];
     const voices: string[] = [];
-    const mixed = ["[0:a]"];
+    if (padBase) filters.push(`[0:a]apad=whole_dur=${durationMs / 1000}[base]`);
+    const mixed = [padBase ? "[base]" : "[0:a]"];
     let music = "";
     const tracks = [...(cut.music ? [{ ...cut.music, role: "music" as const }] : []), ...(cut.audioLayers ?? [])];
     for (const track of tracks) {
@@ -39,7 +44,7 @@ export function cutAudioMix(cut: EpisodeCut, durationMs: number) {
         const length = Math.min(range.durationMs, durationMs - track.startMs);
         if (length <= 0 || track.volume === 0) continue;
         const index = sources.push(track.asset);
-        const effects = [`atrim=start=${range.inMs / 1000}:duration=${length / 1000}`, "asetpts=PTS-STARTPTS", "aformat=sample_rates=48000:channel_layouts=stereo", `volume=${track.volume}`];
+        const effects = [`atrim=start=${range.inMs / 1000}:duration=${length / 1000}`, "asetpts=PTS-STARTPTS", stereo, "aformat=sample_rates=48000:channel_layouts=stereo", `volume=${track.volume}`];
         const label = `[track${index}]`;
         if (track.role === "music") {
             const fade = musicFadeLength(track.fadeMs, length);
@@ -59,5 +64,5 @@ export function cutAudioMix(cut: EpisodeCut, durationMs: number) {
         if (music) mixed.push(music);
     }
     if (mixed.length > 1) filters.push(`${mixed.join("")}amix=inputs=${mixed.length}:duration=first:normalize=0[out]`);
-    return { sources, filters, audio: mixed.length > 1 ? "[out]" : "0:a:0" };
+    return { sources, filters, audio: mixed.length > 1 ? "[out]" : padBase ? "[base]" : "0:a:0" };
 }

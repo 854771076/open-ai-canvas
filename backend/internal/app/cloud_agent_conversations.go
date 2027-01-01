@@ -77,6 +77,21 @@ func (s *Service) CloudAgentConversations(userID, canvasID, before string, limit
 		}
 		return nil, err
 	}
+	return s.agentConversationPage(userID, canvasID, cursor, limit)
+}
+
+func (s *Service) AccountAgentConversations(userID, before string, limit int) (*CloudAgentConversationPage, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, kernel.Unauthorized("请先登录")
+	}
+	cursor, err := cloudAgentHistoryCursor(before, limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.agentConversationPage(userID, "", cursor, limit)
+}
+
+func (s *Service) agentConversationPage(userID, canvasID string, cursor *repository.CloudAgentHistoryCursor, limit int) (*CloudAgentConversationPage, error) {
 	rows, err := s.repo.CloudAgentConversations(userID, canvasID, cursor, limit+1)
 	if err != nil {
 		return nil, err

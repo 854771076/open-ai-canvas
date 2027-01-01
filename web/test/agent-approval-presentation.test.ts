@@ -3,6 +3,10 @@ import { describe, expect, it } from "bun:test";
 import { agentApprovalPresentation } from "@/lib/canvas/agent-approval-presentation";
 
 describe("Agent approval presentation", () => {
+    it("保留 TikHub 查询费用与操作摘要", () => {
+        const preview = { kind: "social", title: "确认调用 TikHub", description: "查询成功扣除 0.5 积分。", items: [{ operation: "social_call", summary: "搜索抖音视频" }] };
+        expect(agentApprovalPresentation({ preview })).toMatchObject({ source: "server", ...preview });
+    });
     it("保留外部 MCP 审批的操作摘要和参数说明", () => {
         const view = agentApprovalPresentation({
             call: { function: { name: "mcp_call_tool", arguments: "{}" } },

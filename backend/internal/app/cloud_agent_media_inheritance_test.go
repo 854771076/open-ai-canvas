@@ -227,6 +227,40 @@ func TestCloudAgentMediaVersionApprovalBoundaries(t *testing.T) {
 	}
 }
 
+func TestCloudAgentAutoMediaDefaultsToIndependentVersion(t *testing.T) {
+	s, db, a := agentMediaFixture(t)
+	seedAgentMediaVersion(t, s, db)
+	a.SnapshotHash = ""
+	run, state := agentMediaRun(t, s, a, "auto")
+	call := cloudAgentCall{ID: "revise"}
+	call.Function.Name = "generate_media"
+	call.Function.Arguments = `{"mode":"video","prompt":"仅修改结尾","inheritFromNodeId":"original","channelId":"channel","channelModelKey":"seedance-test"}`
+	_, plan, err := s.prepareCloudAgentMedia(run, &state, call)
+	if err != nil || plan.Args.InheritFromNodeID != "original" || plan.Args.Duration != 6 {
+		t.Fatalf("明确指定的原片未继承：%v", err)
+	}
+	if err := s.advanceCloudAgentByID("user", run.ID); err != nil {
+		t.Fatal(err)
+	}
+	run, state = agentInterjectionState(t, s, run.ID)
+	if state.Approval != nil || state.MediaTaskID == "" || state.MediaTaskID == "original-task" {
+		t.Fatalf("未独立提交新任务：%s %+v", run.Status, state.Approval)
+	}
+	task, err := s.repo.TaskForUser("user", state.MediaTaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input map[string]any
+	if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
+		t.Fatal(err)
+	}
+	meta := input["metadata"].(map[string]any)
+	refs := creationMaps(input["referenceImages"])
+	if meta["nodeId"] != a.NodeID || stringValue(meta["inheritFromNodeId"]) != "" || len(refs) != 2 || refs[0]["id"] != "hero" || refs[1]["id"] != "cat" {
+		t.Fatalf("新任务来源或参考图错误：%+v %+v", meta, refs)
+	}
+}
+
 func TestCloudAgentMediaSourceChoicePrecedesQuoteAndCannotBeBypassed(t *testing.T) {
 	for _, scenario := range []struct {
 		source    string

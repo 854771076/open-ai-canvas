@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -130,6 +131,10 @@ func (s *Service) InterjectCloudAgent(userID, id, messageID, text string) (int, 
 		if !cloudAgentAcceptsInterjection(run.Status) {
 			return 0, cloudAgentInterjectionConflict(ReasonAgentInterjectionRunFinished, "本轮已经结束，这条消息会作为下一轮发送")
 		}
+		// 整体取消是控制指令，不等待下一次模型调用或审批结束。
+		if state.Request.GoalMode && cloudAgentCancelWholeGoal(text) {
+			return 0, s.cancelCloudAgent(context.Background(), userID, id, true)
+		}
 		err = s.repo.MutateCloudAgent(userID, id, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
 			if len(state.PendingInterjections) >= cloudAgentInterjectionPendingMax {
 				return cloudAgentInterjectionConflict(ErrorReason("agent_interjection_queue_full"), fmt.Sprintf("待送插话已达 %d 条上限，请等当前插话处理后再发送", cloudAgentInterjectionPendingMax))
@@ -211,6 +216,7 @@ func cloudAgentDrainInterjections(runID string, state *cloudAgentRuntime) bool {
 	for _, item := range state.PendingInterjections {
 		// 前缀是给模型看的**结构信号**：与系统催办区分开，它会按"用户中途改了要求"来对待，
 		// 而不是当成自己上一句的延续。
+		state.Goal.revise(&state.Request, state.Plan, item.Text)
 		state.Canonical.Messages = append(state.Canonical.Messages, map[string]any{
 			"role":                     "user",
 			"content":                  "【用户插话】" + item.Text,

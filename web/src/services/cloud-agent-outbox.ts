@@ -5,15 +5,13 @@ import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { EMPTY_AGENT_OUTBOX, parseAgentOutbox, type AgentOutbox } from "@/lib/canvas/agent-outbox";
 
-const OUTBOX_KEY_PREFIX = "cloud-agent-conversations-v2:outbox:";
-
-function outboxStorageKey(conversationId: string) {
-    return `${OUTBOX_KEY_PREFIX}${encodeURIComponent(conversationId)}`;
-}
+import { outboxStorageKey } from "./cloud-agent-conversations";
 
 /** 读出某个对话的排队消息；没有记录返回 null。记录损坏时抛错，由调用方提示，不当成空队列静默吞掉。 */
 export async function loadCloudAgentOutbox(conversationId: string, scope = getActiveUserScope()): Promise<AgentOutbox | null> {
     if (!conversationId) return null;
+    // 快速切回原对话时，先等已排队的本机写入完成，避免恢复旧队列。
+    await outboxWrites.get(`${scope}\u0000${conversationId}`);
     const value = await localForageStorageForScope(scope).getItem(outboxStorageKey(conversationId));
     if (value === null || value === undefined) return null;
     let parsed: unknown;

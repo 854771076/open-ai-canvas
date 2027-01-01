@@ -92,6 +92,10 @@ func TestCloudAgentMediaCompletionKeepsGenerationAndWritebackFailures(t *testing
 			}
 			approveAgentMediaDraft(t, s, run.ID)
 			run, state := agentInterjectionState(t, s, run.ID)
+			if test.status == model.TaskStatusSucceeded {
+				state.Request.GoalMode = true
+				interjectionSaveState(t, s, db, run, &state)
+			}
 			taskID := state.MediaTaskID
 			if taskID == "" {
 				t.Fatal("media task missing")
@@ -136,6 +140,9 @@ func TestCloudAgentMediaCompletionKeepsGenerationAndWritebackFailures(t *testing
 				t.Fatal(err)
 			}
 			run, state = agentInterjectionState(t, s, run.ID)
+			if test.status == model.TaskStatusSucceeded && !state.Goal.MediaFailed {
+				t.Fatal("生成成功但回写失败必须保留目标失败记录")
+			}
 			last := state.Events[len(state.Events)-1]
 			result, _ := last.Payload["result"].(map[string]any)
 			if last.Type != "tool_failed" || result["status"] != string(test.status) || result["writebackReason"] != test.reason || result["targetNodeId"] != args.NodeID || result["taskId"] != taskID || result["taskSubmitted"] != true {

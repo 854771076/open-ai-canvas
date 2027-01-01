@@ -34,7 +34,7 @@ func NormalizeAssetCategory(value AssetCategory, kind string) AssetCategory {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "entity":
 		return AssetCategoryCharacter
-	case "image", "video", "audio", "model":
+	case "image", "video", "audio", "model", "file":
 		return AssetCategoryMaterial
 	default:
 		return AssetCategoryOther

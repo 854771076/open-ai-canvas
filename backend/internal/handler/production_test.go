@@ -133,6 +133,16 @@ func TestProductionMCPRealSDKTransportAndRevocation(t *testing.T) {
 			t.Fatalf("读取生产向导 resource %s 失败: %+v %v", guide.URI, resource, err)
 		}
 	}
+	guide, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "pixelshort://guides/tikhub"})
+	if err != nil || len(guide.Contents) != 1 {
+		t.Fatalf("TikHub 向导读取失败: %v", err)
+	}
+	guideBody := guide.Contents[0].Text
+	for _, name := range []string{"social_search_videos", "social_resolve_video", "social_import_video"} {
+		if !strings.Contains(guideBody, name) || strings.Contains(guideBody, "{{siteName}}") {
+			t.Fatalf("TikHub 指南缺少 %s 或品牌未渲染", name)
+		}
+	}
 	out, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "production_capabilities", Arguments: map[string]any{}})
 	if err != nil {
 		t.Fatal(err)

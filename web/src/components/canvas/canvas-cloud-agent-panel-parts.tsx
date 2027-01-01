@@ -22,8 +22,30 @@ import { agentAvatarBundleFileURL, live2DModelURL } from "@/services/api/appeara
 import { AgentAvatarVideo } from "@/components/canvas/agent-avatar-video";
 import { useThemePack } from "@/themes/use-theme-pack";
 import { AgentOrb, agentOrbStateForAvatar } from "@/components/ui/agent-orb";
-import { ArrowDown, Brain, Check, ChevronDown, Clapperboard, Download, Ellipsis, LoaderCircle, Maximize2, MessageSquarePlus, Minus, PanelRight, PictureInPicture2, Scaling, Settings2, ShieldCheck, X, Blocks } from "lucide-react";
-import { agentModifierShortcut } from "@/lib/canvas/agent-outbox";
+import {
+    ArrowDown,
+    Brain,
+    Check,
+    ChevronDown,
+    Clapperboard,
+    Download,
+    Ellipsis,
+    ListChecks,
+    LoaderCircle,
+    Maximize2,
+    MessageSquarePlus,
+    Minus,
+    PanelRight,
+    PictureInPicture2,
+    Scaling,
+    Settings2,
+    ShieldCheck,
+    X,
+    Blocks,
+    Target,
+    MessageSquare,
+} from "lucide-react";
+import { agentModifierShortcut, type AgentDraftMode } from "@/lib/canvas/agent-outbox";
 import { Button, Input, Popover, Select } from "antd";
 import { CanvasAnchoredDropdown as Dropdown } from "./canvas-anchored-dropdown";
 import type { AgentContextPhase, AgentContextUsageView } from "@/lib/canvas/agent-context-usage";
@@ -299,6 +321,8 @@ export function AgentHeader({
     live = false,
     conversationTitle,
     onNew,
+    newLabel = "新建对话",
+    newDisabled,
     onHistory,
     onSettings,
     onResetLayout,
@@ -316,6 +340,8 @@ export function AgentHeader({
     live?: boolean;
     conversationTitle?: string;
     onNew: () => void;
+    newLabel?: string;
+    newDisabled?: boolean;
     onHistory: () => void;
     onSettings: () => void;
     onResetLayout: () => void;
@@ -380,7 +406,7 @@ export function AgentHeader({
                 {statusLabel}
             </span>
             <div className="agent-header-actions flex items-center gap-0.5" style={{ color: theme.node.muted }}>
-                <Button type="text" shape="circle" icon={<MessageSquarePlus className="size-4" />} onClick={onNew} aria-label="新建对话" title="新建对话" />
+                <Button type="text" shape="circle" icon={<MessageSquarePlus className="size-4" />} onClick={onNew} disabled={newDisabled} aria-label={newLabel} title={newLabel} />
                 {/* 不常用的入口收进「更多」：设置、恢复默认大小、导出调试记录，以及快捷键说明。 */}
                 <Dropdown trigger={["click"]} placement="bottomRight" menu={{ items: moreItems }}>
                     <Button type="text" shape="circle" icon={exporting ? <LoaderCircle className="size-4 animate-spin" /> : <Ellipsis className="size-4" />} aria-label="更多" title="更多：Agent 设置、恢复默认大小、导出调试记录、快捷键" />
@@ -830,6 +856,9 @@ export function AgentConversation({
 }
 
 export function ComposerControls({
+    draftMode,
+    modeLocked,
+    onDraftModeChange,
     config,
     selectedModel,
     permissionMode,
@@ -841,6 +870,9 @@ export function ComposerControls({
     reasoningMode,
     onReasoningModeChange,
 }: {
+    draftMode: AgentDraftMode;
+    modeLocked: boolean;
+    onDraftModeChange: (mode: AgentDraftMode) => void;
     config: ReturnType<typeof useEffectiveConfig>;
     selectedModel: string;
     permissionMode: AgentPermissionMode;
@@ -860,19 +892,39 @@ export function ComposerControls({
     const thinkingLabel = reasoningMode === "auto" ? "默认" : reasoningMode === "deep" ? "深入" : THINKING_LEVEL_LABELS[reasoningMode];
     const permissionVisual = agentPermissionVisual(permissionMode);
     const PermissionIcon = permissionVisual.icon;
+    const modes = {
+        chat: { label: "普通对话", icon: MessageSquare },
+        plan: { label: "计划模式", icon: ListChecks },
+        goal: { label: "目标模式", icon: Target },
+    };
+    const ModeIcon = modes[draftMode].icon;
+    const modeTitle = `${modes[draftMode].label}，执行权限：${agentPermissionLabel(permissionMode)}，点击切换`;
     return (
         <div className="agent-composer-selection flex min-w-0 flex-1 flex-nowrap items-center gap-0.5">
             {/* 权限常显文字：只读 / 审批 / 自动，面板窄时只留图标。图标形状和颜色同时区分三种权限。 */}
-            <Dropdown trigger={["click"]} placement="topLeft" menu={{ items: agentPermissionMenuItems(permissionMode, onPermissionChange) }}>
-                <button
-                    type="button"
-                    className="agent-permission-trigger"
-                    style={{ "--agent-permission-color": permissionVisual.color } as CSSProperties}
-                    aria-label={`执行权限：${agentPermissionLabel(permissionMode)}，点击切换`}
-                    title={`执行权限：${agentPermissionLabel(permissionMode)}，点击切换`}
-                >
+            <Dropdown
+                trigger={["click"]}
+                placement="topLeft"
+                menu={{
+                    items: [
+                        {
+                            type: "group",
+                            label: "执行模式",
+                            children: (Object.keys(modes) as AgentDraftMode[]).map((key) => {
+                                const Icon = key === draftMode ? Check : modes[key].icon;
+                                return { key, label: modes[key].label, icon: <Icon size={14} />, disabled: modeLocked, onClick: () => onDraftModeChange(key) };
+                            }),
+                        },
+                        { type: "divider" },
+                        { type: "group", label: "执行权限", children: agentPermissionMenuItems(permissionMode, onPermissionChange) },
+                    ],
+                }}
+            >
+                <button type="button" className="agent-permission-trigger" style={{ "--agent-permission-color": permissionVisual.color } as CSSProperties} aria-label={modeTitle} title={modeTitle}>
+                    {draftMode !== "chat" && <ModeIcon size={14} className="shrink-0" style={{ color: theme.accent.primary }} aria-hidden="true" />}
                     <PermissionIcon className="size-3.5 shrink-0" aria-hidden="true" />
                     <span className="agent-permission-label">{agentPermissionShortLabel(permissionMode)}</span>
+                    <ChevronDown size={12} aria-hidden="true" />
                 </button>
             </Dropdown>
             {canUseSkills && (
@@ -1104,7 +1156,9 @@ export function ApprovalPreviewItemView({ item, theme, onFocusNode }: { item: Re
                                         ? "创建场景"
                                         : item.operation === "previs_apply_patch"
                                           ? "修改场景"
-                                          : "生成";
+                                          : item.operation === "mcp_call" || item.operation === "social_call"
+                                            ? "外部工具调用"
+                                            : "生成";
     const renderNode = (title: string | undefined, id: string | undefined, typeLabel: string | undefined, role: "source" | "target" | "node") => {
         if (!title) return null;
         const content = (

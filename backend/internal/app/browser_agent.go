@@ -82,11 +82,16 @@ func (s *Service) BrowserAgentRuns(userID string) ([]string, error) {
 		return nil, err
 	}
 	ids := []string{}
+	now := time.Now()
 	for _, run := range runs {
 		var state struct {
 			Request CloudAgentRequest `json:"request"`
+			Browser struct {
+				LeaseUntil time.Time `json:"leaseUntil"`
+			} `json:"browser"`
 		}
-		if json.Unmarshal([]byte(run.StateJSON), &state) == nil && state.Request.ExecutionMode == "browser" {
+		// 已领取的轮次由原 Worker 续租，过期后才需要其他设备接管。
+		if json.Unmarshal([]byte(run.StateJSON), &state) == nil && state.Request.ExecutionMode == "browser" && !state.Browser.LeaseUntil.After(now) {
 			ids = append(ids, run.ID)
 		}
 	}

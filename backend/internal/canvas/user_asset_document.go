@@ -14,6 +14,7 @@ var userAssetKinds = map[string]struct{}{
 	"video":  {},
 	"audio":  {},
 	"model":  {},
+	"file":   {},
 	"entity": {},
 }
 
@@ -103,8 +104,8 @@ func validateUserAssetData(kind string, data map[string]json.RawMessage) error {
 			return err
 		}
 		return requireNonEmptyJSONString(data, "mimeType")
-	case "model":
-		if err := requireMediaLocator(data, "url", "模型"); err != nil {
+	case "model", "file":
+		if err := requireMediaLocator(data, "url", "文件"); err != nil {
 			return err
 		}
 		if _, err := requiredJSONNumberField(data, "bytes"); err != nil {

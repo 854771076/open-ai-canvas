@@ -42,6 +42,21 @@ function client(overrides: Partial<CloudAgentHistoryClient> = {}): CloudAgentHis
 }
 
 describe("Agent cloud conversation history", () => {
+    test("后台活跃轮次读取失败不阻塞前台画布同步", async () => {
+        const background = projectCloudAgentConversation("background", [run("other", { conversationId: "background", status: "running" })]);
+        const api = client({
+            listConversations: async () => ({ items: [summary({ id: "background", latestRunId: "other", revision: 2 }), summary()] }),
+            listRuns: async (id) => {
+                if (id === "background") throw new Error("后台轮次不可用");
+                return { items: [run("first", { eventCount: 0 })] };
+            },
+        });
+        const options = { client: api, canvasId: "canvas-1", existing: [background], skipBackgroundActive: true };
+        const results = await refreshCloudAgentConversations({ ...options, observedConversationIds: [conversationId] });
+        expect(results[0]).toBe(background);
+        expect(results[1].run?.id).toBe("first");
+        await expect(refreshCloudAgentConversations({ ...options, observedConversationIds: ["background"] })).rejects.toThrow("后台轮次不可用");
+    });
     test("restores every run page and every event page from the first event", async () => {
         const reads: Array<{ id: string; seq: number; fromStart?: boolean }> = [];
         const restored = await loadCloudAgentConversation(conversationId, {

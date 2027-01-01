@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	agenttool "yingce/backend/internal/agent/tool"
 	"yingce/backend/internal/model"
 )
 
@@ -21,7 +22,7 @@ func TestCloudAgentPlanUpdateAndPending(t *testing.T) {
 	if len(state.Plan) != 2 || len(pending) != 2 || pending[0] != "生成镜头1" {
 		t.Fatalf("plan not applied: %+v pending=%v", state.Plan, pending)
 	}
-	if preview, ok := cloudAgentPlanApprovalPreview(call); !ok || preview.Kind != "plan" || len(preview.Items) != 2 {
+	if preview, ok := cloudAgentPlanApprovalPreview(&cloudAgentRuntime{Request: CloudAgentRequest{PermissionMode: "request_approval"}}, call); !ok || preview.Kind != "plan" || len(preview.Items) != 2 {
 		t.Fatalf("first-plan approval preview missing: %+v ok=%v", preview, ok)
 	}
 }
@@ -31,20 +32,110 @@ func TestCloudAgentPlanRequiresFirstApprovalOnlyInRequestApproval(t *testing.T) 
 	call.Function.Name = "plan_update"
 	call.Function.Arguments = `{"items":[{"id":"1","title":"生成镜头1","status":"pending"},{"id":"2","title":"生成镜头2","status":"pending"}]}`
 	auto := &cloudAgentRuntime{Request: CloudAgentRequest{PermissionMode: "auto"}}
-	if cloudAgentPlanRequiresFirstApproval(auto, call) {
+	if _, ok := cloudAgentPlanApprovalPreview(auto, call); ok {
 		t.Fatal("auto 模式不应为首次清单弹审批")
 	}
 	readOnly := &cloudAgentRuntime{Request: CloudAgentRequest{PermissionMode: "read_only"}}
-	if cloudAgentPlanRequiresFirstApproval(readOnly, call) {
+	if _, ok := cloudAgentPlanApprovalPreview(readOnly, call); ok {
 		t.Fatal("只读模式不应为首次清单弹审批")
 	}
 	need := &cloudAgentRuntime{Request: CloudAgentRequest{PermissionMode: "request_approval"}}
-	if !cloudAgentPlanRequiresFirstApproval(need, call) {
+	if _, ok := cloudAgentPlanApprovalPreview(need, call); !ok {
 		t.Fatal("request_approval 首次 ≥2 项清单应当弹审批")
 	}
 	need.Plan = []cloudAgentPlanItem{{ID: "1", Title: "已有", Status: "doing"}}
-	if cloudAgentPlanRequiresFirstApproval(need, call) {
+	if _, ok := cloudAgentPlanApprovalPreview(need, call); ok {
 		t.Fatal("清单已存在时不应再弹首次审批")
+	}
+}
+
+func TestCloudAgentManualPlanApproval(t *testing.T) {
+	call := cloudAgentCall{ID: "plan"}
+	call.Function.Name = "plan_update"
+	call.Function.Arguments = `{"items":[{"id":"1","title":"计算","status":"done"}]}`
+	for _, permission := range []string{"auto", "request_approval", "read_only"} {
+		state := &cloudAgentRuntime{Request: CloudAgentRequest{PermissionMode: permission, PlanMode: true}}
+		if preview, ok := cloudAgentPlanApprovalPreview(state, call); !ok || len(preview.Items) != 1 {
+			t.Fatalf("%s 单步也应先确认", permission)
+		}
+		if _, err := cloudAgentApplyPlanUpdate(state, call); err == nil {
+			t.Fatal("不允许直接执行未确认的计划")
+		}
+		state.Approval = &cloudAgentApproval{Decision: "approve", Call: call}
+		if _, err := cloudAgentApplyPlanUpdate(state, call); err != nil || state.Plan[0].Status != "pending" {
+			t.Fatalf("初次确认不能直接完成: %v", err)
+		}
+		state.Approval = nil
+		if _, ok := cloudAgentPlanApprovalPreview(state, call); ok {
+			t.Fatal("更新进度不应重复审批")
+		}
+	}
+}
+
+func TestCloudAgentManualPlanGatesAutoWrite(t *testing.T) {
+	s, db, page := cloudAgentDramaPageFixture(t)
+	req := cloudAgentDramaPageRequest(page, "manual-plan", "auto")
+	req.PlanMode = true
+	root, err := s.CreateCloudAgentRun("user", req, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, state := agentInterjectionState(t, s, root.ID)
+	if !root.PlanMode || !strings.Contains(state.Canonical.SystemPrompt, `"planMode":true`) {
+		t.Fatal("运行详情或模型上下文丢失手动计划标识")
+	}
+	run.Status, state.ActiveTaskID = "running", ""
+	write := func(id string) cloudAgentCall {
+		return cloudAgentStoryboardCall(t, agenttool.DramaShotUpdate, id, map[string]any{"expectedRevision": 7, "fields": map[string]any{"dialogue": "confirmed"}})
+	}
+	plan := cloudAgentCall{ID: "manual-plan"}
+	plan.Function.Name = "plan_update"
+	plan.Function.Arguments = `{"items":[{"id":"1","title":"修改台词","status":"pending"}]}`
+	state.Calls = []cloudAgentCall{write("before"), plan, write("after")}
+	interjectionSaveState(t, s, db, run, &state)
+	advance := func() {
+		t.Helper()
+		run, state = agentInterjectionState(t, s, root.ID)
+		if err := s.advanceCloudAgentTool(run, &state); err != nil {
+			t.Fatal(err)
+		}
+		run, state = agentInterjectionState(t, s, root.ID)
+	}
+	advance()
+	shot, err := s.repo.DramaShot(page.ProjectID, page.ShotID)
+	if err != nil || shot.Dialogue == "confirmed" {
+		t.Fatalf("确认前不应写入: %v", err)
+	}
+	advance()
+	if run.Status != "waiting_approval" || state.Approval == nil || state.Approval.Preview.Kind != "plan" {
+		t.Fatalf("未暂停等待确认: %s", run.Status)
+	}
+	state.Approval.Decision, run.Status = "approve", "running"
+	interjectionSaveState(t, s, db, run, &state)
+	advance()
+	advance()
+	shot, err = s.repo.DramaShot(page.ProjectID, page.ShotID)
+	if err != nil || shot.Dialogue != "confirmed" || len(state.Plan) != 1 {
+		t.Fatalf("确认后应按原权限写入: %v, %s", err, run.Status)
+	}
+}
+
+func TestCloudAgentManualPlanMissing(t *testing.T) {
+	req := agentTestRequest()
+	req.PlanMode, req.GoalMode = true, true
+	if validateCloudAgentRequest(&req) == nil {
+		t.Fatal("计划和目标模式互斥")
+	}
+	req.GoalMode = false
+	for _, pi := range []bool{true, false} {
+		state := &cloudAgentRuntime{Request: req}
+		run := &model.CloudAgentExecution{Status: "running"}
+		if !cloudAgentRequirePlan(run, state, pi) || !state.ActionNudged || (state.PiResumePrompt != "") != pi {
+			t.Fatal("首次缺计划应催办")
+		}
+		if !cloudAgentRequirePlan(run, state, pi) || run.Status != "failed" {
+			t.Fatal("再次缺计划应停止")
+		}
 	}
 }
 

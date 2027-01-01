@@ -50,6 +50,7 @@ func cloudAgentPiDeliverInterjections(runID string, state *cloudAgentRuntime) []
 	}
 	texts := make([]string, 0, len(state.PendingInterjections))
 	for _, item := range state.PendingInterjections {
+		state.Goal.revise(&state.Request, state.Plan, item.Text)
 		content := cloudAgentInterjectionContent(item.Text)
 		state.Canonical.Messages = append(state.Canonical.Messages, map[string]any{
 			"role":                     "user",
@@ -173,6 +174,9 @@ func (s *Service) settleCloudAgentPiFinalAnswer(userID, runID string) {
 				return nil
 			}
 			cloudAgentDropInterjections(runID, "本轮已达到模型调用上限", &state)
+			if cloudAgentContinueGoal(current, &state, true) {
+				return cloudAgentSave(current, &state)
+			}
 			current.Status = "completed"
 			state.event(runID, "run_completed", map[string]any{"text": "Agent 已完成", "timestamp": time.Now().Unix()})
 			return cloudAgentSave(current, &state)

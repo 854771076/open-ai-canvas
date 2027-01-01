@@ -5026,7 +5026,9 @@ summary.agent-tool-step:hover {
 }
 
 @container (max-width: 519px) {
-    .agent-permission-trigger,
+    .agent-permission-trigger {
+        padding-inline: var(--space-1);
+    }
     .agent-thinking-trigger {
         width: 28px;
         justify-content: center;

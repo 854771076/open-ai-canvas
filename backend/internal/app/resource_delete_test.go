@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -503,6 +504,37 @@ func TestDetachedResourceCleanupKeepsAppearanceAssets(t *testing.T) {
 	}
 }
 
+func TestDetachedResourceCleanupAdvancesPastLeasedFrames(t *testing.T) {
+	s, db, _ := newResourceDeletionTestService(t)
+	now := time.Now()
+	var resources []model.Resource
+	var leases []model.CloudAgentResourceLease
+	for i := 0; i <= 500; i++ {
+		id := fmt.Sprintf("frame-%03d", i)
+		resources = append(resources, model.Resource{ID: id, UserID: "user", Status: model.ResourceStatusReady, CreatedAt: now.Add(-25 * time.Hour)})
+		if i < 500 {
+			leases = append(leases, model.CloudAgentResourceLease{ResourceID: id, UserID: "user", OwnerID: "video-observation:active", ExpiresAt: now.Add(time.Hour)})
+		}
+	}
+	if err := db.CreateInBatches(resources, 50).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateInBatches(leases, 50).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.repo.DeleteDetachedResources(resources[:1], nil); err != repository.ErrResourceCleanupStillReferenced {
+		t.Fatalf("未复核有效租约: %v", err)
+	}
+	cursor := s.cleanupDetachedResources(nil)
+	if cursor == nil || cursor.ID != "frame-499" || s.cleanupDetachedResources(cursor) != nil {
+		t.Fatal("清理未跨页或未回绕")
+	}
+	var count int64
+	if err := db.Model(&model.Resource{}).Where("user_id = ?", "user").Count(&count).Error; err != nil || count != 500 {
+		t.Fatalf("应只清除无租约的末帧: %d %v", count, err)
+	}
+}
+
 func TestResourceCleanupCandidatesUseStatusSpecificRetention(t *testing.T) {
 	_, db, _ := newResourceDeletionTestService(t)
 	now := time.Now()
@@ -518,7 +550,7 @@ func TestResourceCleanupCandidatesUseStatusSpecificRetention(t *testing.T) {
 		}
 	}
 
-	candidates, err := repository.New(db).ResourceCleanupCandidates(now.Add(-time.Hour), now.Add(-24*time.Hour), 100)
+	candidates, err := repository.New(db).ResourceCleanupCandidates(now.Add(-time.Hour), now.Add(-24*time.Hour), 100, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

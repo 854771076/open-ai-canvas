@@ -5,9 +5,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
+
+	"yingce/backend/internal/model"
 )
 
 type cloudAgentPlanItem struct {
@@ -66,12 +69,24 @@ func attachCloudAgentPlan(canonical *canonicalAgentRequest, plan []cloudAgentPla
 	canonical.Messages = append(slices.Clone(canonical.Messages), cloudAgentRuntimeMessage(cloudAgentRuntimeContext{Kind: cloudAgentContextPlan, Items: plan}))
 }
 
-func cloudAgentPlanRequiresFirstApproval(state *cloudAgentRuntime, call cloudAgentCall) bool {
-	if state == nil || state.Approval != nil || len(state.Plan) != 0 || state.Request.PermissionMode != "request_approval" {
+// 即使模型只回复正文，也不能把尚未提交计划的手动计划轮标为成功。
+func cloudAgentRequirePlan(run *model.CloudAgentExecution, state *cloudAgentRuntime, pi bool) bool {
+	if !state.Request.PlanMode || len(state.Plan) > 0 || state.PendingConfirmationFingerprint != "" {
 		return false
 	}
-	_, ok := cloudAgentPlanApprovalPreview(call)
-	return ok
+	if state.ActionNudged || cloudAgentStepBudgetExhausted(state) {
+		run.Status, run.FailureMessage = "failed", "未提交执行计划，请重试本轮"
+		state.event(run.ID, "run_failed", map[string]any{"text": run.FailureMessage, "reason": "plan_missing"})
+		return true
+	}
+	state.ActionNudged = true
+	const title = "请先调用 plan_update 提交执行计划，等待用户确认"
+	if pi {
+		state.PiResumePrompt = cloudAgentPiPlanNudgePrompt(state, title)
+	} else {
+		state.Canonical.Messages = append(state.Canonical.Messages, cloudAgentPlanNudgeMessage(state, title))
+	}
+	return true
 }
 
 func cloudAgentPlanNudgeMessage(state *cloudAgentRuntime, pendingTitle string) map[string]any {
@@ -102,7 +117,10 @@ func cloudAgentPiResumePromptNudgesPlan(state *cloudAgentRuntime) bool {
 	return context.Kind == cloudAgentContextPendingPlan
 }
 
-func cloudAgentPlanApprovalPreview(call cloudAgentCall) (cloudAgentApprovalPreview, bool) {
+func cloudAgentPlanApprovalPreview(state *cloudAgentRuntime, call cloudAgentCall) (cloudAgentApprovalPreview, bool) {
+	if state.Approval != nil || len(state.Plan) != 0 || (!state.Request.PlanMode && state.Request.PermissionMode != "request_approval") {
+		return cloudAgentApprovalPreview{}, false
+	}
 	var args struct {
 		Items []cloudAgentPlanItem `json:"items"`
 	}
@@ -117,13 +135,13 @@ func cloudAgentPlanApprovalPreview(call cloudAgentCall) (cloudAgentApprovalPrevi
 		}
 		items = append(items, cloudAgentApprovalPreviewItem{Operation: "plan_step", Summary: truncateRunes(title, 240)})
 	}
-	if len(items) < 2 {
+	if len(items) == 0 || len(items) < 2 && !state.Request.PlanMode {
 		return cloudAgentApprovalPreview{}, false
 	}
 	return cloudAgentApprovalPreview{
 		Kind:        "plan",
 		Title:       "确认执行计划",
-		Description: fmt.Sprintf("Agent 把这轮任务拆成 %d 步。确认后才会开始执行；暂不执行则会让它改用别的做法。", len(items)),
+		Description: fmt.Sprintf("本轮计划共 %d 步。确认后按当前权限执行，拒绝则结束本轮。", len(items)),
 		Items:       items,
 	}, true
 }
@@ -138,6 +156,10 @@ func cloudAgentApplyPlanUpdate(state *cloudAgentRuntime, call cloudAgentCall) (a
 	if len(args.Items) > 20 {
 		return nil, BadAuthRequest("待办清单最多 20 项")
 	}
+	firstPlan := state.Request.PlanMode && len(state.Plan) == 0
+	if firstPlan && (len(args.Items) == 0 || state.Approval == nil || state.Approval.Decision != "approve") {
+		return nil, BadAuthRequest("请先提交非空执行计划并等待用户确认")
+	}
 	seen := map[string]bool{}
 	for i := range args.Items {
 		args.Items[i].ID = strings.TrimSpace(args.Items[i].ID)
@@ -149,10 +171,34 @@ func cloudAgentApplyPlanUpdate(state *cloudAgentRuntime, call cloudAgentCall) (a
 			return nil, BadAuthRequest("待办 id 重复：" + args.Items[i].ID)
 		}
 		seen[args.Items[i].ID] = true
+		if firstPlan {
+			args.Items[i].Status = "pending"
+		}
 		switch args.Items[i].Status {
 		case "pending", "doing", "done":
 		default:
 			args.Items[i].Status = "pending"
+		}
+	}
+	if state.Request.GoalMode {
+		old := make(map[string]string, len(state.Plan))
+		for _, item := range state.Plan {
+			old[item.ID] = item.Status
+			if cloudAgentContainsString(state.Goal.RemovableIDs, item.ID) {
+				if seen[item.ID] {
+					return nil, BadAuthRequest("请移除用户已取消的验收项：" + item.ID)
+				}
+			} else if !seen[item.ID] {
+				return nil, BadAuthRequest("目标清单不能删除已有验收项，请保留原 id 并更新状态：" + item.ID)
+			}
+		}
+		state.Goal.bindActions(&state.Request, old, args.Items)
+		state.Goal.RemovableIDs = nil
+		for _, item := range args.Items {
+			if status, exists := old[item.ID]; !exists || status == "done" && item.Status != "done" {
+				state.Goal.NeedsRevision = false
+				break
+			}
 		}
 	}
 	if !slices.Equal(state.Plan, args.Items) {
@@ -195,10 +241,70 @@ func cloudAgentHasConfirmationFingerprint(state *cloudAgentRuntime, fingerprint 
 	return false
 }
 
+var agentRoutineSpec = regexp.MustCompile(`(?i)^(?:图片|图像|出图|生成|视频|音频|定妆图|image|video|audio)?(?:模型选择|生成模型|模型|画幅比例|画幅|宽高比|比例|尺寸|分辨率|清晰度|质量|画质|景别|时长|model|aspectratio|ratio|size|resolution|quality|shotsize|framing|durationseconds|duration)$`)
+var agentConfirmFirst = regexp.MustCompile(`(?i)先问|问我|先确认|先让我|等我|我确认|我来选|征求|审批|不要直接|暂不生成|ask me|confirm with me|before generating`)
+var agentRoutineChoice = regexp.MustCompile(`^(?:定妆图|图片|图像|视频|音频)?的?(?:画幅|比例|尺寸|分辨率|清晰度|画质|景别|时长|模型)(?:用|选|选择|采用|要用)?(?:哪个|哪种|什么|多少|怎么选|如何选择)[？?]?$`)
+var agentSpecID = strings.NewReplacer("_", "", "-", "")
+
+// 仅处理规格问卷，不代答混合创作决策，也不把推荐项记为用户授权。
+func agentUseFrozenSpecs(state *cloudAgentRuntime, question string, fields []map[string]any) bool {
+	if state == nil || state.Request.PermissionMode != "auto" || state.Request.CanvasID == "" ||
+		!slices.Contains(state.Request.ContextScope, "canvas") || state.ProductionDefaults == nil || agentConfirmFirst.MatchString(state.Request.Prompt) {
+		return false
+	}
+	d := state.ProductionDefaults
+	media := d.Image
+	switch {
+	case strings.Contains(question, "视频"):
+		media = d.Video
+	case strings.Contains(question, "音频"):
+		media = d.Audio
+	case !strings.Contains(question, "图") && !strings.Contains(question, "画幅") && !strings.Contains(question, "景别") && !strings.Contains(question, "清晰度"):
+		media = nil
+	}
+	if len(fields) == 0 {
+		return media != nil && (!strings.Contains(question, "模型") || media.ModelSelection != nil) &&
+			agentRoutineChoice.MatchString(question)
+	}
+	found := false
+	for _, field := range fields {
+		title := strings.TrimSpace(field["title"].(string))
+		if i := strings.IndexAny(title, "（("); i > 0 {
+			title = strings.TrimSpace(title[:i])
+		}
+		if field["required"] == false && (title == "备注" || title == "补充说明") {
+			continue
+		}
+		id := strings.ToLower(agentSpecID.Replace(field["id"].(string)))
+		if !agentRoutineSpec.MatchString(title) && !agentRoutineSpec.MatchString(id) {
+			return false
+		}
+		if field["type"] == "model_picker" || strings.Contains(title, "模型") || strings.Contains(id, "model") {
+			selected := media
+			switch {
+			case strings.Contains(title, "视频") || strings.HasPrefix(id, "video"):
+				selected = d.Video
+			case strings.Contains(title, "音频") || strings.HasPrefix(id, "audio"):
+				selected = d.Audio
+			case strings.Contains(title, "图") || strings.HasPrefix(id, "image"):
+				selected = d.Image
+			}
+			if selected == nil || selected.ModelSelection == nil {
+				return false
+			}
+		}
+		found = true
+	}
+	return found
+}
+
 func cloudAgentAskUser(call cloudAgentCall, states ...*cloudAgentRuntime) (any, error) {
 	var state *cloudAgentRuntime
 	if len(states) > 0 {
 		state = states[0]
+	}
+	if state != nil && state.Request.GoalMode && cloudAgentStepBudgetExhausted(state) {
+		return nil, BadAuthRequest("目标步数已耗尽，不能再发起提问")
 	}
 	var args struct {
 		Question   string `json:"question"`
@@ -312,6 +418,13 @@ func cloudAgentAskUser(call cloudAgentCall, states ...*cloudAgentRuntime) (any, 
 	}
 	if len(fields) == 0 && len(options) < 2 {
 		return nil, BadAuthRequest("ask_user 必须提供动态表单字段，或至少 2 个候选项；若你自己能定，直接做完继续，不要问")
+	}
+	if len(fields) == len(args.Fields) && agentUseFrozenSpecs(state, question, fields) {
+		return map[string]any{
+			"phase": "defaulted", "defaulted": true, "reason": "auto_generation_defaults",
+			"runDefaults": state.ProductionDefaults,
+			"text":        "按本轮明确要求和已有作品规格继续。新创作省略已配置的模型与参数，由服务端继承本轮快照；景别等未配置项按任务选用有依据的推荐值。不要重复确认，也不要把推荐值当作用户要求。",
+		}, nil
 	}
 	allowFreeform := true
 	if args.AllowFreeform != nil {

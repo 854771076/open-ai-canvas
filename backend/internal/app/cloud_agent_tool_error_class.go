@@ -19,6 +19,7 @@ import (
 //
 // 分类只进事件载荷，不参与任何放行或拒绝判定：拒绝逻辑仍然在各自的校验点。
 const (
+	cloudAgentToolErrorCapability         = "capability_limit"
 	cloudAgentToolErrorInvalidModelOutput = "invalid_model_output"
 	cloudAgentToolErrorSchemaError        = "schema_error"
 	cloudAgentToolErrorStateConflict      = "state_conflict"

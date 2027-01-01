@@ -280,7 +280,7 @@ func (s *Service) updateCloudAgentMediaBatchApproval(repo *repository.Repository
 	if args.Mode == "video" && budget.MaxVideoSeconds > 0 && state.VideoSeconds+videoSeconds > budget.MaxVideoSeconds {
 		return BadAuthRequest("批量生成超过本轮视频时长预算")
 	}
-	orders, err := repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+	orders, err := state.budgetOrders(repo, run.UserID)
 	if err != nil {
 		return err
 	}

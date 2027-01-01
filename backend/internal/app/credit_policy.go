@@ -15,7 +15,14 @@ import (
 
 const creditPolicySettingKey = "credit_policy"
 
+type TikHubPrices struct {
+	TikTokSearch int64 `json:"tiktokSearch"`
+	DouyinSearch int64 `json:"douyinSearch"`
+	VideoData    int64 `json:"videoData"`
+}
+
 type CreditPolicy struct {
+	TikHub                   TikHubPrices     `json:"tikHubMicroUsd"`
 	SignupBonusMicrocredits  int64            `json:"signupBonusMicrocredits"`
 	CheckinBonusMicrocredits int64            `json:"checkinBonusMicrocredits"`
 	DefaultMultiplierBPS     int64            `json:"defaultMultiplierBasisPoints"`
@@ -29,10 +36,16 @@ type PublicCreditPolicy struct {
 }
 
 func defaultCreditPolicy() CreditPolicy {
-	return CreditPolicy{SignupBonusMicrocredits: 0, CheckinBonusMicrocredits: 0, DefaultMultiplierBPS: 10_000, ModelMultiplierBPS: map[string]int64{}}
+	// 取 StarRouter 账单的接口结算价（微美元），不是统一预扣额。
+	return CreditPolicy{TikHub: TikHubPrices{TikTokSearch: 1_000, DouyinSearch: 10_000, VideoData: 1_000}, DefaultMultiplierBPS: 10_000, ModelMultiplierBPS: map[string]int64{}}
 }
 
 func validateCreditPolicy(policy CreditPolicy) error {
+	for _, price := range []int64{policy.TikHub.TikTokSearch, policy.TikHub.DouyinSearch, policy.TikHub.VideoData} {
+		if price < 0 || price > 1_000_000 {
+			return BadAuthRequest("TikHub 接口单价上限必须在 0 至 1 美元之间")
+		}
+	}
 	if policy.SignupBonusMicrocredits < 0 || policy.CheckinBonusMicrocredits < 0 {
 		return BadAuthRequest("注册和签到奖励不能小于 0")
 	}
@@ -59,7 +72,8 @@ func (s *Service) creditPolicy() (CreditPolicy, error) {
 	if err != nil {
 		return CreditPolicy{}, err
 	}
-	var policy CreditPolicy
+	// 已保存的积分策略可能尚无接口价格；显式保存的零价仍表示停用。
+	policy := CreditPolicy{TikHub: defaultCreditPolicy().TikHub}
 	if json.Unmarshal([]byte(setting.ValueJSON), &policy) != nil {
 		return CreditPolicy{}, errors.New("积分策略配置格式无效")
 	}

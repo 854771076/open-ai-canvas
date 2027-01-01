@@ -23,11 +23,14 @@ func (r *Repository) CloudAgentConversations(userID, canvasID string, before *Cl
 	rows := []model.CloudAgentExecution{}
 	query := r.db.Table("cloud_agent_executions e").Select("e.id, e.user_id, e.conversation_id, e.parent_id, e.title, e.canvas_id, e.status, e.revision, e.cleanup_pending, e.created_at, e.updated_at").
 		Where("e.user_id = ?", userID).
-		Where(`EXISTS (SELECT 1 FROM cloud_agent_executions c WHERE c.user_id = e.user_id AND c.canvas_id = ?
-			AND COALESCE(NULLIF(c.conversation_id, ''), c.id) = COALESCE(NULLIF(e.conversation_id, ''), e.id))`, canvasID).
 		Where(`NOT EXISTS (SELECT 1 FROM cloud_agent_executions n WHERE n.user_id = e.user_id
 			AND COALESCE(NULLIF(n.conversation_id, ''), n.id) = COALESCE(NULLIF(e.conversation_id, ''), e.id)
 			AND (n.created_at > e.created_at OR (n.created_at = e.created_at AND n.id > e.id)))`)
+	// 账号目录也只查本人轮次；画布目录按历史参与关系过滤，仍取整段对话的最新轮。
+	if canvasID != "" {
+		query = query.Where(`EXISTS (SELECT 1 FROM cloud_agent_executions c WHERE c.user_id = e.user_id AND c.canvas_id = ?
+			AND COALESCE(NULLIF(c.conversation_id, ''), c.id) = COALESCE(NULLIF(e.conversation_id, ''), e.id))`, canvasID)
+	}
 	if before != nil {
 		query = query.Where("e.created_at < ? OR (e.created_at = ? AND e.id < ?)", before.CreatedAt, before.CreatedAt, before.ID)
 	}
@@ -82,7 +85,8 @@ func (r *Repository) requireCurrentCloudAgentParent(task *model.Task) error {
 	}
 	var input struct {
 		Agent struct {
-			ParentID string `json:"parentId"`
+			ParentID           string `json:"parentId"`
+			GoalParentRevision int64  `json:"goalParentRevision"`
 		} `json:"cloudAgent"`
 	}
 	if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
@@ -104,12 +108,21 @@ func (r *Repository) requireCurrentCloudAgentParent(task *model.Task) error {
 	if err := r.db.Select(cloudAgentHistoryColumns).First(&parent, "id = ? AND user_id = ?", parentID, task.UserID).Error; err != nil {
 		return err
 	}
+	if revision := input.Agent.GoalParentRevision; revision != 0 && revision != parent.Revision {
+		return ErrCloudAgentStaleParent
+	}
+	return r.RequireCloudAgentHead(parent, task.ID)
+}
+
+// 调用方已锁住父轮；验收和续轮必须同时排除已预留但尚未创建检查点的新任务。
+func (r *Repository) RequireCloudAgentHead(parent model.CloudAgentExecution, excludeTaskID string) error {
+	parentID := parent.ID
 	conversationID := parent.ConversationID
 	if conversationID == "" {
 		conversationID = parent.ID
 	}
 	var latest model.CloudAgentExecution
-	if err := r.db.Select("id").Where("user_id = ? AND "+cloudAgentConversationIdentity+" = ?", task.UserID, conversationID).
+	if err := r.db.Select("id").Where("user_id = ? AND "+cloudAgentConversationIdentity+" = ?", parent.UserID, conversationID).
 		Order("created_at DESC, id DESC").First(&latest).Error; err != nil {
 		return err
 	}
@@ -122,12 +135,12 @@ func (r *Repository) requireCurrentCloudAgentParent(task *model.Task) error {
 	var reservations []model.Task
 	if err := r.db.Select("id", "input_json").Where(`user_id = ? AND operation = 'cloud_agent' AND agent_execution_ready = false
 		AND status NOT IN ('succeeded', 'failed', 'cancelled')
-		AND NOT EXISTS (SELECT 1 FROM cloud_agent_executions e WHERE e.id = tasks.id AND e.user_id = tasks.user_id)`, task.UserID).
+		AND NOT EXISTS (SELECT 1 FROM cloud_agent_executions e WHERE e.id = tasks.id AND e.user_id = tasks.user_id)`, parent.UserID).
 		Find(&reservations).Error; err != nil {
 		return err
 	}
 	for _, reservation := range reservations {
-		if reservation.ID == task.ID {
+		if reservation.ID == excludeTaskID {
 			continue
 		}
 		var pending struct {

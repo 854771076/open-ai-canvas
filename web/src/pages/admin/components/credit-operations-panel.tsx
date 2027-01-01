@@ -20,7 +20,7 @@ export type CreditOperation = "policy" | "adjustment" | null;
 type AdjustmentFormValues = { userId: string; amount: number; note: string };
 type ResolutionFormValues = { note: string };
 type PolicyMultiplierRow = { model?: string; multiplier?: number };
-type PolicyFormValues = { signupBonus: number; checkinBonus: number; defaultMultiplier: number; modelMultipliers: PolicyMultiplierRow[] };
+type PolicyFormValues = { signupBonus: number; checkinBonus: number; tikHubUsd: CreditPolicy["tikHubMicroUsd"]; defaultMultiplier: number; modelMultipliers: PolicyMultiplierRow[] };
 type BillingResolutionAction = "settle" | "refund";
 type AdjustmentUser = AdminReferenceData["users"][number] & Partial<Pick<AdminUser, "email" | "availableMicrocredits" | "reservedMicrocredits">>;
 type BillingResolutionTarget = { kind: "single"; order: BillingOrder; action: BillingResolutionAction } | { kind: "batch"; orders: BillingOrder[]; action: BillingResolutionAction };
@@ -183,6 +183,11 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
             const result = await updateAdminCreditPolicy({
                 signupBonusMicrocredits: toMicrocredits(values.signupBonus),
                 checkinBonusMicrocredits: toMicrocredits(values.checkinBonus),
+                tikHubMicroUsd: {
+                    tiktokSearch: toMicrocredits(values.tikHubUsd.tiktokSearch),
+                    douyinSearch: toMicrocredits(values.tikHubUsd.douyinSearch),
+                    videoData: toMicrocredits(values.tikHubUsd.videoData),
+                },
                 defaultMultiplierBasisPoints: Math.round(values.defaultMultiplier * 10_000),
                 modelMultiplierBasisPoints,
             });
@@ -677,6 +682,17 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                                 >
                                     <InputNumber className="w-full" min={0} max={100_000} precision={6} />
                                 </Form.Item>
+                                {Object.entries({ tiktokSearch: "TikTok 搜索", douyinSearch: "抖音搜索", videoData: "视频解析与导入" }).map(([key, label]) => (
+                                    <Form.Item
+                                        key={key}
+                                        name={["tikHubUsd", key]}
+                                        label={`${label}上限（美元/次）`}
+                                        tooltip="普通账号按 TikHub 官方报价和分组汇率折算积分。报价超过上限时停止调用，0 停用该接口。"
+                                        rules={[{ required: true, type: "number", min: 0, max: 1, message: "请输入 0–1 美元" }]}
+                                    >
+                                        <InputNumber className="w-full" min={0} max={1} precision={6} step={0.001} />
+                                    </Form.Item>
+                                ))}
                                 <Form.Item
                                     name="defaultMultiplier"
                                     label="默认计费倍率"
@@ -963,6 +979,11 @@ function toPolicyFormValues(policy: CreditPolicy): PolicyFormValues {
     return {
         signupBonus: policy.signupBonusMicrocredits / 1_000_000,
         checkinBonus: policy.checkinBonusMicrocredits / 1_000_000,
+        tikHubUsd: {
+            tiktokSearch: policy.tikHubMicroUsd.tiktokSearch / 1_000_000,
+            douyinSearch: policy.tikHubMicroUsd.douyinSearch / 1_000_000,
+            videoData: policy.tikHubMicroUsd.videoData / 1_000_000,
+        },
         defaultMultiplier: policy.defaultMultiplierBasisPoints / 10_000,
         modelMultipliers: Object.entries(policy.modelMultiplierBasisPoints).map(([model, value]) => ({ model, multiplier: value / 10_000 })),
     };

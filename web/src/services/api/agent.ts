@@ -49,6 +49,7 @@ export type AgentProfileView = {
 };
 
 export type AgentApprovalPreviewOperation =
+    | "social_call"
     | "mcp_call"
     | "add_node"
     | "update_node"
@@ -106,6 +107,13 @@ export type AgentApproval = {
 };
 
 export type AgentRun = {
+    standalone?: boolean;
+    goalMode?: boolean;
+    planMode?: boolean;
+    goalVerified?: boolean;
+    goalReady?: boolean;
+    goalCancelled?: boolean;
+    goalPrompt?: string;
     executionMode?: "browser" | "server";
     runtimeConnection?: "connected" | "disconnected";
     pageContext?: import("@/lib/agent-page-context").AgentPageContext;
@@ -387,6 +395,10 @@ export class AgentStreamError extends Error {
 }
 
 export type CreateAgentRunInput = {
+    standalone?: boolean;
+    goalMode?: boolean;
+    planMode?: boolean;
+    continueGoal?: boolean;
     executionMode?: "browser" | "server";
     pageContext?: import("@/lib/agent-page-context").AgentPageContext;
     reasoningMode?: AgentReasoningMode;
@@ -404,6 +416,7 @@ export type CreateAgentRunInput = {
     focusNodeOmittedCount?: number;
     permissionMode?: AgentPermissionMode;
     contextScope?: string[];
+    accountDefaults?: Pick<import("@/lib/canvas/generation-contract.generated").ProductionDefaults, "image" | "video" | "audio">;
     budget?: { maxCredits?: number; maxGenerationTasks?: number; maxVideoSeconds?: number; maxSteps?: number };
     idempotencyKey: string;
 };
@@ -481,6 +494,8 @@ export function withdrawAgentInterjection(runId: string, messageId: string) {
 
 export function getAgentCapabilities() {
     return http.get<{
+        goalMode?: boolean;
+        planMode?: boolean;
         version: number;
         browserAgentEnabled?: boolean;
         browserAgentOnly: boolean;
@@ -513,6 +528,11 @@ export function getAgentRun(runId: string, signal?: AbortSignal, options: { sinc
     return http.get<{ run: AgentRun }>(`/agent/runs/${encodeURIComponent(runId)}`, { signal, params: options });
 }
 
+export function listAccountAgentConversations(options: { before?: string; limit?: number; signal?: AbortSignal }) {
+    const { signal, ...params } = options;
+    return http.get<{ items: AgentConversationSummary[]; nextCursor?: string }>("/agent/conversations", { signal, params: { ...params, scope: "account" } });
+}
+
 export function listAgentConversations(options: { canvasId: string; before?: string; limit?: number; signal?: AbortSignal }) {
     const { signal, ...params } = options;
     return http.get<{ items: AgentConversationSummary[]; nextCursor?: string }>("/agent/conversations", { signal, params });
@@ -530,6 +550,10 @@ export function listAgentConversationRuns(conversationId: string, options: { aft
 
 export function deleteAgentConversation(conversationId: string) {
     return http.delete<{ deleted: boolean }>(`/agent/conversations/${encodeURIComponent(conversationId)}`, { timeout: AGENT_LONG_REQUEST_TIMEOUT_MS });
+}
+
+export function acceptAgentGoal(runId: string) {
+    return http.post<{ accepted: boolean }>(`/agent/runs/${encodeURIComponent(runId)}/goal/accept`, undefined, { timeout: 15_000 });
 }
 
 export function cancelAgentRun(runId: string) {
@@ -643,6 +667,13 @@ export function subscribeAgentEvents(
                                     }
                                     const statusPayload = {
                                         status: run.status,
+                                        runtimeConnection: run.runtimeConnection,
+                                        goalMode: run.goalMode,
+                                        planMode: run.planMode,
+                                        goalVerified: run.goalVerified,
+                                        goalReady: run.goalReady,
+                                        goalCancelled: run.goalCancelled,
+                                        goalPrompt: run.goalPrompt,
                                         revision: run.revision,
                                         cleanupPending: run.cleanupPending,
                                         failureMessage: run.failureMessage,

@@ -35,6 +35,13 @@ test("工作区只使用已登记的目的地和当前账号可进入的页面",
 });
 
 describe("当前短剧页面目标", () => {
+    test("待验收后才入队的消息在重连时仍需显式发送", () => {
+        const review = { ...ready, run: { status: "completed" as const, goalReady: true } };
+        expect(agentOutboxDispatchBlocker(queued, review)).toBe("paused");
+        expect(agentOutboxDispatchBlocker(queued, { ...review, forceItemId: queued.items[0].id })).toBeNull();
+        expect(agentOutboxDispatchBlocker(queued, { ...review, run: { ...review.run, goalReady: false } })).toBeNull();
+    });
+
     test("总览可定位同一作品的真实页面，切换页签改变本轮目标", () => {
         const overview: AgentPageContext = { kind: "drama", projectId: "project", view: "overview" };
         expect(isAgentPageContext(overview)).toBe(true);
@@ -99,6 +106,10 @@ describe("当前短剧页面目标", () => {
     test("当前页消息不能插入另一个分镜或全局对话的运行", () => {
         const context = { run: { status: "running" as const, canvasId: "", pageContext: page }, connected: true, stopping: false, canvasBusy: false, requestPending: false };
         expect(agentOutboxInterjectBlocker(queued.items[0], context)).toBeNull();
+        expect(agentOutboxInterjectBlocker({ ...queued.items[0], text: "/goal 核对人物表" }, context)).toContain("下一轮");
+        expect(agentOutboxInterjectBlocker({ ...queued.items[0], text: "/goals" }, context)).toBeNull();
+        expect(agentOutboxInterjectBlocker({ ...queued.items[0], text: "/plan 核对人物表" }, context)).toContain("下一轮");
+        expect(agentOutboxInterjectBlocker({ ...queued.items[0], text: "/planner" }, context)).toBeNull();
         expect(agentOutboxInterjectBlocker(queued.items[0], { ...context, run: { ...context.run, pageContext: { ...page, shotId: "other" } } })).toContain("分镜已变化");
         expect(agentOutboxInterjectBlocker(queued.items[0], { ...context, run: { ...context.run, pageContext: undefined } })).toContain("分镜已变化");
     });

@@ -82,7 +82,7 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 }
 
 func (s *Service) cloudAgentRemainingBudget(run *model.CloudAgentExecution, state *cloudAgentRuntime) (int64, error) {
-	orders, err := s.repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+	orders, err := state.budgetOrders(s.repo, run.UserID)
 	if err != nil {
 		return 0, err
 	}
@@ -304,6 +304,9 @@ func (s *Service) cloudAgentMediaError(run *model.CloudAgentExecution, state *cl
 		state.AutoPreparedMedia = nil
 		state.AutoPreparedCallHash = ""
 		if submitted {
+			if state.Request.GoalMode {
+				state.Goal.MediaFailed = true
+			}
 			state.MediaTaskID = ""
 		}
 		// Only explicitly typed argument errors, stale canvas snapshots and known
@@ -388,6 +391,9 @@ func (s *Service) advanceCloudAgentMedia(run *model.CloudAgentExecution, state *
 			generationMessage := ""
 			writebackMessage, writebackReason := "", ""
 			if task.Status != model.TaskStatusSucceeded {
+				if state.Request.GoalMode {
+					state.Goal.MediaFailed = true
+				}
 				generationMessage = truncateRunes(cloudAgentSafeMediaTaskError(task), 90)
 				if !cloudAgentSafeUserMessage(generationMessage) {
 					generationMessage = "媒体任务未成功"
@@ -397,6 +403,9 @@ func (s *Service) advanceCloudAgentMedia(run *model.CloudAgentExecution, state *
 				result["summary"] = "媒体任务未成功；任务记录保留在任务中心"
 			}
 			if writeErr != nil {
+				if state.Request.GoalMode {
+					state.Goal.MediaFailed = true
+				}
 				writebackMessage = truncateRunes(cloudAgentSafeToolError(writeErr), 60)
 				writebackReason = "canvas_writeback_failed"
 				var writeback *cloudAgentMediaWritebackError
@@ -814,6 +823,10 @@ func (s *Service) saveCloudAgentPiResumePrompt(userID, id, prompt string) error 
 }
 
 func (s *Service) CancelCloudAgent(ctx context.Context, userID, id string) error {
+	return s.cancelCloudAgent(ctx, userID, id, false)
+}
+
+func (s *Service) cancelCloudAgent(ctx context.Context, userID, id string, cancelGoal bool) error {
 	// Cancellation is a control-plane operation. It must remain available even
 	// when the user-facing runtime blob is damaged, so authenticate/authorize
 	// from the task row first instead of calling CloudAgentRun up front.
@@ -869,6 +882,7 @@ func (s *Service) CancelCloudAgent(ctx context.Context, userID, id string) error
 			if decodeErr == nil {
 				current.CanvasID, current.ActiveTaskID, current.MediaTaskID = state.Request.CanvasID, state.ActiveTaskID, state.MediaTaskID
 				if firstCancellation {
+					state.Goal.Cancelled = cancelGoal && state.Request.GoalMode
 					text := "已停止本轮，正在取消尚未提交的任务"
 					if mediaContinues {
 						text = "已停止本轮，Agent 不再继续操作；已提交的生成任务已开始计费，会继续完成并回写画布"

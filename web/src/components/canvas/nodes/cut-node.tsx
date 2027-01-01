@@ -195,7 +195,7 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
     }, [node.id, updateNode]);
 
     useEffect(() => {
-        if (!isSelected || !clips.length || !panCanvasBy) return;
+        if (!isSelected || !duration || !panCanvasBy) return;
         const frame = window.requestAnimationFrame(() => {
             const preview = nodeUiRef.current?.querySelector<HTMLElement>(".cut-node-preview");
             if (!preview) return;
@@ -204,7 +204,7 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
             if (rect.top < visibleTop) panCanvasBy(0, visibleTop - rect.top);
         });
         return () => window.cancelAnimationFrame(frame);
-    }, [isSelected, clips.length, panCanvasBy]);
+    }, [isSelected, duration, panCanvasBy]);
 
     useEffect(
         () => () => {
@@ -215,10 +215,12 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
     );
 
     const position = Math.min(head, duration);
-    const activeRow = activeCutRow(layout, position);
+    const transitionIndex = layout.findIndex((row, i) => i > 0 && row.transition && position >= row.start && position < layout[i - 1].end);
+    const incoming = layout[transitionIndex];
+    const activeRow = transitionIndex > 0 ? layout[transitionIndex - 1] : activeCutRow(layout, position);
     const activeIndex = activeRow ? layout.indexOf(activeRow) : -1;
     const selectedClipRow = selection?.kind === "clip" ? layout.find((row) => row.clip.id === selection.id) : undefined;
-    const cues = useMemo(() => (cut ? cutCaptionTrack(cut) : []), [cut]);
+    const cues = useMemo(() => (cut ? cutCaptionTrack(cut, cutDocument?.transitions) : []), [cut, cutDocument?.transitions]);
     const cue = cues.find((item) => item.startMs <= position && position < item.endMs);
     const captionStyle = cutCaptionStyleWithOverride(cutDocument?.captionStyle, cutDocument?.captionStyleOverride);
     const activeTexts = activeCutTexts(cutDocument?.texts, position);
@@ -305,7 +307,7 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
     }, [activeRow, clips.length, layout]);
 
     useEffect(() => {
-        nodeUiRef.current?.querySelectorAll<HTMLMediaElement>("video, audio").forEach((element) => {
+        nodeUiRef.current?.querySelectorAll<HTMLMediaElement>("video:not(.cut-inset-video):not(.cut-transition-video), audio").forEach((element) => {
             element.muted = muted;
         });
     });
@@ -411,7 +413,7 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
     }, [isSelected, zoom]);
 
     useEffect(() => {
-        if (!isSelected || !clips.length) return;
+        if (!isSelected || !duration) return;
         function onKeyDown(event: KeyboardEvent) {
             if (event.defaultPrevented || event.altKey || !(event.metaKey || event.ctrlKey)) return;
             if (document.querySelector("[data-canvas-cut-desk]")) return;
@@ -429,7 +431,7 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
         }
         window.addEventListener("keydown", onKeyDown, true);
         return () => window.removeEventListener("keydown", onKeyDown, true);
-    }, [clips.length, isSelected, zoom]);
+    }, [duration, isSelected, zoom]);
 
     function onEnd() {
         if (!activeRow) return;
@@ -470,6 +472,7 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
                 false,
                 {
                     captionStyle: cutCaptionStyleWithOverride(cutDocument.captionStyle, cutDocument.captionStyleOverride),
+                    includeAudioTail: true,
                     grade: cutDocument.grade ?? null,
                     texts: cutDocument.texts,
                     transitions: cutDocument.transitions,
@@ -669,7 +672,7 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
 
     return (
         <div ref={nodeUiRef} className="cut-node-ui" data-selected={isSelected} data-cut-timeline-zoom-scope={isSelected ? "" : undefined}>
-            {isSelected && clips.length > 0 ? (
+            {isSelected && duration > 0 ? (
                 <div className="cut-node-preview" data-canvas-no-drag data-timeline-preview-root onPointerDown={stopCanvasGesture} onMouseDown={stopCanvasGesture} onDoubleClick={stopCanvasGesture}>
                     <CutPreview
                         active={activeRow}
@@ -688,7 +691,8 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
                         index={activeIndex}
                         overlays={overlays}
                         captionStyle={captionStyle}
-                        grade={cutDocument?.grade}
+                        grade={activeRow?.clip.grade ?? cutDocument?.grade}
+                        transition={incoming?.transition && activeRow ? { clip: incoming.clip, startMs: incoming.start, endMs: activeRow.end, kind: incoming.transition.kind } : undefined}
                         texts={activeTexts}
                         onTime={(value) => setHead(Math.max(0, Math.min(duration, value)))}
                         onEnd={onEnd}
@@ -720,7 +724,7 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
                         <button type="button" className="cut-node-tool" title="重做" aria-label="重做" onClick={redoCutEdit} disabled={!history.future.length || !updateMetadata}>
                             <Redo2 aria-hidden />
                         </button>
-                        <button type="button" className="cut-node-tool cut-node-ai" title="识别语音并生成字幕" aria-label="智能识别字幕" onClick={() => void recognizeSubtitles()} disabled={!cut || !clips.length || !updateMetadata || captionBusy}>
+                        <button type="button" className="cut-node-tool cut-node-ai" title="识别语音并生成字幕" aria-label="智能识别字幕" onClick={() => void recognizeSubtitles()} disabled={!cut || !duration || !updateMetadata || captionBusy}>
                             <Sparkles aria-hidden />
                             {captionBusy ? "识别中…" : "智能识别字幕"}
                         </button>
@@ -774,7 +778,7 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
                 </div>
 
                 <div className="cut-node-timeline-body">
-                    {clips.length > 0 ? (
+                    {duration > 0 ? (
                         <div className="cut-node-track-rail" aria-hidden>
                             {videoLanes.map(({ track }) => (
                                 <span key={`rail-video-${track}`} className="cut-node-rail-cell cut-node-lane-video">
@@ -809,7 +813,7 @@ export function CutNodeContent({ node, isSelected }: { node: CanvasNodeData; the
                         </div>
                     ) : null}
                     <div ref={timelineScrollRef} className="cut-node-timeline-scroll" data-cut-timeline-zoom>
-                        {clips.length === 0 ? (
+                        {duration === 0 ? (
                             <div className="cut-node-timeline-empty">
                                 <button type="button" className="cut-node-add-empty" onClick={add} disabled={!addCutMaterial}>
                                     <Plus aria-hidden />

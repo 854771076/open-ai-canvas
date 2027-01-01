@@ -54,7 +54,7 @@ func ClientAssetPayload(asset model.Asset) json.RawMessage {
 	}
 	if data, ok := payload["data"].(map[string]any); ok {
 		kind, _ := payload["kind"].(string)
-		if kind == "image" || kind == "video" || kind == "audio" || kind == "model" {
+		if kind == "image" || kind == "video" || kind == "audio" || kind == "model" || kind == "file" {
 			// 资源元数据使用 size；素材合同使用 bytes，直接使用已记录的真实大小。
 			if _, exists := data["bytes"]; !exists {
 				if size, valid := jsonNumberValue(data["size"]); valid && size >= 0 {

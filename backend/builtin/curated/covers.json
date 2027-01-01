@@ -1,4 +1,7 @@
 {
+  "yingce-live-video-prompts": "/short-drama-styles/urban-live-action.jpg",
+  "yingce-video-remix": "/skill-covers/reference-frames.webp",
+  "yingce-ugc-director": "/short-drama-styles/real-life.jpg",
   "yingce-live-comic-director": "/short-drama-styles/period-live-action.jpg",
   "laoli-script-adaptation": "/skill-covers/scene-adaptation.webp",
   "laoli-camera-decisions": "/skill-covers/camera-floorplan.webp",
@@ -26,5 +29,6 @@
   "yingce-drama-production-guide": "/skill-covers/scene-adaptation.webp",
   "yingce-director-guide": "/skill-covers/camera-floorplan.webp",
   "yingce-canvas-cut-guide": "/skill-covers/edit-points.webp",
-  "yingce-mcp-usage-guide": "/skill-covers/shot-breakdown.webp"
+  "yingce-mcp-usage-guide": "/skill-covers/shot-breakdown.webp",
+  "yingce-tikhub-guide": "/skill-covers/live-extract.webp"
 }

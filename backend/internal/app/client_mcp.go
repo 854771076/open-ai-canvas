@@ -152,7 +152,7 @@ func (s *Service) CallClientMCP(p *ProductionPrincipal, tool string, raw json.Ra
 			return nil, Forbidden("画布不属于所选空间")
 		}
 	}
-	state := &cloudAgentRuntime{}
+	state := &cloudAgentRuntime{RequireMediaSourceChoice: true}
 	state.Request.CanvasID = req.CanvasID
 	state.Request.ContextScope = []string{"canvas"}
 	state.Request.PermissionMode = "auto"

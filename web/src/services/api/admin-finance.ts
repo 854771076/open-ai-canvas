@@ -5,6 +5,7 @@ import type { ImagePricing } from "@/services/api/admin-pricing";
 export type RedeemAllowedCapability = "" | "image" | "video";
 
 export type CreditPolicy = {
+    tikHubMicroUsd: { tiktokSearch: number; douyinSearch: number; videoData: number };
     signupBonusMicrocredits: number;
     checkinBonusMicrocredits: number;
     defaultMultiplierBasisPoints: number;

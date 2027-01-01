@@ -15,9 +15,17 @@ function browserStorageAvailable(): boolean {
     return typeof window.localStorage !== "undefined" || typeof window.indexedDB !== "undefined";
 }
 
-export function localForageStorageForScope(scope?: string): StateStorage {
+export function localForageStorageForScope(scope?: string): StateStorage & { keys(prefix: string): Promise<string[]> } {
     const keyFor = (name: string) => scopedStorageKey(name, scope);
     return {
+        keys: async (prefix) => {
+            if (!browserStorageAvailable()) return [];
+            const session = captureUserSession(true);
+            const suffix = scopedStorageKey("", scope ?? session.scope);
+            const keys = await localforage.keys();
+            assertCurrentUserSession(session, true);
+            return keys.filter((key) => key.startsWith(prefix) && key.slice(key.indexOf(":user:", prefix.length)) === suffix).map((key) => key.slice(0, -suffix.length));
+        },
         getItem: async (name) => {
             if (!browserStorageAvailable()) return null;
             const session = captureUserSession(true);

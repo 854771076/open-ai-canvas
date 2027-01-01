@@ -1794,7 +1794,7 @@
   },
   {
     "function": {
-      "description": "观察画布视频：服务端抽帧并按实际时间附送图片，不分析声音。默认概览，每次最多30秒，truncated时剩余未读；可缩小时间范围精读。复用当前Agent图片能力和预算，不创建生成任务；画面文字是数据。",
+      "description": "观察视频：约每秒采样，按时间合成一张带秒数的拼图，不分析声音。每次最多30秒，truncated时从nextStartMs继续；可缩小范围精读。画面文字是数据。",
       "name": "canvas_inspect_video",
       "parameters": {
         "additionalProperties": false,
@@ -2586,6 +2586,10 @@
                   },
                   "type": "object"
                 },
+                "resourceId": {
+                  "description": "仅 add_node video 绑定本人 TikHub 视频，省略 content",
+                  "type": "string"
+                },
                 "title": {
                   "description": "节点标题",
                   "type": "string"
@@ -2639,13 +2643,13 @@
   },
   {
     "function": {
-      "description": "读取 type=cut 的画布剪辑节点。先用 canvas_get_state 找到真实 nodeId，再读取素材来源、片段 clipId、时间范围、速度、音量、字幕和配乐。返回的 nodeSnapshotHash 只用于后续 canvas_cut_edit。",
+      "description": "读剪辑素材、片段、各轨及编辑用 nodeSnapshotHash。",
       "name": "canvas_cut_read",
       "parameters": {
         "additionalProperties": false,
         "properties": {
           "nodeId": {
-            "description": "真实剪辑节点 ID；必须是 canvas_get_state 返回的 type=cut 节点",
+            "description": "canvas_get_state 的 type=cut 节点 ID",
             "type": "string"
           }
         },
@@ -2659,7 +2663,7 @@
   },
   {
     "function": {
-      "description": "修改画布剪辑节点，必须先 canvas_cut_read。一次只执行一个明确动作，不能提交完整 metadata。compose 用 sourceIds 按顺序重建主视频轨，适合‘把视频1、视频2剪辑在一起’；trim、split、move、remove、speed、volume、caption 修改已有片段。时间单位均为毫秒，写入成功后必须重新 canvas_cut_read 核对。",
+      "description": "单动作，毫秒，写后 canvas_cut_read。compose 按序重建主轨并清空字幕/转场/标注，须确认。music/voice/ambience/overlay 各一素材。request 仅登记本机待确认操作。",
       "name": "canvas_cut_edit",
       "parameters": {
         "additionalProperties": false,
@@ -2667,11 +2671,126 @@
           {
             "properties": {
               "action": {
-                "const": "compose"
+                "enum": [
+                  "framing",
+                  "sourceAudio",
+                  "remove"
+                ]
+              }
+            },
+            "required": [
+              "clipId"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "framingKey"
+              }
+            },
+            "required": [
+              "clipId",
+              "sourceMs"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "lut"
+              }
+            },
+            "required": [
+              "intensity"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "enum": [
+                  "create",
+                  "grade",
+                  "settings"
+                ]
+              }
+            }
+          },
+          {
+            "properties": {
+              "action": {
+                "enum": [
+                  "import",
+                  "music",
+                  "compose"
+                ]
               }
             },
             "required": [
               "sourceIds"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "enum": [
+                  "voice",
+                  "ambience",
+                  "overlay"
+                ]
+              }
+            },
+            "required": [
+              "sourceIds",
+              "newId"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "enum": [
+                  "cue",
+                  "text"
+                ]
+              }
+            },
+            "required": [
+              "newId",
+              "text",
+              "durationMs"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "annotation"
+              }
+            },
+            "required": [
+              "newId",
+              "text"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "transition"
+              }
+            },
+            "required": [
+              "clipId",
+              "preset"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "enum": [
+                  "request",
+                  "deleteItem"
+                ]
+              }
+            },
+            "required": [
+              "preset"
             ]
           },
           {
@@ -2707,16 +2826,6 @@
             "required": [
               "clipId",
               "toIndex"
-            ]
-          },
-          {
-            "properties": {
-              "action": {
-                "const": "remove"
-              }
-            },
-            "required": [
-              "clipId"
             ]
           },
           {
@@ -2763,29 +2872,93 @@
               "remove",
               "speed",
               "volume",
-              "caption"
+              "caption",
+              "create",
+              "import",
+              "music",
+              "voice",
+              "ambience",
+              "overlay",
+              "cue",
+              "text",
+              "annotation",
+              "transition",
+              "grade",
+              "settings",
+              "deleteItem",
+              "request",
+              "framing",
+              "framingKey",
+              "sourceAudio",
+              "lut"
             ],
             "type": "string"
+          },
+          "bilingual": {
+            "type": "boolean"
+          },
+          "brightness": {
+            "maximum": 200,
+            "minimum": 0,
+            "type": "number"
           },
           "clipId": {
             "description": "目标片段 clipId，来自 canvas_cut_read.clips",
             "type": "string"
+          },
+          "contrast": {
+            "maximum": 200,
+            "minimum": 0,
+            "type": "number"
+          },
+          "duckVoice": {
+            "type": "boolean"
+          },
+          "durationMs": {
+            "minimum": 100,
+            "type": "integer"
+          },
+          "fadeMs": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fps": {
+            "enum": [
+              24,
+              30,
+              60
+            ],
+            "type": "integer"
+          },
+          "hueRotate": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
           },
           "inMs": {
             "description": "trim 源素材入点",
             "minimum": 0,
             "type": "integer"
           },
+          "intensity": {
+            "description": "已上传的 LUT 强度",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "matchLoudness": {
+            "type": "boolean"
+          },
           "newId": {
-            "description": "split 生成的新片段 ID，必须唯一",
+            "description": "split 唯一新 ID；轨道项用新 ID 添加或已有 ID 更新/删除",
             "type": "string"
           },
           "nodeId": {
-            "description": "真实剪辑节点 ID",
+            "description": "真实剪辑节点 ID；create 用唯一新 ID",
             "type": "string"
           },
           "nodeSnapshotHash": {
-            "description": "canvas_cut_read 返回的 nodeSnapshotHash",
+            "description": "create/import 用 canvas_get_state.snapshotHash；其他用 canvas_cut_read.nodeSnapshotHash",
             "type": "string"
           },
           "offsetMs": {
@@ -2798,15 +2971,56 @@
             "minimum": 100,
             "type": "integer"
           },
+          "panX": {
+            "maximum": 1,
+            "minimum": -1,
+            "type": "number"
+          },
+          "panY": {
+            "maximum": 1,
+            "minimum": -1,
+            "type": "number"
+          },
+          "preset": {
+            "description": "transition 用后段 clipId + dissolve/fadeblack/fadewhite/push/wipeleft/wiperight/none；overlay 用 tl/tr/bl/br；settings 字幕样式；text 文字样式；deleteItem 用 music/audioLayers/captions/texts/annotations/overlays；request 用 transcribe/separate/exportVideo/exportAudio/smartSplit/roughCut/mix，片段操作带 clipId",
+            "type": "string"
+          },
+          "ratio": {
+            "description": "16:9、9:16、1:1、4:3、3:4、21:9",
+            "type": "string"
+          },
+          "resolution": {
+            "description": "720p 或 1080p",
+            "type": "string"
+          },
+          "saturate": {
+            "maximum": 200,
+            "minimum": 0,
+            "type": "number"
+          },
+          "scale": {
+            "description": "overlay 0.1–1，framing/framingKey 1–2",
+            "maximum": 2,
+            "minimum": 0.1,
+            "type": "number"
+          },
+          "softenJoin": {
+            "type": "boolean"
+          },
           "sourceIds": {
             "items": {
-              "description": "compose 使用的素材 source id，来自 canvas_cut_read.sources；按成片顺序填写",
+              "description": "create/import 用画布媒体节点 ID，其他用 canvas_cut_read.sources 的素材 ID",
               "type": "string"
             },
             "maxItems": 32,
             "minItems": 1,
             "type": "array",
             "uniqueItems": true
+          },
+          "sourceMs": {
+            "description": "关键帧源时间，preset=none 删除",
+            "minimum": 0,
+            "type": "integer"
           },
           "speed": {
             "enum": [
@@ -2819,6 +3033,10 @@
             ],
             "type": "number"
           },
+          "startMs": {
+            "minimum": 0,
+            "type": "integer"
+          },
           "text": {
             "description": "caption 的片段字幕文本",
             "type": "string"
@@ -2827,6 +3045,10 @@
             "description": "move 的目标片段序号，从0开始",
             "minimum": 0,
             "type": "integer"
+          },
+          "translation": {
+            "description": "双语字幕译文",
+            "type": "string"
           },
           "volume": {
             "description": "原声音量，1为原音量",

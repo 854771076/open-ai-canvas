@@ -1,4 +1,20 @@
-import { applyCutEdit, cutUsesFreePositions, wholeClip, type CutAsset, type CutClip, type CutCue, type CutEdit, type CutFps, type CutResolution, type EpisodeCut } from "@/lib/cut/cut-document";
+import {
+    applyCutEdit,
+    cutAudioDuration,
+    cutAudioRange,
+    cutOverlays,
+    cutUsesFreePositions,
+    MIN_CUT_MS,
+    resolveFreeClips,
+    wholeClip,
+    type CutAsset,
+    type CutClip,
+    type CutCue,
+    type CutEdit,
+    type CutFps,
+    type CutResolution,
+    type EpisodeCut,
+} from "@/lib/cut/cut-document";
 import type { CanvasColorGrade } from "@/lib/canvas/canvas-color-grade";
 import type { CutTextLayer } from "@/lib/cut/cut-text";
 import type { CutCaptionStyleOverride } from "@/lib/cut/cut-caption";
@@ -26,8 +42,16 @@ export function editCanvasCutDocument(document: CanvasCutDocument, edit: CutEdit
     return cut === source ? document : { ...document, cut, transitions: normalizeCutTransitions(cut.clips, document.transitions) };
 }
 
+export function sameCutAudioInput(current: CanvasCutDocument, input: CanvasCutDocument) {
+    return current.cut === input.cut && current.transitions === input.transitions;
+}
+
+export function cutFileDropLane(className: string, kind: string | null, type: string, duration: number) {
+    return className.split(/\s+/).includes("cut-aux-lane") && ((kind === "audio" && type.startsWith("audio/")) || (kind === "overlay" && type.startsWith("video/") && duration > 0));
+}
+
 export function applyCanvasCutTranscription(current: CanvasCutDocument | null, input: CanvasCutDocument, captions: CutCue[]): CanvasCutDocument | null {
-    if (!current || current.cut !== input.cut || current.transitions !== input.transitions || current.captionLanguage !== input.captionLanguage) return null;
+    if (!current || !sameCutAudioInput(current, input) || current.captionLanguage !== input.captionLanguage) return null;
     return { ...current, cut: { ...current.cut, captions } };
 }
 
@@ -78,12 +102,31 @@ export type CanvasCutLut = { name: string; resourceId: string; size: number; int
 
 export type CanvasCutSavedGrade = { id: string; name: string; grade: CanvasColorGrade };
 
+export type CutRequest = { id?: string; operation: "transcribe" | "separate" | "exportVideo" | "exportAudio" | "smartSplit" | "roughCut" | "mix"; clipId?: string; assetId?: string; resourceId?: string; inMs?: number; outMs?: number; speed?: number };
+export function cutRequestClip(clips: CutClip[], request?: CutRequest) {
+    if (!request?.clipId || !request.assetId) return undefined;
+    return clips.find(
+        (clip) => clip.id === request.clipId && clip.asset.id === request.assetId && (clip.asset.resourceId ?? "") === (request.resourceId ?? "") && clip.inMs === request.inMs && clip.outMs === request.outMs && (clip.speed ?? 1) === request.speed,
+    );
+}
+export type CutResult = CutRequest & { status: "completed" | "failed" | "cancelled" };
+
+export function finishCutRequest(doc: CanvasCutDocument, request: CutRequest, status: CutResult["status"]): CanvasCutDocument {
+    if (!doc.agentRequest || doc.agentRequest.id !== request.id || doc.agentRequest.operation !== request.operation) return doc;
+    const [agentRequest, ...agentQueue] = doc.agentQueue ?? [];
+    return { ...doc, agentRequest, agentQueue, agentResults: [...(doc.agentResults ?? []).slice(-15), { ...request, status }] };
+}
+
 export type CanvasCutDocument = {
+    agentRequest?: CutRequest;
+    agentQueue?: CutRequest[];
+    agentResults?: CutResult[];
     version: typeof CANVAS_CUT_VERSION;
     /** 剪辑素材池：已经通过连线或上传进入本剪辑的素材。 */
     sources: CutAsset[];
-    /** 已处理“连线视频自动上轨”的连接 id，避免用户删掉片段后因连线同步被反复加回。 */
+    /** 已自动上轨的连接，避免用户删掉片段后因连线同步被反复加回。 */
     autoClipConnectionIds?: string[];
+    audioConnectionsSynced?: boolean;
     cut: EpisodeCut;
     ratio: string;
     /** 成片分辨率；缺省 1080p。 */
@@ -143,7 +186,7 @@ export function canvasCutNodeMetadata(document: CanvasCutDocument): CanvasNodeMe
 }
 
 export function canvasCutDuration(document: CanvasCutDocument) {
-    return cutLayoutWithTransitions(document.cut.clips, document.transitions).reduce((max, row) => Math.max(max, row.end), 0);
+    return cutLayoutWithTransitions(document.cut.clips, document.transitions).reduce((max, row) => Math.max(max, row.end), cutAudioDuration(document.cut));
 }
 
 export function canvasCutRatioFromSize(width?: number, height?: number) {
@@ -191,7 +234,7 @@ export function canvasCutAssetFromNode(node: CanvasNodeData): CutAsset | null {
         id: `canvas:${node.id}`,
         origin: "canvas",
         name: node.title || "未命名素材",
-        durationMs: Math.max(0, Math.round(Number(node.metadata?.durationMs) || 0)),
+        durationMs: kind === "image" ? 3000 : Math.max(0, Math.round(Number(node.metadata?.durationMs) || 0)),
         kind,
         resourceId,
         storageKey: node.metadata?.storageKey || `resource:${resourceId}`,
@@ -206,6 +249,43 @@ export function sameCanvasCutSource(left: CutAsset, right: CutAsset) {
 
 /** 把素材放进素材池；同一个节点 + 同一资源只保留一条。 */
 export function upsertCanvasCutSource(document: CanvasCutDocument, asset: CutAsset): CanvasCutDocument {
+    if (asset.nodeId && asset.durationMs && document.sources.some((source) => source.id === asset.id && (source.resourceId !== asset.resourceId || source.durationMs !== asset.durationMs))) {
+        // 节点重新生成后沿用片段身份和编辑参数，只把越界的裁剪收回到新素材范围。
+        const cut = document.cut;
+        const limit = asset.durationMs;
+        const replace = <T extends { asset: CutAsset; inMs?: number; outMs?: number; durationMs?: number }>(item: T): T => {
+            if (item.asset.id !== asset.id) return item;
+            const inMs = item.inMs ?? 0;
+            return {
+                ...item,
+                asset,
+                inMs,
+                ...(item.outMs !== undefined ? { outMs: item.outMs === item.asset.durationMs ? limit : Math.min(item.outMs, limit) } : {}),
+                ...(item.durationMs !== undefined ? { durationMs: Math.min(item.durationMs, limit - inMs) } : {}),
+            };
+        };
+        // 拆分后的区间只能与新素材取交集，不能把越界片段都挪到最后 100 毫秒。
+        const intersects = (item: { asset: CutAsset; inMs?: number }) => item.asset.id !== asset.id || (item.inMs ?? 0) + Math.min(MIN_CUT_MS, limit) <= limit;
+        const replaced = cut.clips.filter(intersects).map(replace);
+        const clips = asset.kind === "video" && cutUsesFreePositions(replaced) ? resolveFreeClips(replaced) : replaced;
+        // 原本紧邻的自动配音一起移动；跨过空位时只推开发生碰撞的部分。
+        let oldEnd = 0,
+            newEnd = 0;
+        const audioLayers = cut.audioLayers?.filter(intersects).map((layer) => {
+            let next = replace(layer);
+            if (layer.role !== "voice") return next;
+            if (layer.autoPlaced && oldEnd !== newEnd && layer.startMs >= oldEnd) next = { ...next, startMs: layer.startMs === oldEnd ? newEnd : Math.max(layer.startMs, newEnd) };
+            oldEnd = layer.startMs + cutAudioRange(layer).durationMs;
+            newEnd = next.startMs + cutAudioRange(next).durationMs;
+            return next;
+        });
+        return {
+            ...document,
+            sources: [...document.sources.filter((source) => source.id !== asset.id), asset],
+            transitions: normalizeCutTransitions(clips, document.transitions),
+            cut: { ...cut, clips, music: cut.music && intersects(cut.music) ? replace(cut.music) : null, audioLayers, overlay: cut.overlay && intersects(cut.overlay) ? replace(cut.overlay) : null, overlays: cut.overlays?.filter(intersects).map(replace) },
+        };
+    }
     const existing = document.sources.find((source) => sameCanvasCutSource(source, asset));
     if (existing) {
         if (existing.name === asset.name && existing.durationMs === asset.durationMs && existing.resourceId === asset.resourceId) return document;
@@ -214,22 +294,51 @@ export function upsertCanvasCutSource(document: CanvasCutDocument, asset: CutAss
     return { ...document, sources: [...document.sources, asset] };
 }
 
-/** 时间线为空时把第一条视频整段放入主轨，对应参考图「选了素材就出现画面」。 */
+/** 第一条画面素材确定主轨画幅。 */
 export function withInitialCanvasCutClip(document: CanvasCutDocument, asset: CutAsset): CanvasCutDocument {
-    if (asset.kind !== "video" || !asset.durationMs || document.cut.clips.length) return document;
+    if ((asset.kind !== "video" && asset.kind !== "image") || !asset.durationMs || document.cut.clips.length) return document;
     const clip: CutClip = wholeClip(asset, crypto.randomUUID());
     return { ...document, ratio: canvasCutRatioFromSize(asset.width, asset.height) || document.ratio, cut: { ...document.cut, clips: [clip] } };
 }
 
 /**
- * 新连接/新选择的视频自动进时间线：第一条沿用初始规则（同时确定画幅），
- * 后续视频追加到当前末尾，保证连接多个视频时每个都能看到并参与剪辑。
+ * 图片和视频顺排主轨，音频顺排配音轨；手动指定的配乐、环境声和画中画不重复上轨。
  */
-export function withConnectedCanvasCutClip(document: CanvasCutDocument, asset: CutAsset): CanvasCutDocument {
-    if (asset.kind !== "video" || !asset.durationMs) return document;
+export function withConnectedCanvasCutClip(document: CanvasCutDocument, asset: CutAsset, following?: ReadonlySet<string>): CanvasCutDocument {
+    if (!asset.durationMs) return document;
+    if (asset.kind === "audio") {
+        const { music, audioLayers } = document.cut;
+        if (music?.asset.id === asset.id || audioLayers?.some((layer) => layer.asset.id === asset.id)) return document;
+        const before = following && audioLayers?.findIndex((layer) => layer.autoPlaced && layer.role === "voice" && following.has(layer.asset.id));
+        if (audioLayers && before !== undefined && before >= 0) {
+            const startMs = cutAudioDuration({ ...document.cut, music: null, audioLayers: audioLayers.slice(0, before).filter((l) => l.role === "voice") });
+            let cursor = startMs + asset.durationMs;
+            const layers = audioLayers.map((layer, index) => {
+                if (index < before || !layer.autoPlaced || layer.role !== "voice" || layer.startMs >= cursor) return layer;
+                const shifted = { ...layer, startMs: cursor };
+                cursor += cutAudioRange(layer).durationMs;
+                return shifted;
+            });
+            layers.splice(before, 0, { id: crypto.randomUUID(), asset, role: "voice", volume: 1, autoPlaced: true, startMs });
+            return { ...document, cut: { ...document.cut, audioLayers: layers } };
+        }
+        const cut = applyCutEdit(document.cut, {
+            type: "audioLayer",
+            layer: { id: crypto.randomUUID(), asset, role: "voice", volume: 1, autoPlaced: true, startMs: cutAudioDuration({ ...document.cut, music: null, audioLayers: audioLayers?.filter((layer) => layer.role === "voice") }) },
+        });
+        return { ...document, cut };
+    }
+    if (asset.kind !== "video" && asset.kind !== "image") return document;
+    if (cutOverlays(document.cut).some((overlay) => overlay.asset.id === asset.id)) return document;
     const initialized = withInitialCanvasCutClip(document, asset);
     if (initialized !== document) return initialized;
     if (document.cut.clips.some((clip) => clip.asset.id === asset.id)) return document;
+    const before = document.cut.clips.findIndex((clip) => following?.has(clip.asset.id));
+    if (before >= 0 && !cutUsesFreePositions(document.cut.clips)) {
+        const clips = [...document.cut.clips];
+        clips.splice(before, 0, wholeClip(asset, crypto.randomUUID()));
+        return { ...document, cut: { ...document.cut, clips }, transitions: normalizeCutTransitions(clips, document.transitions) };
+    }
     const cut = applyCutEdit(document.cut, { type: "append", clip: wholeClip(asset, crypto.randomUUID()) });
     return cut === document.cut ? document : { ...document, cut };
 }
@@ -237,31 +346,30 @@ export function withConnectedCanvasCutClip(document: CanvasCutDocument, asset: C
 export type ConnectedCanvasCutSource = { connectionId: string; asset: CutAsset };
 
 /**
- * 把连到剪辑节点的视频来源同步进时间线：
+ * 把连到剪辑节点的媒体来源同步进时间线：
  * - 新来源会进入素材池并自动上轨；
  * - 只有第一次见到这条连接时才自动上轨，之后用户删除片段不会被重复加回来。
  */
-export function reconcileConnectedCanvasCutSources(document: CanvasCutDocument, connected: ConnectedCanvasCutSource[]): CanvasCutDocument {
+export function reconcileConnectedCanvasCutSources(document: CanvasCutDocument, connected: ConnectedCanvasCutSource[], droppedNodeIds?: ReadonlySet<string>): CanvasCutDocument {
     let next = document;
-    let changed = false;
     const synced = new Set(document.autoClipConnectionIds ?? []);
+    const nextSynced: string[] = [];
+    const following = new Set(connected.map((link) => link.asset.id));
     for (const { connectionId, asset } of connected) {
-        if (!next.sources.some((source) => sameCanvasCutSource(source, asset))) {
+        following.delete(asset.id);
+        const dropped = asset.nodeId && droppedNodeIds?.has(asset.nodeId);
+        const existing = next.sources.find((source) => source.id === asset.id);
+        if (!existing || (asset.durationMs && (existing.durationMs !== asset.durationMs || !sameCanvasCutSource(existing, asset) || next.sources.some((source) => source.id === asset.id && source.resourceId !== asset.resourceId))))
             next = upsertCanvasCutSource(next, asset);
-            changed = true;
-        }
-        if (synced.has(connectionId)) continue;
-        const withClip = withConnectedCanvasCutClip(next, asset);
-        if (withClip !== next) {
-            next = withClip;
-            changed = true;
-        }
-        synced.add(connectionId);
+        // 元数据可能晚于连线到达，不能把等待时长的素材误记成已上轨。
+        if (!asset.durationMs && (dropped || !synced.has(connectionId) || !existing?.durationMs)) continue;
+        // 旧版只对视频上轨，却也记录了音频连线；只在首次升级时补一次。
+        if (dropped || !synced.has(connectionId) || !existing?.durationMs || (asset.kind === "audio" && !document.audioConnectionsSynced)) next = withConnectedCanvasCutClip(next, asset, following);
+        nextSynced.push(connectionId);
     }
-    const nextSynced = connected.map((item) => item.connectionId);
     const syncedUnchanged = Array.isArray(document.autoClipConnectionIds) && document.autoClipConnectionIds.length === nextSynced.length && document.autoClipConnectionIds.every((id, index) => id === nextSynced[index]);
-    if (!changed && syncedUnchanged) return document;
-    return { ...next, autoClipConnectionIds: nextSynced };
+    if (next === document && syncedUnchanged && document.audioConnectionsSynced) return document;
+    return { ...next, autoClipConnectionIds: nextSynced, audioConnectionsSynced: true };
 }
 
 /** 来源节点被删除后，同步清掉素材池和所有引用它的剪辑内容（片段/配乐/音轨/画中画）。 */

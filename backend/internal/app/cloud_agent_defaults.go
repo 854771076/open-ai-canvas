@@ -224,3 +224,71 @@ func applyCloudAgentDefaults(repo *repository.Repository, userID, canvasID strin
 	}
 	return map[string]any{"canvasId": canvasID, "committed": true, "snapshotHash": afterHash, "before": before, "defaults": next, "defaultsHash": cloudAgentDefaultsHash(&next), "affects": "future_runs_and_new_nodes"}, nil
 }
+
+func validateAgentAccountDefaults(d *contract.ProductionDefaults) error {
+	if d.Text != nil || d.Style != nil {
+		return BadAuthRequest("账号偏好只支持图片、视频和音频生成参数")
+	}
+	if err := d.Validate(); err != nil {
+		return BadAuthRequest(err.Error())
+	}
+	for _, media := range []*contract.MediaDefaults{d.Image, d.Video, d.Audio} {
+		if media == nil {
+			continue
+		}
+		if m := media.ModelSelection; m != nil {
+			for _, id := range []string{m.LogicalModelID, m.ChannelID, m.ModelKey} {
+				if id != "" {
+					if err := validateCloudAgentID(id, "账号模型标识", 160); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		for key, value := range media.Options.TaskConfig() {
+			switch key {
+			case "size", "quality", "imageResolution", "videoSeconds", "vquality", "videoGenerateAudio", "videoWatermark", "audioVoice", "audioFormat", "audioSpeed":
+				if text, ok := value.(string); ok && len(text) > 256 {
+					return BadAuthRequest("账号生成参数过长")
+				}
+			default:
+				return BadAuthRequest("不支持的账号生成参数")
+			}
+		}
+	}
+	return nil
+}
+
+// 只合并本轮快照，不修改画布原值或用于并发校验的 defaultsHash。
+func cloudAgentRunDefaults(canvas, account *contract.ProductionDefaults) (*contract.ProductionDefaults, error) {
+	if account == nil {
+		return canvas, nil
+	}
+	var result contract.ProductionDefaults
+	if canvas != nil {
+		result = *canvas
+	}
+	for mode, target := range map[string]**contract.MediaDefaults{"image": &result.Image, "video": &result.Video, "audio": &result.Audio} {
+		fallback := account.ForMode(mode)
+		if fallback == nil {
+			continue
+		}
+		merged := *fallback
+		if current := *target; current != nil {
+			if current.ModelSelection != nil {
+				merged.ModelSelection = current.ModelSelection
+			}
+			options := fallback.Options.TaskConfig()
+			for key, value := range current.Options.TaskConfig() {
+				options[key] = value
+			}
+			var err error
+			merged.Options, err = contract.OptionsFromTaskConfig(mode, options)
+			if err != nil {
+				return nil, err
+			}
+		}
+		*target = &merged
+	}
+	return &result, nil
+}

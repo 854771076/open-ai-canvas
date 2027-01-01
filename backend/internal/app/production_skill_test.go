@@ -49,8 +49,8 @@ func TestProductionSkillPackageIntegrity(t *testing.T) {
 		files[f.Name] = content.Bytes()
 	}
 	guides := ProductionSkillGuides()
-	if len(guides) != 3 {
-		t.Fatalf("expected three production guides, got %d", len(guides))
+	if len(guides) != 4 {
+		t.Fatalf("expected four production guides, got %d", len(guides))
 	}
 	for _, guide := range guides {
 		name := "pixelshort-production/guides/" + guide.ID + "/SKILL.md"

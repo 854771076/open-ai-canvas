@@ -22,6 +22,7 @@ func cloudAgentToolGoldenRequests() map[string]CloudAgentRequest {
 }
 
 func TestCloudAgentToolSchemaGolden(t *testing.T) {
+	t.Setenv("STARROUTER_API_KEY", "")
 	for name, req := range cloudAgentToolGoldenRequests() {
 		t.Run(name, func(t *testing.T) {
 			raw, err := json.MarshalIndent(cloudAgentTools(req), "", "  ")

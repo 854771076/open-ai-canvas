@@ -488,7 +488,7 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 	if args.Mode == "video" && budget.MaxVideoSeconds > 0 && state.VideoSeconds+videoSeconds > budget.MaxVideoSeconds {
 		return s.cloudAgentMediaError(run, state, "admission", false, false, cloudAgentFieldError("items", "item_count", fmt.Sprintf("本批视频共 %d 秒，超过本轮剩余视频时长预算 %d 秒；请拆批，或请用户调高预算", videoSeconds, budget.MaxVideoSeconds-state.VideoSeconds)))
 	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+	orders, err := state.budgetOrders(s.repo, run.UserID)
 	if err != nil {
 		return err
 	}
@@ -545,6 +545,10 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 			if err := repo.UpsertCloudAgentResourceLeases(run.UserID, run.ID, approvalID, resourceIDs, time.Now().UTC().Add(cloudAgentMediaBatchLeaseLifetime)); err != nil {
 				return err
 			}
+		}
+		// 当前批次可原地重试；只有切换批次时才冻结上一批的最终结果。
+		if state.Request.GoalMode {
+			state.Goal.BatchIncomplete = state.incompleteGoalBatch()
 		}
 		state.MediaBatch = batch
 		if direct {
@@ -860,7 +864,7 @@ func (s *Service) submitCloudAgentMediaBatchItem(run *model.CloudAgentExecution,
 	if batch.Mode == "video" && budget.MaxVideoSeconds > 0 && state.VideoSeconds+item.Duration > budget.MaxVideoSeconds {
 		return s.markCloudAgentMediaBatchItemFailed(run, state, index, "已超过本轮视频时长预算，未提交")
 	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+	orders, err := state.budgetOrders(s.repo, run.UserID)
 	if err != nil {
 		return err
 	}

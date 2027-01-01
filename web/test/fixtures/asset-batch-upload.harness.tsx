@@ -43,6 +43,9 @@ const sync = mock(async () => {});
 const addAsset = mock((_value: { title: string; folderId?: string }) => "fixture-asset");
 
 mock.module("../../src/services/image-storage", () => ({ uploadImage }));
+mock.module("../../src/services/file-storage", () => ({
+    uploadMediaFile: async (file: File) => ({ ...uploaded, mimeType: file.type || "application/octet-stream", durationMs: 500, preview: { url: "poster" } }),
+}));
 mock.module("../../src/services/user-data-sync", () => ({ saveRemoteUserDataNow: sync, localSavedRemotePendingMessage: (text: string) => text }));
 mock.module("../../src/stores/use-asset-store", () => ({ useAssetStore: (selector: (store: { addAsset: typeof addAsset }) => unknown) => selector({ addAsset }), flushAssetStorePersistence: flush }));
 mock.module("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -74,7 +77,8 @@ async function render() {
                     <AssetBatchUploadModal
                         open={open}
                         defaultFolderId={folderId}
-                        folders={folders}
+                        folderOptions={folders.map(({ id, name }) => ({ value: id, label: name }))}
+                        onCreateFolder={(select) => select("folder-new")}
                         onClose={() => {
                             open = false;
                         }}
@@ -160,6 +164,40 @@ test("上传及同步收尾期间锁定文件和分类，重复点击不会产�
     expect(completions).toBe(1);
     expect(addAsset.mock.calls[0][0].folderId).toBe("folder-a");
     expect(document.querySelectorAll(".batch-upload-item")).toHaveLength(0);
+});
+
+test("新建分类后沿用已选文件并将其保存到新分类", async () => {
+    await render();
+    await choose("selected.png");
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="library.assets.folder.create"]')!.click());
+    expect(document.querySelectorAll(".batch-upload-item")).toHaveLength(1);
+    await act(async () => start().click());
+    expect(addAsset.mock.calls[0][0].folderId).toBe("folder-new");
+});
+
+test("混合上传保留媒体规格和附件原名", async () => {
+    await render();
+    await act(async () => {
+        const files = [
+            new dom.File(["v"], "clip.MP4"),
+            new dom.File(["a"], "voice.wav", { type: "audio/wav" }),
+            new dom.File(["m"], "scene.glb"),
+            new dom.File(["p"], "script.v2.pdf", { type: "application/pdf" }),
+            new dom.File(["i"], "cover.png", { type: "image/png" }),
+        ];
+        Object.defineProperty(input(), "files", { configurable: true, value: files });
+        input().dispatchEvent(new dom.Event("change", { bubbles: true }));
+    });
+    await act(async () => start().click());
+    await finishMicrotasks();
+    const assets = addAsset.mock.calls.map(([asset]) => asset);
+    expect(assets).toHaveLength(5);
+    expect(assets.every((asset) => asset.folderId === "folder-a")).toBe(true);
+    expect(assets).toContainEqual(expect.objectContaining({ kind: "video", coverUrl: "poster", data: expect.objectContaining({ mimeType: "video/mp4", width: 32 }) }));
+    expect(assets).toContainEqual(expect.objectContaining({ kind: "audio", data: expect.objectContaining({ durationMs: 500 }) }));
+    expect(assets).toContainEqual(expect.objectContaining({ kind: "model", data: expect.objectContaining({ fileName: "scene.glb" }) }));
+    expect(assets).toContainEqual(expect.objectContaining({ kind: "file", title: "script.v2", data: expect.objectContaining({ fileName: "script.v2.pdf" }) }));
+    expect(uploadImage).toHaveBeenCalledTimes(1);
 });
 
 test("失败项保留并只重试失败文件，成功关闭后新批次采用当前目录", async () => {

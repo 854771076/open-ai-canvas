@@ -13,6 +13,16 @@ description: 在宿主机启动影策前后端开发服务
 
 不依赖登录状态的 `bun run test:previs:e2e` 会自行启动真实开发路由；不要把该专项通过视为真实账号、服务端保存或模型生成已经验收。
 
+## Agent 短视频检索与导入
+
+无需单独配置 TikHub 密钥。令牌需允许 `tikhub` 模型和服务端出口 IP，网关需支持 `/tikhub/v1/relay`。
+
+- 服务端使用 `STARROUTER_API_KEY` 和 `STARROUTER_BASE_URL`（默认 `https://starrouter.io`）。私网或 HTTP 网关须通过 `CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS` 精确放行。需启用积分并配置分组 USD 汇率。审批和执行前均需能匿名访问 `https://api.tikhub.io/api/v1/tikhub/user/get_endpoint_info`，仅发送固定接口路径。按官方 `endpoint_cost` 计价，不使用网关预扣额；网关另设倍率时不等于最终账单。后台默认单次上限：TikTok 搜索、视频解析及导入 0.001 美元，抖音搜索 0.01 美元。超限或查价失败时停止调用，设为 0 停用对应接口。
+
+个人非只读会话可使用 `social_search_videos` 搜索 TikTok 或抖音、`social_resolve_video` 查询原帖或短链、`social_import_video` 导入授权作品。请求审批模式逐次确认，全权模式在预算内执行。用户按次预留积分，查询成功即结算，后续下载失败或复用已有资源仍收查询费；明确失败退回，超时等结果未知的订单待核对，不自动重发。
+
+导入使用当前用户上传配额，返回 `resourceId`，不自动创建画布节点。搜索与详情只返回元数据，不代表已读取画面。带查询参数的链接需先移除跟踪参数。
+
 ## Agent 视频观察依赖
 
 视频观察需要宿主机可执行的 `ffmpeg` 和 `ffprobe`；官方后端镜像已安装 FFmpeg 套件。可用 `ffmpeg -version`、`ffprobe -version` 检查。视频观察复用短剧渲染的 `CANVAS_FFMPEG_PATH` 配置；指定自定义 FFmpeg 时，FFprobe 需位于同一目录。

@@ -122,8 +122,8 @@ func TestCloudAgentVideoWorkerReceivesFramesThroughPi(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertPiBatchImages(t, &saved, 2)
-			if saved.ImageInspectCalls != 2 {
+			assertPiBatchImages(t, &saved, 1)
+			if saved.ImageInspectCalls != 1 {
 				t.Fatalf("视频帧未计入统一预算: %d", saved.ImageInspectCalls)
 			}
 			toolParts := make([]any, 0, len(state.Calls))
@@ -146,7 +146,7 @@ func TestCloudAgentVideoWorkerReceivesFramesThroughPi(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(refs) != 2 {
+			if len(refs) != 1 {
 				t.Fatalf("真实帧引用数量: %d", len(refs))
 			}
 			want := make([]string, 0, len(refs))
@@ -157,8 +157,8 @@ func TestCloudAgentVideoWorkerReceivesFramesThroughPi(t *testing.T) {
 				}
 				img, _, err := image.Decode(reader)
 				reader.Close()
-				if err != nil || img.Bounds().Dx() != 160 || img.Bounds().Dy() != 90 {
-					t.Fatal("未得到真实视频帧")
+				if err != nil || img.Bounds().Dx()*img.Bounds().Dy() != 224*122*3 {
+					t.Fatal("未得到真实三帧拼图")
 				}
 				_, reader, err = s.OpenResource("user", strings.TrimPrefix(ref.StorageKey, "resource:"))
 				if err != nil {
@@ -209,13 +209,8 @@ func TestCloudAgentVideoWorkerReceivesFramesThroughPi(t *testing.T) {
 			}
 			select {
 			case body := <-received:
-				last := -1
-				for _, pixels := range want {
-					index := strings.Index(body, pixels)
-					if index <= last {
-						t.Fatal("上游未收到按时间排序的真实帧")
-					}
-					last = index
+				if strings.Count(body, want[0]) != 1 || strings.Count(body, "data:image/") != 1 {
+					t.Fatal("上游应仅收到一张真实拼图")
 				}
 				if !strings.Contains(body, `\"timestampMs\":1750`) || !strings.Contains(body, "not_analyzed") {
 					t.Fatal("上游缺少时间戳或声音边界")
@@ -237,7 +232,7 @@ func TestCloudAgentVideoCacheAndAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	batch := first.(cloudAgentImageInspectionBatch)
-	if len(batch.Inspections) != 2 || batch.Receipt["audioStatus"] != "not_analyzed" {
+	if len(batch.Inspections) != 1 || batch.Receipt["frameCount"] != 3 || batch.Receipt["audioStatus"] != "not_analyzed" {
 		t.Fatalf("观察回执错误: %#v", batch.Receipt)
 	}
 	// 缓存命中必须无需再次启动解码器，同时保留原有真实帧身份。
@@ -256,15 +251,31 @@ func TestCloudAgentVideoCacheAndAdmission(t *testing.T) {
 	if _, err := s.prepareCloudAgentVideoInspection(context.Background(), "other", "agent-canvas", &state, call); err == nil {
 		t.Fatal("跨用户可读取视频缓存")
 	}
-	state.ImageInspectCalls = cloudAgentMaxImageInspectionCallsPerRun - 1
+	state.ImageInspectCalls = cloudAgentMaxImageInspectionCallsPerRun
 	if _, err := s.prepareCloudAgentVideoInspection(context.Background(), "user", "agent-canvas", &state, call); err == nil {
 		t.Fatal("视频绕过本轮图片预算")
 	}
 	state.ImageInspectCalls = 0
 	state.Canonical = canonical
-	if _, err := s.prepareCloudAgentVideoInspection(context.Background(), "user", "agent-canvas", &state, call); err == nil {
-		t.Fatal("历史帧未计入模型上限")
+	state.Canonical.Messages = append(state.Canonical.Messages, map[string]any{"role": "user", "content": cloudAgentImageContentParts(batch.Inspections...)})
+	next, err := s.prepareCloudAgentVideoInspection(context.Background(), "user", "agent-canvas", &state, call)
+	if err != nil {
+		t.Fatalf("已观察的旧帧不应阻止下一次观察: %v", err)
 	}
+	cloudAgentToolResult("run", &state, call, next, nil)
+	if cloudAgentCanonicalImageCount(state.Canonical.Messages) != 1 || cloudAgentMessageImagePartCount(state.Canonical.Messages[0]) != 0 {
+		t.Fatal("应只保留最新帧")
+	}
+	raw, _ := json.Marshal(state.Canonical.Messages[0])
+	if !strings.Contains(string(raw), "timestampMs") || !strings.Contains(string(raw), "移出上下文") {
+		t.Fatal("旧帧应保留文字回执")
+	}
+	state.PendingImageInspections = []cloudAgentImageInspection{batch.Inspections[0], batch.Inspections[0]}
+	if _, err := s.prepareCloudAgentVideoInspection(context.Background(), "user", "agent-canvas", &state, call); err == nil {
+		t.Fatal("不能挤掉尚未发送的图片")
+	}
+	state.PendingImageInspections = nil
+	canonical = state.Canonical
 	state.Canonical = canonicalAgentRequest{}
 	// 不改资源身份与就绪状态，仅更新时间也必须使旧缓存和待发送帧失效。
 	if err := db.Model(&model.Resource{}).Where("id = ?", "video-source").UpdateColumn("updated_at", time.Now().Add(time.Hour)).Error; err != nil {
@@ -284,6 +295,33 @@ func TestCloudAgentVideoCacheAndAdmission(t *testing.T) {
 	}
 	if _, err := s.cloudAgentImageReferences("user", state.Request, &canonical); err == nil {
 		t.Fatal("发送前未校验原视频")
+	}
+}
+
+func TestCloudAgentVideoFrameBudget(t *testing.T) {
+	call := cloudAgentVideoCall(t, nil)
+	state := cloudAgentRuntime{Calls: []cloudAgentCall{call, call}}
+	old := make([]cloudAgentImageInspection, 5)
+	for i := range old {
+		old[i] = cloudAgentPairingInspection("clip", "resource:old")
+	}
+	state.Canonical.Messages = []map[string]any{{"role": "user", "content": cloudAgentImageContentParts(old...)}}
+	state.ImageInspectCalls = 5
+	if err := checkVideoSheetBudget(&state, 1); err != nil {
+		t.Fatalf("单图模型也应能观察视频: %v", err)
+	}
+	state.CallIndex = 1
+	state.PendingImageInspections = old[:4]
+	state.ImageInspectCalls = cloudAgentMaxImageInspectionCallsPerRun - 1
+	if err := checkVideoSheetBudget(&state, 5); err != nil {
+		t.Fatalf("剩余一个名额应可观察: %v", err)
+	}
+	state.Canonical.Messages = append(state.Canonical.Messages, map[string]any{"role": "user", "content": []any{
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": "resource:original"}},
+	}})
+	err := checkVideoSheetBudget(&state, 5)
+	if class, _, _ := cloudAgentToolErrorClass(state.Request, call, err, true); class != cloudAgentToolErrorCapability {
+		t.Fatalf("不能挤掉用户原图或误报生成失败: %v %s", err, class)
 	}
 }
 
@@ -388,7 +426,7 @@ func TestCloudAgentVideoLeaderCancellationKeepsOtherRequestAlive(t *testing.T) {
 	}
 	go func() {
 		result, err := s.prepareCloudAgentVideoInspection(ctx2, "user", "agent-canvas", &state2, call)
-		if err == nil && len(result.(cloudAgentImageInspectionBatch).Inspections) != 2 {
+		if err == nil && len(result.(cloudAgentImageInspectionBatch).Inspections) != 1 {
 			err = errors.New("第二个请求未取得真实视频帧")
 		}
 		done2 <- err

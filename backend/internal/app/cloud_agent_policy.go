@@ -137,6 +137,12 @@ func compileCloudAgentPolicies(req CloudAgentRequest, agentName string, canvasSu
 		},
 		"maxToolCalls": cloudAgentMaxToolCalls, "maxOutputBytes": cloudAgentMaxOutputBytes,
 	}
+	if req.GoalMode {
+		context["goalMode"] = true
+	}
+	if req.PlanMode {
+		context["planMode"] = true
+	}
 	if strings.TrimSpace(canvasSummary) != "" {
 		// Callers may provide a catalog for policy-contract tests or other
 		// isolated compilation paths. The production run path deliberately

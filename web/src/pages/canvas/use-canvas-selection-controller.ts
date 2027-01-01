@@ -37,6 +37,7 @@ type UseCanvasSelectionControllerOptions = {
     onNodeBringToFront?: (nodeId: string) => void;
     onNodeClick: (node: CanvasNodeData) => void;
     onNodeDragEnd?: (nodeId: string) => void;
+    onMediaDrop?: (ids: Set<string>, point: Position) => boolean;
     onBatchConnectionTarget?: (event: ReactMouseEvent | ReactPointerEvent, nodeId: string) => boolean;
     onLinkedFolderDrop?: (folder: CanvasNodeData, nodes: CanvasNodeData[]) => void;
     onDeselect: () => void;
@@ -91,6 +92,7 @@ export function useCanvasSelectionController({
     onNodeBringToFront,
     onNodeClick,
     onNodeDragEnd,
+    onMediaDrop,
     onBatchConnectionTarget,
     onLinkedFolderDrop,
     onDeselect,
@@ -344,13 +346,14 @@ export function useCanvasSelectionController({
                 const target = targetId ? positioned.find((node) => node.id === targetId) : undefined;
                 const linkedFolder = target?.metadata?.folder?.assetFolderId ? target : undefined;
                 // 素材库文件夹只建立归档关系，不把画布节点变成其本地子节点。
-                setNodes(linkedFolder ? positioned : applyFrameDrop(positioned, draggedNodeIds, targetId));
+                const imported = !linkedFolder && clientX != null && clientY != null && onMediaDrop?.(draggedNodeIds, world);
+                if (!imported) setNodes(linkedFolder ? positioned : applyFrameDrop(positioned, draggedNodeIds, targetId));
                 if (linkedFolder)
                     onLinkedFolderDrop?.(
                         linkedFolder,
                         positioned.filter((node) => draggedNodeIds.has(node.id)),
                     );
-                if (clickedNodeId) onNodeDragEnd?.(clickedNodeId);
+                if (!imported && clickedNodeId) onNodeDragEnd?.(clickedNodeId);
             }
             setFrameDropTargetId(null);
             alignmentContextRef.current = null;
@@ -361,7 +364,7 @@ export function useCanvasSelectionController({
                 if (clickedNode) onNodeClick(clickedNode);
             }
         },
-        [historyPausedRef, nodesRef, onLinkedFolderDrop, onNodeClick, onNodeDragEnd, onViewportChange, screenToCanvas, setNodes, stopEdgePan, takeEdgePanned, viewportRef],
+        [historyPausedRef, nodesRef, onLinkedFolderDrop, onMediaDrop, onNodeClick, onNodeDragEnd, onViewportChange, screenToCanvas, setNodes, stopEdgePan, takeEdgePanned, viewportRef],
     );
 
     const handleNodeDragMove = useCallback(

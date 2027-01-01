@@ -4534,12 +4534,14 @@ paths:
   /agent/conversations:
     get:
       tags: [agent]
-      summary: 读取当前用户在画布中参与的 Agent 对话
-      description: 只读目录，不创建运行或调用模型。按最新轮 createdAt、id 倒序；即使对话后来换绑画布，latestRunId、status、revision、cleanupPending 仍来自该对话全局最新一轮。仅返回当前登录用户的记录，画布必须属于当前用户。
+      summary: 读取当前用户的 Agent 对话目录
+      description: canvasId 与 scope=account 二选一。前者校验画布归属，后者包含本人跨画布和独立对话。只读摘要，不创建运行或调用模型。按最新轮 createdAt、id 倒序；即使对话后来换绑画布，latestRunId、status、revision、cleanupPending 仍来自该对话全局最新一轮。
       parameters:
         - in: query
+          name: scope
+          schema: { type: string, enum: [account] }
+        - in: query
           name: canvasId
-          required: true
           schema: { type: string, maxLength: 80 }
         - in: query
           name: limit
@@ -4638,7 +4640,7 @@ paths:
   /agent/browser-runs:
     get:
       tags: [agent]
-      summary: 发现本人未结束的浏览器 Agent 会话
+      summary: 发现本人未结束且无有效执行租约的浏览器 Agent 会话
       responses:
         "200": { description: 信封 data 为 runId 数组；关闭开关后仍可恢复旧 browser 会话 }
   /agent/runs/{id}/runtime/state:
@@ -4895,6 +4897,17 @@ paths:
           description: 运行不存在或不属于当前用户
         "409":
           description: 页面回执与运行状态并发冲突，可在确认页面状态后重试
+  /agent/runs/{id}/goal/accept:
+    parameters:
+      - $ref: "#/components/parameters/AgentRunID"
+    post:
+      tags: [agent]
+      summary: 确认验收当前用户末轮已交付的目标
+      responses:
+        "200":
+          description: 信封 data.accepted，重复确认幂等
+        "409":
+          description: 目标尚未交付或对话已更新
   /agent/runs/{id}/cancel:
     parameters:
       - $ref: "#/components/parameters/AgentRunID"
@@ -8469,6 +8482,9 @@ components:
       additionalProperties: false
       required: [prompt, permissionMode, contextScope, budget, idempotencyKey]
       properties:
+        standalone:
+          type: boolean
+          description: 独立聊天必须不绑定画布或页面。续轮必须与父轮一致。
         executionMode:
           type: string
           enum: [server, browser]
@@ -8498,6 +8514,18 @@ components:
         prompt:
           type: string
           description: 非空，最多 16000 字节
+        planMode:
+          type: boolean
+          default: false
+          description: 本轮先列计划，单步也需用户确认，确认后仍按原权限执行。与 goalMode、continueGoal 互斥。
+        goalMode:
+          type: boolean
+          default: false
+          description: 通用目标模式，不改变权限。一个目标累计最多 64 步。goalReady 表示待验收，goalVerified 仅表示用户确认完成，goalCancelled 表示整个目标已取消、不可续跑。
+        continueGoal:
+          type: boolean
+          default: false
+          description: 仅限同一对象的目标续轮（回答提问、停止或失败后续跑、待验收补充）。继承原始目标、任务清单和累计预算，不继承审批授权。409 agent_goal_resume_rejected 表示明确未创建续轮。
         logicalModelId:
           type: string
         model:
@@ -8522,6 +8550,20 @@ components:
           items:
             type: string
           description: 有效登录用户可指定自己已安装且启用的技能；其余已安装且 agentMode=auto 的技能由当前用户的 Agent 按目录自动发现
+        accountDefaults:
+          type: object
+          description: 仅在 auto 且携带画布上下文时可用。各模式包含可选的 modelSelection 和公开 options，按字段补齐画布默认值，不写回画布。
+          additionalProperties: false
+          properties:
+            image:
+              type: object
+              description: options 支持 size、quality、imageResolution
+            video:
+              type: object
+              description: options 支持 size、durationSeconds、resolution、generateAudio、watermark
+            audio:
+              type: object
+              description: options 支持 audioVoice、audioFormat、audioSpeed
         contextScope:
           type: array
           maxItems: 1

@@ -10,6 +10,13 @@ import { canvasResourceMentionToken, type CanvasResourceReference } from "@/lib/
 import { agentPageContextKey, isAgentPageContext, type AgentPageContext } from "@/lib/agent-page-context";
 
 export const AGENT_OUTBOX_MAX_ITEMS = 5;
+export type AgentDraftMode = "chat" | "plan" | "goal";
+export const agentModeCommand = /^\s*\/(goal|plan)(?:\s+|$)/u;
+
+export function agentDraftMode(text: string): AgentDraftMode {
+    const command = agentModeCommand.exec(text)?.[1];
+    return command === "goal" || command === "plan" ? command : "chat";
+}
 /** 与后端 validateCloudAgentRequest 的提示词上限一致。 */
 export const AGENT_PROMPT_MAX_CHARS = 16000;
 /** 与后端 cloudAgentInterjectionMaxRunes 一致。 */
@@ -39,6 +46,7 @@ export type AgentOutboxItem = {
     text: string;
     /** 画布操作预填的展示文案；存在时 text 里可能带有用户看不到的指令。 */
     displayText?: string;
+    goalParentId?: string;
     canvasReferenceNodeId?: string;
     requiresVision?: boolean;
     /** 入队时所在画布，空串表示平台级对话。 */
@@ -69,7 +77,7 @@ const ITEM_STATUSES = new Set<AgentOutboxItemStatus>(["queued", "editing", "inte
 const PAUSE_REASONS = new Set<AgentOutboxPauseReason>(["stopped", "failed", "rejected", "question", "conflict", "reloaded", "sync", "user"]);
 const PERMISSION_MODES = new Set<AgentPermissionMode>(["read_only", "request_approval", "auto"]);
 
-type RunState = Pick<AgentRun, "status" | "cleanupPending">;
+type RunState = Pick<AgentRun, "status" | "cleanupPending" | "goalReady">;
 
 export function agentRunTerminal(status: AgentRun["status"] | undefined) {
     return Boolean(status && TERMINAL_STATUSES.has(status));
@@ -223,7 +231,7 @@ export type AgentOutboxBlocker = "empty" | "paused" | "item_busy" | "not_ready" 
 export function agentOutboxDispatchBlocker(outbox: AgentOutbox, ctx: AgentOutboxDispatchContext): AgentOutboxBlocker | null {
     const head = outbox.items[0];
     if (!head) return "empty";
-    if (outbox.paused && ctx.forceItemId !== head.id) return "paused";
+    if ((outbox.paused || ctx.run?.goalReady) && ctx.forceItemId !== head.id) return "paused";
     // 编辑中、插话中都要等它结束，不能跳过，保证发送顺序。
     if (head.status !== "queued") return "item_busy";
     if (!ctx.ready || (ctx.canvasId && !ctx.canvasReady)) return "not_ready";
@@ -245,7 +253,7 @@ export type AgentOutboxInterjectContext = {
 };
 
 /** 这一条现在能不能插进当前轮；返回不能的原因，用于按钮提示。 */
-export function agentOutboxInterjectBlocker(item: Pick<AgentOutboxItem, "text" | "status" | "requiresVision"> & { canvasId?: string; pageContext?: AgentPageContext }, ctx: AgentOutboxInterjectContext): string | null {
+export function agentOutboxInterjectBlocker(item: Pick<AgentOutboxItem, "text" | "status" | "requiresVision" | "goalParentId"> & { canvasId?: string; pageContext?: AgentPageContext }, ctx: AgentOutboxInterjectContext): string | null {
     if (ctx.stopping) return "正在停止本轮";
     if (!agentRunAcceptsInterjection(ctx.run)) return "本轮已结束，可作为下一轮发送";
     // 在画布 B 写的消息不能插进画布 A 正在运行的这一轮，否则会改动另一个画布（#881）。
@@ -256,6 +264,8 @@ export function agentOutboxInterjectBlocker(item: Pick<AgentOutboxItem, "text" |
     if (ctx.requestPending) return "上一条提交结果待确认";
     if (item.status === "editing") return "正在编辑";
     if (item.status !== "queued" && item.status !== "failed") return "正在处理";
+    if (item.goalParentId || agentDraftMode(item.text) === "goal") return "目标模式只能作为下一轮发送";
+    if (agentDraftMode(item.text) === "plan") return "计划模式只能作为下一轮发送";
     if (item.requiresVision) return "这条需要能看图的模型，只能作为下一轮发送";
     if (agentTextLength(item.text) > AGENT_INTERJECTION_MAX_CHARS) return `超过 ${AGENT_INTERJECTION_MAX_CHARS} 字只能作为下一轮发送`;
     return null;
@@ -343,6 +353,7 @@ function isOutboxItem(value: unknown): value is AgentOutboxItem {
         ITEM_STATUSES.has(item.status as AgentOutboxItemStatus) &&
         typeof item.createdAt === "string" &&
         (item.displayText === undefined || typeof item.displayText === "string") &&
+        (item.goalParentId === undefined || (typeof item.goalParentId === "string" && item.goalParentId.length > 0)) &&
         (item.canvasReferenceNodeId === undefined || typeof item.canvasReferenceNodeId === "string") &&
         (item.requiresVision === undefined || typeof item.requiresVision === "boolean") &&
         (item.error === undefined || typeof item.error === "string")

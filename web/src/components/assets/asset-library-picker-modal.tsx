@@ -334,7 +334,7 @@ export function AssetLibraryPickerModal({
     const remoteItems = useMemo<AssetLibraryPickerItem[]>(() => {
         if (remoteQuery.data?.source === "project") return remoteQuery.data.assets.map(projectImageToPickerItem);
         return (remoteQuery.data?.assets || [])
-            .filter((asset) => (asset.kind !== "model" || remoteKind === "model" || mediaKinds.includes("model")) && (asset.kind !== "entity" || (allowCharacters && asset.category === "character")))
+            .filter((asset) => asset.kind !== "file" && (asset.kind !== "model" || remoteKind === "model" || mediaKinds.includes("model")) && (asset.kind !== "entity" || (allowCharacters && asset.category === "character")))
             .map((asset) =>
                 remoteAssetToPickerItem(
                     asset,

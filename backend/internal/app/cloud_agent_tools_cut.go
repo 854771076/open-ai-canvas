@@ -1,7 +1,10 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
+	"slices"
 
 	agenttool "yingce/backend/internal/agent/tool"
 	"yingce/backend/internal/model"
@@ -22,6 +25,27 @@ type cloudAgentCutEditArgs struct {
 	Speed            *float64 `json:"speed,omitempty"`
 	Volume           *float64 `json:"volume,omitempty"`
 	Text             *string  `json:"text,omitempty"`
+	StartMs          *int64   `json:"startMs,omitempty"`
+	DurationMs       int64    `json:"durationMs,omitempty"`
+	Preset           string   `json:"preset,omitempty"`
+	Translation      string   `json:"translation,omitempty"`
+	Scale            *float64 `json:"scale,omitempty"`
+	PanX             *float64 `json:"panX,omitempty"`
+	PanY             *float64 `json:"panY,omitempty"`
+	SourceMs         *int64   `json:"sourceMs,omitempty"`
+	Intensity        *float64 `json:"intensity,omitempty"`
+	MatchLoudness    *bool    `json:"matchLoudness,omitempty"`
+	SoftenJoin       *bool    `json:"softenJoin,omitempty"`
+	FadeMs           *int64   `json:"fadeMs,omitempty"`
+	DuckVoice        *bool    `json:"duckVoice,omitempty"`
+	Bilingual        *bool    `json:"bilingual,omitempty"`
+	FPS              int      `json:"fps,omitempty"`
+	Resolution       string   `json:"resolution,omitempty"`
+	Ratio            string   `json:"ratio,omitempty"`
+	Brightness       *float64 `json:"brightness,omitempty"`
+	Contrast         *float64 `json:"contrast,omitempty"`
+	Saturate         *float64 `json:"saturate,omitempty"`
+	HueRotate        *float64 `json:"hueRotate,omitempty"`
 }
 
 func cloudAgentHandleCanvasCutRead(repo *repository.Repository, userID string, state *cloudAgentRuntime, call cloudAgentCall, _ ...*Service) (any, error) {
@@ -99,6 +123,18 @@ func prepareCloudAgentCutEdit(repo *repository.Repository, userID, canvasID stri
 	if !cloudAgentNodeSnapshotMatches(doc, args.NodeID, args.NodeSnapshotHash) {
 		return nil, cloudAgentFieldError("nodeSnapshotHash", "stale_snapshot", "剪辑节点已变化，请重新调用 canvas_cut_read")
 	}
+	beforeHash := cloudAgentNodeHash(doc, args.NodeID)
+	if args.Action == "create" || args.Action == "import" {
+		beforeHash = cloudAgentCanvasHash(doc)
+		if args.NodeSnapshotHash != beforeHash {
+			return nil, cloudAgentFieldError("nodeSnapshotHash", "stale_snapshot", "跨节点操作需要 canvas_get_state.snapshotHash")
+		}
+		if args.Action == "create" {
+			if err := createCloudAgentCut(doc, args); err != nil {
+				return nil, err
+			}
+		}
+	}
 	node := cloudAgentNodeByID(creationMaps(doc["nodes"]), args.NodeID)
 	if node == nil || stringValue(node["type"]) != "cut" {
 		return nil, cloudAgentFieldError("nodeId", "not_found", "剪辑节点不存在")
@@ -111,11 +147,29 @@ func prepareCloudAgentCutEdit(repo *repository.Repository, userID, canvasID stri
 	if !ok {
 		return nil, BadAuthRequest("剪辑节点缺少有效的剪辑稿")
 	}
-	beforeHash := cloudAgentNodeHash(doc, args.NodeID)
-	if err := applyCloudAgentCutAction(cut, args); err != nil {
+	if args.Action == "import" {
+		if err := importCloudAgentCutSources(doc, cut, args); err != nil {
+			return nil, err
+		}
+	} else if args.Action != "create" {
+		if err := applyCloudAgentCutAction(cut, args); err != nil {
+			return nil, err
+		}
+	}
+	params := args
+	params.NodeSnapshotHash = ""
+	encoded, err := json.Marshal(params)
+	if err != nil {
 		return nil, err
 	}
-	preview := cloudAgentApprovalPreview{Kind: agenttool.CanvasCutEdit, Status: "ready", Title: "修改剪辑时间线", Description: fmt.Sprintf("对剪辑节点《%s》执行 %s", stringValue(node["title"]), args.Action), Items: []cloudAgentApprovalPreviewItem{{Operation: args.Action, NodeID: args.NodeID, NodeTitle: stringValue(node["title"]), Summary: fmt.Sprintf("剪辑节点执行 %s", args.Action)}}}
+	detail := fmt.Sprintf("对剪辑节点《%s》执行 %s，参数：%s", stringValue(node["title"]), args.Action, encoded)
+	if args.Action == "compose" {
+		detail += "，将替换主轨、清除字幕、转场与标注"
+	}
+	if args.Action == "request" {
+		detail += "，仅登记，需在全屏剪辑台确认执行"
+	}
+	preview := cloudAgentApprovalPreview{Kind: agenttool.CanvasCutEdit, Status: "ready", Title: "修改剪辑时间线", Description: detail, Items: []cloudAgentApprovalPreviewItem{{Operation: args.Action, NodeID: args.NodeID, NodeTitle: stringValue(node["title"]), Summary: detail}}}
 	return &cloudAgentCutEditPlan{Canvas: canvas, Document: doc, BeforeJSON: canvas.PayloadJSON, BeforeHash: beforeHash, Args: args, Preview: preview}, nil
 }
 
@@ -129,11 +183,19 @@ func applyCloudAgentCutEdit(repo *repository.Repository, userID, canvasID string
 	}
 	if len(recorder) > 0 && recorder[0] != nil {
 		preview := plan.Preview
-		if err := recorder[0](repo, cloudAgentMutationInput{UserID: userID, CanvasID: canvasID, StepID: call.ID, Operation: agenttool.CanvasCutEdit, BeforeSnapshotHash: plan.BeforeHash, AfterSnapshotHash: cloudAgentNodeHash(plan.Document, plan.Args.NodeID), BeforeJSON: plan.BeforeJSON, Preview: &preview}); err != nil {
+		afterHash := cloudAgentNodeHash(plan.Document, plan.Args.NodeID)
+		if plan.Args.Action == "create" || plan.Args.Action == "import" {
+			afterHash = cloudAgentCanvasHash(plan.Document)
+		}
+		if err := recorder[0](repo, cloudAgentMutationInput{UserID: userID, CanvasID: canvasID, StepID: call.ID, Operation: agenttool.CanvasCutEdit, BeforeSnapshotHash: plan.BeforeHash, AfterSnapshotHash: afterHash, BeforeJSON: plan.BeforeJSON, Preview: &preview}); err != nil {
 			return nil, err
 		}
 	}
-	return map[string]any{"canvasId": canvasID, "nodeId": plan.Args.NodeID, "nodeSnapshotHash": cloudAgentNodeHash(plan.Document, plan.Args.NodeID), "committed": true, "action": plan.Args.Action, "guidance": "剪辑修改已写入。继续修改前重新调用 canvas_cut_read。"}, nil
+	guidance := "剪辑修改已写入。继续修改前重新调用 canvas_cut_read。"
+	if plan.Args.Action == "request" {
+		guidance = "仅登记待确认操作，尚未执行。请用户打开全屏剪辑台核对并确认，不能声称已生成或已导出。"
+	}
+	return map[string]any{"canvasId": canvasID, "nodeId": plan.Args.NodeID, "nodeSnapshotHash": cloudAgentNodeHash(plan.Document, plan.Args.NodeID), "committed": true, "action": plan.Args.Action, "guidance": guidance}, nil
 }
 
 func applyCloudAgentCutAction(cut map[string]any, args cloudAgentCutEditArgs) error {
@@ -145,6 +207,9 @@ func applyCloudAgentCutAction(cut map[string]any, args cloudAgentCutEditArgs) er
 		return composeCloudAgentCut(cut, args.SourceIDs)
 	}
 	clips := creationMaps(cutBody["clips"])
+	if !slices.Contains([]string{"trim", "split", "move", "remove", "speed", "volume", "caption"}, args.Action) {
+		return editCloudAgentCutLayers(cut, cutBody, clips, args)
+	}
 	index := -1
 	for i, clip := range clips {
 		if stringValue(clip["id"]) == args.ClipID {
@@ -186,6 +251,43 @@ func applyCloudAgentCutAction(cut map[string]any, args cloudAgentCutEditArgs) er
 		right := cloneCutMap(clip)
 		right["id"] = args.NewID
 		point := numberValue(clip["inMs"], 0) + float64(*args.OffsetMs)
+		// 偏移量按素材时间传入，时间线按变速后的端点分别取整，与手动拆分一致。
+		speed := numberValue(clip["speed"], 1)
+		if speed <= 0 {
+			return cloudAgentFieldError("speed", "invalid_value", "片段速度无效")
+		}
+		at := func(ms float64) float64 { return math.Round(ms / speed) }
+		in, out := numberValue(clip["inMs"], 0), numberValue(clip["outMs"], 0)
+		if clip["startMs"] != nil {
+			right["startMs"] = numberValue(clip["startMs"], 0) + at(point) - at(in)
+		}
+		delete(right, "gapBeforeMs")
+		delete(right, "softenJoin")
+		// 切点落在渐变内时，两侧仍引用同一素材锚点，避免在切点重新起音。
+		for _, side := range []string{"In", "Out"} {
+			key, anchorKey := "fade"+side+"Ms", "fade"+side+"AnchorMs"
+			anchor := in
+			if side == "Out" {
+				anchor = out
+			}
+			fade := numberValue(clip[key], 0)
+			if clip[anchorKey] == nil {
+				fade = min(fade, math.Floor((at(out)-at(in))/2))
+			}
+			anchor = numberValue(clip[anchorKey], anchor)
+			for i, part := range []map[string]any{clip, right} {
+				start, end := in, point
+				if i == 1 {
+					start, end = point, out
+				}
+				if fade > 0 && ((side == "In" && at(start) < at(anchor)+fade) || (side == "Out" && at(end) > at(anchor)-fade)) {
+					part[key], part[anchorKey] = fade, anchor
+				} else {
+					delete(part, key)
+					delete(part, anchorKey)
+				}
+			}
+		}
 		clip["outMs"], right["inMs"] = point, point
 		clips = append(clips[:index+1], append([]map[string]any{right}, clips[index+1:]...)...)
 	case "move":
@@ -210,6 +312,9 @@ func applyCloudAgentCutAction(cut map[string]any, args cloudAgentCutEditArgs) er
 		}
 		clip["volume"] = *args.Volume
 	case "caption":
+		if cutBody["captions"] != nil {
+			return cloudAgentFieldError("action", "invalid_value", "已有独立字幕轨，请用 cue 编辑")
+		}
 		if args.Text == nil {
 			return cloudAgentFieldError("text", "required", "caption 需要 text")
 		}
@@ -218,6 +323,9 @@ func applyCloudAgentCutAction(cut map[string]any, args cloudAgentCutEditArgs) er
 		return cloudAgentFieldError("action", "invalid_value", "不支持的剪辑动作")
 	}
 	cutBody["clips"] = mapsAsAny(clips)
+	if cut["transitions"] != nil {
+		cut["transitions"] = mapsAsAny(cloudCutTransitions(cut, clips))
+	}
 	return nil
 }
 
@@ -226,7 +334,7 @@ func composeCloudAgentCut(cut map[string]any, sourceIDs []string) error {
 	if err != nil {
 		return err
 	}
-	if len(sourceIDs) == 0 {
+	if len(sourceIDs) == 0 || len(sourceIDs) > 32 {
 		return cloudAgentFieldError("sourceIds", "required", "compose 至少需要一个素材")
 	}
 	sources := creationMaps(cut["sources"])
@@ -245,8 +353,8 @@ func composeCloudAgentCut(cut map[string]any, sourceIDs []string) error {
 		if !ok {
 			return cloudAgentFieldError("sourceIds", "not_found", "sourceId 不在剪辑节点素材池中")
 		}
-		if kind := stringValue(source["kind"]); kind != "" && kind != "video" {
-			return cloudAgentFieldError("sourceIds", "invalid_value", "compose 目前只接受视频素材 sourceId")
+		if kind := stringValue(source["kind"]); kind != "" && kind != "video" && kind != "image" {
+			return cloudAgentFieldError("sourceIds", "invalid_value", "compose 只接受视频或图片素材 sourceId")
 		}
 		if numberValue(source["durationMs"], 0) <= 0 {
 			return cloudAgentFieldError("sourceIds", "invalid_value", "视频素材缺少有效时长")
@@ -256,7 +364,7 @@ func composeCloudAgentCut(cut map[string]any, sourceIDs []string) error {
 		clips = append(clips, map[string]any{"id": fmt.Sprintf("clip-agent-%d", index+1), "asset": asset, "inMs": float64(0), "outMs": numberValue(asset["contentDurationMs"], numberValue(asset["durationMs"], 0)), "volume": float64(1), "caption": ""})
 	}
 	cutDoc["clips"] = mapsAsAny(clips)
-	cut["captions"] = []any{}
+	delete(cutDoc, "captions")
 	cut["transitions"] = []any{}
 	cut["annotations"] = []any{}
 	return nil

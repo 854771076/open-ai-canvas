@@ -102,10 +102,10 @@ export function useCanvasCut({ nodesRef, connectionsRef, setNodes, setConnection
 
     /** 把已有连线但还没登记进素材池的媒体节点补进剪辑稿（拖线连进来的路径）。 */
     const reconcileCutSources = useCallback(
-        (cutNodeId: string) => {
+        (cutNodeId: string, links = connectionsRef.current, droppedNodeIds?: ReadonlySet<string>) => {
             const node = nodesRef.current.find((item) => item.id === cutNodeId && item.type === CanvasNodeType.Cut);
             if (!node) return;
-            const connected = connectionsRef.current
+            const connected = links
                 .filter((connection) => connection.toNodeId === cutNodeId)
                 .map((connection) => {
                     const source = nodesRef.current.find((item) => item.id === connection.fromNodeId);
@@ -118,7 +118,7 @@ export function useCanvasCut({ nodesRef, connectionsRef, setNodes, setConnection
                 const document = readCanvasCutDocument(current.metadata?.cut) ?? emptyCanvasCutDocument();
                 const liveNodeIds = new Set(nodesRef.current.map((item) => item.id));
                 const pruned = pruneCanvasCutDeletedSources(document, liveNodeIds);
-                const next = reconcileConnectedCanvasCutSources(pruned, connected);
+                const next = reconcileConnectedCanvasCutSources(pruned, connected, droppedNodeIds);
                 if (next === document) return current;
                 return { ...current, metadata: { ...current.metadata, cut: next } };
             });

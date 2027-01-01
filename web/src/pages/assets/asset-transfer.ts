@@ -12,7 +12,7 @@ import type { CanvasExportAsset } from "@/types/canvas-export";
 type AssetExportFile = { app: "yingce"; version: 1; exportedAt: string; assets: Asset[]; files: CanvasExportAsset[] };
 
 export async function exportAssets(assets: Asset[]): Promise<void> {
-    const media = assets.filter((asset) => ["image", "video", "audio", "model"].includes(asset.kind));
+    const media = assets.filter((asset) => ["image", "video", "audio", "model", "file"].includes(asset.kind));
     const images = new Set<string>();
     const keys: string[] = [];
     for (const asset of media) {

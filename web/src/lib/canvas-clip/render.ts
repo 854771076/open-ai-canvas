@@ -2,7 +2,7 @@ import { FFmpeg } from "@ffmpeg/ffmpeg";
 import workerUrl from "@ffmpeg/ffmpeg/worker?worker&url";
 import coreUrl from "@ffmpeg/core?url";
 import wasmUrl from "@ffmpeg/core/wasm?url";
-import { CUT_FPS, setCutFps, cutFadeWindow, cutFlattenVideoTracks, cutFrameSize, cutMotionPoints, cutOverlays, overlayPosition, type CutAsset, type CutResolution, type EpisodeCut } from "@/lib/cut/cut-document";
+import { CUT_FPS, setCutFps, cutAudioDuration, cutFadeWindow, cutFlattenVideoTracks, cutFrameSize, cutMotionPoints, cutOverlays, overlayPosition, type CutAsset, type CutResolution, type EpisodeCut } from "@/lib/cut/cut-document";
 import { cutCaptionStyleWithScale, paintCutCaption, paintCutTitleCard, type CutCaptionStyle } from "@/lib/cut/cut-caption";
 import { cutCaptionFrameSpans, cutCaptionTrack } from "@/lib/cut/cut-captions";
 import { cutTextLayerStyle, type CutTextLayer } from "@/lib/cut/cut-text";
@@ -13,6 +13,7 @@ import { cutAudioFades, cutAudioMix, cutAudioSeam, sourceAudioFilters } from "@/
 
 export type CutRenderProgress = { kind: "indeterminate"; label: string } | { kind: "determinate"; label: string; percent: number };
 export type CutRenderOptions = {
+    includeAudioTail?: boolean;
     fps?: 24 | 30 | 60;
     captionStyle?: CutCaptionStyle;
     grade?: CanvasColorGrade | null;
@@ -205,12 +206,13 @@ export async function probeCutFiles(ids: string[], key: string, signal: AbortSig
 
 export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: string, signal: AbortSignal, progress: (value: CutRenderProgress) => void, audioOnly = false, options: CutRenderOptions = {}) {
     signal.throwIfAborted();
-    if (!cut.clips.length) throw new Error("时间线中没有画面");
     if (options.fps) setCutFps(options.fps);
     const frame = cutFrameSize(ratio, options.resolution);
     const visibleClips = cutFlattenVideoTracks(cut.clips);
     const layout = cutLayoutWithTransitions(visibleClips, options.transitions);
-    const length = Math.max(0, ...layout.map((row) => row.end));
+    const pictureLength = Math.max(0, ...layout.map((row) => row.end));
+    const length = !pictureLength || options.includeAudioTail ? Math.max(pictureLength, cutAudioDuration(cut)) : pictureLength;
+    if (!length) throw new Error("时间线为空");
     const hasTransitions = layout.some((row) => Boolean(row.transition));
     progress({ kind: "indeterminate", label: "正在载入本机编码器…" });
     return withCutEncoder(signal, async (encoder) => {
@@ -258,7 +260,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
                 }
             }
             const { hasAudio } = source;
-            const inputs = ["-ss", String(clip.inMs / 1000), "-i", "source"];
+            const inputs = clip.asset.kind === "image" ? ["-stream_loop", "-1", "-i", "source"] : ["-ss", String(clip.inMs / 1000), "-i", "source"];
             if (!hasAudio) inputs.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
             const seconds = (end - start) / 1000;
             const gapMs = Math.max(0, Math.round(start - (layout[index - 1]?.end ?? 0)));
@@ -387,13 +389,30 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             if (transitionResult !== 0) throw new Error("转场合成失败");
             for (const part of pendingParts) await encoder.deleteFile(part.file);
             pendingParts.length = 0;
+        } else if (!layout.length) {
+            // 纯音频稿用等长静音作为混音基准，MP4 另补黑底，不修改用户时间线。
+            const args = [
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=48000:cl=stereo",
+                ...(audioOnly ? [] : ["-f", "lavfi", "-i", `color=black:s=${frame.width}x${frame.height}:r=${CUT_FPS}`, "-c:v", "libx264", "-preset", "ultrafast"]),
+                "-c:a",
+                "pcm_s16le",
+                "-t",
+                String(length / 1000),
+                "base.mkv",
+            ];
+            if ((await encoder.exec(args)) !== 0) throw new Error("音频时间线初始化失败");
+            await encoder.writeFile("parts.txt", "file 'base.mkv'");
         } else {
             await flushParts(true);
             await encoder.deleteFile("source");
             await encoder.writeFile("parts.txt", mergedParts.map((part) => `file '${part.file}'\nduration ${part.duration}`).join("\n"));
         }
         const inputs = hasTransitions ? ["-i", "transitioned.mkv"] : ["-f", "concat", "-safe", "0", "-i", "parts.txt"];
-        const { filters, sources, audio } = cutAudioMix(cut, length);
+        const { filters, sources, audio } = cutAudioMix(cut, length, pictureLength > 0 && pictureLength < length);
         const overlays = audioOnly ? [] : cutOverlays(cut).filter((overlay) => overlay.startMs < length);
         if (sources.length || overlays.length) progress({ kind: "indeterminate", label: "正在读取音轨和叠加素材…" });
         for (const [index, asset] of sources.entries()) {
@@ -403,6 +422,10 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             inputs.push("-i", file);
         }
         let picture = "0:v:0";
+        if (!audioOnly && pictureLength > 0 && pictureLength < length) {
+            filters.push(`[0:v:0]tpad=stop_mode=add:stop_duration=${(length - pictureLength) / 1000}:color=black[padded]`);
+            picture = "[padded]";
+        }
         if (overlays.length) progress({ kind: "indeterminate", label: "正在读取叠加画面…" });
         for (const [index, overlay] of overlays.entries()) {
             signal.throwIfAborted();
@@ -420,7 +443,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             );
             picture = `[ov-${index}]`;
         }
-        const cues = cutCaptionTrack(cut);
+        const cues = cutCaptionTrack(cut, options.transitions);
         const showCaptions = !audioOnly && cues.some((cue) => cue.startMs < length);
         if (showCaptions) {
             progress({ kind: "indeterminate", label: "正在合成字幕轨…" });

@@ -65,6 +65,7 @@ export function cutLocalThumbnails(asset: CutAsset, key: string) {
     const job = (async () => {
         const end = cutLayoutWithTransitions([{ id: "thumb", asset, inMs: 0, outMs: asset.durationMs, volume: 1, caption: "" }]).at(0)?.end || asset.durationMs;
         const source = await cutAssetBlob(asset, key);
+        if (asset.kind === "image") return [{ timeMs: 0, blob: source }];
         const { frames } = await captureVideoFrames(
             source,
             [0, 0.25, 0.5, 0.75].map((part) => part * end),

@@ -150,6 +150,9 @@ func (s *Service) continueApprovedCloudAgentCall(userID, id, approvalID string) 
 		if err != nil {
 			return err
 		}
+		if state.Approval != nil && state.Approval.TikHubStarted {
+			return nil
+		}
 		if latest.Status == "waiting_approval" && state.Approval != nil && state.Approval.Decision == "" {
 			return nil
 		}

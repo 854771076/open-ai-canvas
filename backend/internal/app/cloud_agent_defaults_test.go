@@ -20,6 +20,69 @@ func defaultsCall(name string, args any) cloudAgentCall {
 	return call
 }
 
+func TestCloudAgentDefaultsAccountFallback(t *testing.T) {
+	s, db, _ := agentMediaFixture(t)
+	if err := db.Model(&model.CanvasProject{}).Where("id = ?", "agent-canvas").Update("payload_json", `{"nodes":[],"connections":[],"productionDefaults":{"video":{"options":{"generateAudio":false,"size":"9:16"}},"image":{"modelSelection":{"kind":"logical","logicalModelId":"canvas-image"},"options":{}}}}`).Error; err != nil {
+		t.Fatal(err)
+	}
+	req := agentTestRequest()
+	req.PermissionMode = "auto"
+	if err := json.Unmarshal([]byte(`{"video":{"modelSelection":{"kind":"channel","channelId":"channel","modelKey":"seedance-test"},"options":{"generateAudio":true,"durationSeconds":6,"size":"16:9"}},"image":{"modelSelection":{"kind":"logical","logicalModelId":"account-image"},"options":{"size":"1:1"}}}`), &req.AccountDefaults); err != nil {
+		t.Fatal(err)
+	}
+	root, err := s.CreateCloudAgentRun("user", req, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.repo.CloudAgent("user", root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := cloudAgentDecode(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := state.ProductionDefaults
+	if d.Image.ModelSelection.LogicalModelID != "canvas-image" || *d.Image.Options.Size != "1:1" || *d.Video.Options.Size != "9:16" || *d.Video.Options.GenerateAudio || *d.Video.Options.DurationSeconds != 6 || d.Video.ModelSelection.ModelKey != "seedance-test" {
+		t.Fatalf("画布与账号配置合并错误：%+v", d)
+	}
+	req.PermissionMode = "request_approval"
+	if validateCloudAgentRequest(&req) == nil {
+		t.Fatal("非自动模式不应接受账号快照")
+	}
+	req.PermissionMode = "auto"
+	count := 2
+	req.AccountDefaults.Image.Options.Count = &count
+	if validateCloudAgentRequest(&req) == nil {
+		t.Fatal("账号偏好不能扩大生成数量")
+	}
+}
+
+func TestCloudAgentAskUserAutoSpecs(t *testing.T) {
+	d, err := contract.ParseProductionDefaults([]byte(`{"image":{"modelSelection":{"kind":"logical","logicalModelId":"configured"},"options":{"size":"9:16"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := `{"question":"定妆图的图片模型、画幅和景别，按下面默认值出可以吗？","fields":[{"id":"model","type":"model_picker","title":"图片模型"},{"id":"aspectRatio","type":"segmented","title":"画幅"},{"id":"shot","type":"segmented","title":"景别"},{"id":"tier","type":"segmented","title":"清晰度（仅 Nano Banana 3 生效）"},{"id":"notes","type":"textarea","title":"补充说明"}]}`
+	for _, tc := range []struct{ mode, prompt, args, phase string }{
+		{"auto", "生成定妆图", form, "defaulted"},
+		{"auto", "生成定妆图", `{"question":"图片画幅选哪个？","options":[{"label":"横屏"},{"label":"竖屏"}]}`, "defaulted"},
+		{"request_approval", "生成定妆图", form, "question"},
+		{"auto", "先问我再生成定妆图", form, "question"},
+		{"auto", "生成定妆图", strings.Replace(form, "补充说明", "参考图选择", 1), "question"},
+		{"auto", "生成视频", `{"question":"视频模型选哪个？","options":[{"label":"A"},{"label":"B"}]}`, "question"},
+	} {
+		state := &cloudAgentRuntime{Request: CloudAgentRequest{PermissionMode: tc.mode, CanvasID: "canvas", ContextScope: []string{"canvas"}, Prompt: tc.prompt}, ProductionDefaults: d}
+		result, err := cloudAgentAskUser(defaultsCall("ask_user", json.RawMessage(tc.args)), state)
+		if err != nil || result.(map[string]any)["phase"] != tc.phase {
+			t.Fatalf("%+v: %v, %v", tc, result, err)
+		}
+		if tc.phase == "defaulted" && (state.ConfirmationRounds != 0 || state.PendingConfirmationFingerprint != "") {
+			t.Fatal("自动沿用规格不能占用确认轮次")
+		}
+	}
+}
+
 func TestCloudAgentDefaultsEditorAndAgentShareDurableConfiguration(t *testing.T) {
 	s, db, _ := agentMediaFixture(t)
 	if err := db.AutoMigrate(&model.OfficialAsset{}); err != nil {

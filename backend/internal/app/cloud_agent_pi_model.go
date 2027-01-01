@@ -410,6 +410,13 @@ func (s *Service) buildCloudAgentPiStepRequest(userID, runID string, messages []
 	}
 	if !compactionSummary {
 		cloudAgentAttachRunContext(&canonical, state)
+		if state.Request.GoalMode || state.Request.PlanMode {
+			attachCloudAgentPlan(&canonical, state.Plan)
+			if state.Goal.Prompt != "" && state.Goal.Prompt != state.Request.Prompt {
+				insertCloudAgentContextMessage(&canonical, "goal_origin", "原目标（以用户后续补充为准，不重复提交已执行的任务）：\n"+state.Goal.Prompt)
+			}
+		}
+
 		if state.Request.ExecutionMode == "browser" {
 			tokens, estimateErr := cloudAgentRequestEstimatedTokens(&canonical)
 			if estimateErr != nil {

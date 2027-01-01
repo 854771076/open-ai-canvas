@@ -4344,6 +4344,7 @@ function CanvasViewportPage() {
                                                   nodeTitle={node.title}
                                                   canvasId={projectId}
                                                   initialDocument={readCanvasCutDocument(node.metadata?.cut) ?? emptyCanvasCutDocument()}
+                                                  connections={connections}
                                                   nodes={nodes}
                                                   onCommit={(id, doc) => {
                                                       clipDesk.commitCutDocument(id, doc);

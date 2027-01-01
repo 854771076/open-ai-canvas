@@ -217,7 +217,7 @@ func downloadRemoteResource(rawURL string, maxBytes int64) (remoteResourcePayloa
 		return remoteResourcePayload{}, WrapAppError(http.StatusBadGateway, "远程资源读取失败，请检查地址是否可访问", err)
 	}
 	if int64(len(data)) >= maxBytes {
-		return remoteResourcePayload{}, BadAuthRequest(fmt.Sprintf("远程资源必须小于 %s", formatStorageLimit(maxBytes)))
+		return remoteResourcePayload{}, WrapAppError(http.StatusBadRequest, fmt.Sprintf("远程资源必须小于 %s", formatStorageLimit(maxBytes)), &http.MaxBytesError{Limit: maxBytes})
 	}
 	mimeType := strings.TrimSpace(resp.Header.Get("Content-Type"))
 	if idx := strings.Index(mimeType, ";"); idx >= 0 {

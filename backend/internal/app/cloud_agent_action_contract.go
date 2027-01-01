@@ -67,18 +67,98 @@ func cloudAgentActionContractDirectDramaCreate(text string) bool {
 	if strings.Contains(text, "做成短剧") || strings.Contains(text, "导入短剧") || strings.Contains(text, "生成短剧") {
 		return true
 	}
-	return strings.ContainsAny(text, "创建新建建立") && strings.Contains(text, "短剧")
+	return strings.Contains(text, "创建") || strings.Contains(text, "新建") || strings.Contains(text, "建立")
 }
 
 func cloudAgentActionContractDirectEpisodeCreate(text string) bool {
-	if !strings.ContainsAny(text, "新增添加新建增加写入加") || (!strings.Contains(text, "集") && !strings.Contains(text, "章")) {
-		return false
+	return (strings.Contains(text, "集") || strings.Contains(text, "章")) && (strings.Contains(text, "新增") || strings.Contains(text, "添加") || strings.Contains(text, "新建") || strings.Contains(text, "增加") || strings.Contains(text, "写入") || strings.HasPrefix(text, "加"))
+}
+
+// 一旦绑定清单 id，后续改标题或自报 done 都不能绕过回执校验。
+func (goal *cloudAgentGoalProgress) bindActions(req *CloudAgentRequest, old map[string]string, items []cloudAgentPlanItem) {
+	tool := req.ActionContract.RequiredTool
+	if tool == "" {
+		return
 	}
-	return true
+	if goal.Actions == nil {
+		goal.Actions = make(map[string]cloudAgentGoalAction)
+	}
+	for _, item := range items {
+		if cloudAgentContainsString(goal.RemovableIDs, item.ID) {
+			continue
+		}
+		status, existed := old[item.ID]
+		fresh := old != nil && (!existed || status == "done" && item.Status != "done")
+		if _, bound := goal.Actions[item.ID]; bound && !(fresh && goal.NewAction == tool) {
+			continue
+		}
+		if item.Title != req.ActionContract.Label && cloudAgentActionContractFor(item.Title, req.PageContext).RequiredTool != tool {
+			continue
+		}
+		goal.Actions[item.ID] = cloudAgentGoalAction{Tool: tool}
+		if fresh {
+			goal.NewAction = ""
+		}
+	}
+}
+
+func (state *cloudAgentRuntime) recordGoalReceipt(tool string, result map[string]any) {
+	goal := &state.Goal
+	goal.bindActions(&state.Request, nil, state.Plan)
+	object, title := stringField(result, "projectId"), stringField(result, "title")
+	if tool == agenttool.DramaEpisodeCreate {
+		object, title = stringField(result, "episodeId"), stringField(result, "episodeTitle")
+	}
+	key := tool + ":" + object
+	if object == "" || cloudAgentContainsString(goal.UsedObjects, key) {
+		return
+	}
+	// 名称匹配优先；没有可识别名称时只允许唯一进行中的项或唯一候选项。
+	best, score := "", 0
+	for _, item := range state.Plan {
+		action := goal.Actions[item.ID]
+		if action.Tool != tool {
+			continue
+		}
+		named := title != "" && strings.Contains(item.Title, title)
+		if action.Object != "" {
+			if named {
+				return
+			}
+			continue
+		}
+		rank := 1
+		if item.Status == "doing" {
+			rank = 2
+		}
+		if named {
+			rank = 3
+		}
+		if rank > score {
+			best, score = item.ID, rank
+		} else if rank == score {
+			best = ""
+		}
+	}
+	if best != "" {
+		goal.Actions[best] = cloudAgentGoalAction{Tool: tool, Object: object}
+		goal.UsedObjects = append(goal.UsedObjects, key)
+	}
 }
 
 func cloudAgentActionContractSatisfied(state *cloudAgentRuntime) bool {
 	if state == nil || state.Request.ActionContract.RequiredTool == "" {
+		return true
+	}
+	if state.Request.GoalMode {
+		if state.Goal.NewAction != "" || len(state.Goal.Actions) == 0 {
+			return false
+		}
+		for _, action := range state.Goal.Actions {
+			if action.Object == "" {
+				return false
+			}
+		}
 		return true
 	}
 	for _, message := range state.Canonical.Messages {

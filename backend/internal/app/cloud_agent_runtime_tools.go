@@ -20,6 +20,15 @@ import (
 )
 
 func cloudAgentToolResult(runID string, state *cloudAgentRuntime, call cloudAgentCall, result any, err error) bool {
+	// 只接受本目标实际执行的回执，不能从上一段对话的历史消息推断成功。
+	if state.Request.GoalMode && err == nil && (call.Function.Name == agenttool.DramaProjectCreate || call.Function.Name == agenttool.DramaEpisodeCreate) {
+		if data, ok := result.(map[string]any); ok {
+			switch stringField(data, "status") {
+			case "applied", "completed", "success", "succeeded":
+				state.recordGoalReceipt(call.Function.Name, data)
+			}
+		}
+	}
 	payload := map[string]any{"toolName": call.Function.Name, "callId": call.ID, "arguments": call.Function.Arguments}
 	if call.Function.Name == agenttool.SkillReadFile {
 		var args struct {
@@ -148,6 +157,12 @@ func cloudAgentToolResult(runID string, state *cloudAgentRuntime, call cloudAgen
 		payload["text"] = "工具执行成功"
 	}
 	if receipt, inspections, ok := cloudAgentImageInspectionResult(result); ok && err == nil {
+		// 新观察成功后才释放旧工具画面，避免解码失败丢失历史或挤掉同批待发送图片。
+		if batch, ok := result.(cloudAgentImageInspectionBatch); ok && batch.MaxImages > 0 {
+			if cloudAgentCanonicalImageCount(state.Canonical.Messages)+len(state.PendingImageInspections)+len(inspections) > batch.MaxImages {
+				cloudAgentConsumeInspectedImages(&state.Canonical)
+			}
+		}
 		rawReceipt, _ := json.Marshal(receipt)
 		payload["result"] = receipt
 		state.event(runID, kind, payload)
@@ -547,6 +562,11 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 	binding, _ := cloudAgentRegistry().Lookup(call.Function.Name)
 	toolPolicy := agenttool.Of(call.Function.Name)
 	// 媒体工具在所有模式下都进入审批；其他写入只在 request_approval 下审批。
+	// 在自动报价、外部工具和写事务之前拦截，防止全权执行绕过计划确认。
+	awaitingPlan := state.Request.PlanMode && len(state.Plan) == 0 && !toolPolicy.ReadOnly() && call.Function.Name != agenttool.PlanUpdate
+	if awaitingPlan {
+		allowed = false
+	}
 	approvalRequired := toolPolicy.ApprovalRequired(state.Request.PermissionMode)
 	if call.Function.Name == agenttool.MCPCallTool {
 		// 外部 MCP 信任由当前连接决定，不能由会话模式或模型参数提升权限。
@@ -555,11 +575,49 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 	// auto 是用户明确授予的全权执行模式：收费媒体也直接提交，仍走完整准入、
 	// 报价和预算校验；只有 request_approval 才创建审批卡等待用户。
 	autoExecute := allowed && state.Request.PermissionMode == "auto" && state.Approval == nil && cloudAgentMediaTool(call.Function.Name)
+	if allowed && toolPolicy.RequiresTikHub && state.Approval == nil {
+		preview, err := cloudAgentPreviewSocial(s.repo, run.UserID, state.Request.CanvasID, call)
+		var quote *socialQuote
+		if err == nil {
+			request, parseErr := prepareSocialRequest(call)
+			err = parseErr
+			if err == nil {
+				quote, err = s.socialQuote(run.UserID, request)
+			}
+			if err == nil {
+				err = state.checkSocialBudget(s.repo, run.UserID, quote)
+			}
+		}
+		saveErr := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
+			if err != nil {
+				var argumentErr *cloudAgentArgumentError
+				if !errors.As(err, &argumentErr) {
+					return failCloudAgentAdmission(current, state, run.ID, err)
+				}
+				cloudAgentRecordToolResult(current, state, call, nil, err)
+				return cloudAgentSave(current, state)
+			}
+			preview.Description += quote.description(call.Function.Name)
+			state.Approval = &cloudAgentApproval{ID: fmt.Sprintf("%s-%d-%d", run.ID, state.Step, state.CallIndex), Call: call, CallHash: cloudAgentApprovalCallHash(call), Preview: preview, TikHubQuote: quote}
+			if state.Request.PermissionMode == "auto" {
+				state.Approval.Decision = "approve"
+			} else {
+				state.PiResumePrompt = ""
+				current.Status = "waiting_approval"
+				state.event(run.ID, "approval_requested", map[string]any{"approvalId": state.Approval.ID, "callId": call.ID, "toolName": call.Function.Name, "arguments": json.RawMessage(call.Function.Arguments), "preview": preview, "text": preview.Description})
+			}
+			return cloudAgentSave(current, state)
+		})
+		if saveErr != nil || state.Approval == nil || state.Approval.Decision != "approve" {
+			return saveErr
+		}
+		run.Revision++
+	}
 	if allowed && (approvalRequired || autoExecute) && state.Approval == nil {
 		return s.requestCloudAgentToolApproval(run, state, call, binding, autoExecute)
 	}
-	if allowed && call.Function.Name == agenttool.PlanUpdate && cloudAgentPlanRequiresFirstApproval(state, call) {
-		if preview, ok := cloudAgentPlanApprovalPreview(call); ok {
+	if allowed && call.Function.Name == agenttool.PlanUpdate {
+		if preview, ok := cloudAgentPlanApprovalPreview(state, call); ok {
 			return s.requestCloudAgentPlanApproval(run, state, call, preview)
 		}
 	}
@@ -765,13 +823,59 @@ func (s *Service) executeCloudAgentTool(run *model.CloudAgentExecution, state *c
 		return s.terminateCloudAgent(run, "Agent 运行策略不可用，本轮已停止")
 	}
 	inspectionResult, inspectionErr := s.cloudAgentToolInspection(run, state, call, allowed, binding, contexts...)
-	skillResult, skillErr := s.cloudAgentToolOutsideTransaction(run, state, call, allowed, toolPolicy)
+	var skillResult any
+	var skillErr error
+	var claimedSocialID string
+	if allowed && toolPolicy.RequiresTikHub {
+		// 先按版本独占本次审批；进程若在上游扣费后中断，恢复时不能盲目重发。
+		if !cloudAgentMCPCallApproved(state, call) || state.Approval.TikHubStarted {
+			if state.Approval != nil && state.Approval.TikHubStarted && time.Since(state.Approval.TikHubStartedAt) < 5*time.Minute {
+				// 其他执行器仍可能在等待查询或下载，不能提前用未知结果结束审批。
+				return nil
+			}
+			skillErr = BadAuthRequest("TikHub 未获授权或此前调用结果未知，请核实后再操作")
+		} else {
+			state.Approval.TikHubStarted = true
+			state.Approval.TikHubStartedAt = time.Now()
+			claimedSocialID = state.Approval.ID
+			if q := state.Approval.TikHubQuote; q != nil && q.Amount > 0 {
+				state.SocialKeys = append(state.SocialKeys, "tikhub:"+claimedSocialID)
+			}
+			err := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
+				return cloudAgentSave(current, state)
+			})
+			if err != nil {
+				return err
+			}
+			run.Revision++
+			skillResult, skillErr = cloudAgentReadTool(s.repo, run.UserID, state, call, s)
+		}
+	} else {
+		skillResult, skillErr = s.cloudAgentToolOutsideTransaction(run, state, call, allowed, toolPolicy)
+	}
 	s.storageMu.Lock()
 	defer s.storageMu.Unlock()
 	channelChanged := false
-	checkpointErr := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+	save := func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 		return s.applyCloudAgentToolExecution(run, current, state, call, allowed, binding, toolPolicy, policy, inspectionResult, inspectionErr, skillResult, skillErr, &channelChanged, repo)
-	})
+	}
+	if claimedSocialID != "" {
+		// 付费请求只能发一次。锁内合并期间到达的插话，不覆盖已取消或替换的调用。
+		return s.repo.MutateCloudAgentChecked(run.UserID, run.ID, func(current *model.CloudAgentExecution) error {
+			fresh, err := cloudAgentDecode(current)
+			if err != nil {
+				return err
+			}
+			if !cloudAgentApprovedCallPending(current, &fresh, claimedSocialID) || !fresh.Approval.TikHubStarted ||
+				fresh.CallIndex != state.CallIndex || fresh.CallIndex >= len(fresh.Calls) ||
+				!cloudAgentMCPCallApproved(&fresh, call) || !cloudAgentMCPCallApproved(&fresh, fresh.Calls[fresh.CallIndex]) {
+				return repository.ErrCreationConflict
+			}
+			*state = fresh
+			return nil
+		}, save)
+	}
+	checkpointErr := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, save)
 	if checkpointErr == nil && channelChanged {
 		s.invalidateRouteCatalog()
 	}
@@ -866,6 +970,8 @@ func (s *Service) cloudAgentExecuteToolSwitch(run *model.CloudAgentExecution, st
 	var toolErr error
 	channelChanged := false
 	switch {
+	case state.Request.PlanMode && len(state.Plan) == 0 && !toolPolicy.ReadOnly() && call.Function.Name != agenttool.PlanUpdate:
+		return nil, BadAuthRequest("请先调用 plan_update 提交执行计划，用户确认后才能执行"), false
 	case !allowed:
 		// 幻觉出来的工具名与"真被权限挡住"要分开反馈：前者模型根本不该发这个调用，
 		// 后者是授权边界问题。两者仍然一律拒绝，只是给模型的下一步更明确。

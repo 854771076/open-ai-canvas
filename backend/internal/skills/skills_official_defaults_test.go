@@ -20,7 +20,7 @@ func TestDramaRhythmIncludedAndLiveComicDirectorOptional(t *testing.T) {
 		t.Fatalf("专项技能未上架或品牌错误: %v", err)
 	}
 	added, err := svc.AddedSkills(user.ID)
-	if err != nil || len(added) != 6 {
+	if err != nil || len(added) != len(model.OfficialAutoInstallSkillIDs) {
 		t.Fatalf("默认安装数量异常: %d %v", len(added), err)
 	}
 	for _, item := range added {
@@ -125,5 +125,29 @@ func TestOfficialSkillsAutoInstallByDefaultAndRespectRemoval(t *testing.T) {
 	}
 	if state, err := svc.repo.UserSkillState(next.ID, model.DramaProductionGuideSkillID); err != nil || state != nil {
 		t.Fatalf("disabled official skill was auto-installed: %+v, %v", state, err)
+	}
+}
+
+func TestLiveVideoSkillTemplates(t *testing.T) {
+	svc, db := newCatalogTest(t)
+	if err := svc.EnsureBuiltinSkills(); err != nil {
+		t.Fatal(err)
+	}
+	reader := createSkillTestUser(t, db, "video-reader", model.UserRoleUser, model.UserStatusActive)
+	for id, count := range map[string]int{"yingce-live-video-prompts": 12, "yingce-video-remix": 10, "yingce-ugc-director": 6} {
+		item, err := svc.SkillDetail(reader.ID, id)
+		if err != nil || item.IsAdded {
+			t.Fatalf("应按需安装 %s: %v", id, err)
+		}
+		if _, err := svc.SetSkillAdded(reader.ID, id, true); err != nil {
+			t.Fatal(err)
+		}
+		templates, err := svc.SkillPackageFile(reader.ID, id, "references/templates.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(templates.Content, "```text") != count {
+			t.Fatalf("%s 模板数量不符", id)
+		}
 	}
 }

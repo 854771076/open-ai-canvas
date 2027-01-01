@@ -2,6 +2,283 @@ package app
 
 import "testing"
 
+func TestCloudAgentCutTransitionRoundTrip(t *testing.T) {
+	cut := cloudAgentCutTestDocument()
+	body := cut["cut"].(map[string]any)
+	cue := map[string]any{"startMs": 800.0, "endMs": 900.0}
+	body["captions"] = []any{cue}
+	for _, preset := range []string{"push", "none", "push"} {
+		if err := applyCloudAgentCutAction(cut, cloudAgentCutEditArgs{Action: "transition", ClipID: "clip-2", Preset: preset, DurationMs: 300}); err != nil {
+			t.Fatal(err)
+		}
+		if cue["startMs"] != 800.0 || cue["endMs"] != 900.0 {
+			t.Fatal(cue)
+		}
+	}
+}
+
+func TestCloudAgentCutTransitionAcrossBoundary(t *testing.T) {
+	cut := cloudAgentCutTestDocument()
+	cue := map[string]any{"startMs": 0.0, "endMs": 1100.0}
+	cut["cut"].(map[string]any)["captions"] = []any{cue}
+	for _, preset := range []string{"push", "none"} {
+		if err := applyCloudAgentCutAction(cut, cloudAgentCutEditArgs{Action: "transition", ClipID: "clip-2", Preset: preset, DurationMs: 300}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cue["endMs"] != 1100.0 {
+		t.Fatal(cue)
+	}
+}
+
+func TestCloudAgentCutTransitionAfterEdit(t *testing.T) {
+	cut := cloudAgentCutTestDocument()
+	speed := 2.0
+	offset := int64(500)
+	for i, a := range []cloudAgentCutEditArgs{{Action: "transition", ClipID: "clip-2", Preset: "push", DurationMs: 300}, {Action: "speed", ClipID: "clip-1", Speed: &speed}, {Action: "split", ClipID: "clip-1", NewID: "right", OffsetMs: &offset}} {
+		if err := applyCloudAgentCutAction(cut, a); err != nil {
+			t.Fatal(err)
+		}
+		spans := cloudCutLayout(cut, cloudAgentCutTestClips(cut))
+		if spans[len(spans)-1][0] != []float64{700, 250, 500}[i] {
+			t.Error(spans)
+		}
+	}
+	if len(creationMaps(cut["transitions"])) != 0 {
+		t.Fatal(cut)
+	}
+}
+
+func TestCloudAgentCutVolumeKeepsPlacement(t *testing.T) {
+	cut := cloudAgentCutTestDocument()
+	asset := map[string]any{"id": "a", "kind": "audio", "durationMs": 2000.0}
+	cut["sources"] = []any{asset}
+	layer := map[string]any{"id": "voice1", "role": "voice", "autoPlaced": true, "asset": asset, "startMs": 0.0}
+	cut["cut"].(map[string]any)["audioLayers"] = []any{layer}
+	v := 0.5
+	if err := applyCloudAgentCutAction(cut, cloudAgentCutEditArgs{Action: "voice", NewID: "voice1", SourceIDs: []string{"a"}, Volume: &v}); err != nil {
+		t.Fatal(err)
+	}
+	if layer["autoPlaced"] != true {
+		t.Fatal(layer)
+	}
+}
+
+func TestCloudAgentCutSplitPosition(t *testing.T) {
+	cut := cloudAgentCutTestDocument()
+	c := cloudAgentCutTestClips(cut)[0]
+	c["startMs"], c["speed"], c["track"] = 3000.0, 2.0, 1.0
+	c["fadeInMs"], c["fadeOutMs"], c["softenJoin"] = 100.0, 100.0, true
+	offset := int64(400)
+	if err := applyCloudAgentCutAction(cut, cloudAgentCutEditArgs{Action: "split", ClipID: "clip-1", NewID: "right", OffsetMs: &offset}); err != nil {
+		t.Fatal(err)
+	}
+	r := cloudAgentCutTestClip(t, cut, "right")
+	if r["startMs"] != 3200.0 || r["track"] != 1.0 || r["softenJoin"] == true || numberValue(r["fadeInMs"], 0) != 0 || numberValue(c["fadeOutMs"], 0) != 0 || r["fadeOutAnchorMs"] != 1000.0 {
+		t.Fatal(c, r)
+	}
+}
+
+func TestCloudAgentCutRequestSource(t *testing.T) {
+	cut := cloudAgentCutTestDocument()
+	cloudAgentCutTestClips(cut)[0]["asset"].(map[string]any)["resourceId"] = "r"
+	if err := applyCloudAgentCutAction(cut, cloudAgentCutEditArgs{Action: "request", Preset: "smartSplit", ClipID: "clip-1"}); err != nil {
+		t.Fatal(err)
+	}
+	req := cut["agentRequest"].(map[string]any)
+	if req["assetId"] != "video-1" || req["resourceId"] != "r" || req["inMs"] != 0.0 || req["outMs"] != 1000.0 || req["speed"] != 1.0 {
+		t.Fatal(req)
+	}
+}
+
+func TestCloudAgentCutTransitionCaptionGap(t *testing.T) {
+	cut := cloudAgentCutTestDocument()
+	body := cut["cut"].(map[string]any)
+	body["captions"] = []any{map[string]any{"startMs": 0.0, "endMs": 900.0}, map[string]any{"startMs": 1000.0, "endMs": 1500.0}}
+	if err := applyCloudAgentCutAction(cut, cloudAgentCutEditArgs{Action: "transition", ClipID: "clip-2", Preset: "push", DurationMs: 300}); err != nil {
+		t.Fatal(err)
+	}
+	rows := creationMaps(body["captions"])
+	if rows[0]["endMs"] != 700.0 || rows[1]["startMs"] != 700.0 {
+		t.Fatal(rows)
+	}
+}
+
+func TestCloudAgentCutAudioSync(t *testing.T) {
+	doc := map[string]any{"nodes": []any{map[string]any{"id": "a", "type": "audio", "metadata": map[string]any{"storageKey": "resource:a", "durationMs": 3000.0}}}}
+	if err := createCloudAgentCut(doc, cloudAgentCutEditArgs{NodeID: "desk", SourceIDs: []string{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	cut := creationMaps(doc["nodes"])[1]["metadata"].(map[string]any)["cut"].(map[string]any)
+	if cut["audioConnectionsSynced"] != true {
+		t.Fatal(cut)
+	}
+}
+
+func TestCloudAgentCutFramingAndEffects(t *testing.T) {
+	cut := cloudAgentCutTestDocument()
+	cut["lut"] = map[string]any{"resourceId": "saved", "intensity": 1.0}
+	for _, raw := range []string{
+		`{"action":"framing","clipId":"clip-1","scale":1.4,"panX":0.3}`,
+		`{"action":"framingKey","clipId":"clip-1","sourceMs":900,"scale":1.5}`,
+		`{"action":"framingKey","clipId":"clip-1","sourceMs":200,"scale":1.1}`,
+		`{"action":"sourceAudio","clipId":"clip-1","matchLoudness":false,"softenJoin":true}`,
+		`{"action":"lut","intensity":0.5}`,
+	} {
+		var a cloudAgentCutEditArgs
+		if err := decodeCloudAgentJSONObject(raw, &a); err != nil {
+			t.Fatal(err)
+		}
+		if err := applyCloudAgentCutAction(cut, a); err != nil {
+			t.Fatal(raw, err)
+		}
+	}
+	clip := cloudAgentCutTestClips(cut)[0]
+	keys := creationMaps(clip["framingKeys"])
+	if len(keys) != 2 || numberValue(keys[0]["sourceMs"], 0) != 200 || clip["softenJoin"] != true || cut["lut"].(map[string]any)["intensity"] != 0.5 {
+		t.Fatal(cut)
+	}
+}
+
+func TestCloudAgentCutPreserveEdits(t *testing.T) {
+	cut := cloudAgentCutTestDocument()
+	body := cut["cut"].(map[string]any)
+	cloudAgentCutTestClips(cut)[0]["caption"] = "原字幕"
+	for _, raw := range []string{
+		`{"action":"cue","newId":"sub","startMs":1000,"durationMs":500,"text":"新字幕"}`,
+		`{"action":"overlay","sourceIds":["video-1"],"newId":"pip","preset":"bl","startMs":1000,"inMs":300,"durationMs":700,"scale":0.5}`,
+		`{"action":"overlay","sourceIds":["video-1"],"newId":"pip","scale":0.4}`,
+		`{"action":"transition","clipId":"clip-2","preset":"push","durationMs":300}`,
+		`{"action":"request","preset":"mix"}`,
+		`{"action":"request","preset":"exportAudio"}`,
+	} {
+		var a cloudAgentCutEditArgs
+		if err := decodeCloudAgentJSONObject(raw, &a); err != nil {
+			t.Fatal(err)
+		}
+		if err := applyCloudAgentCutAction(cut, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cues := creationMaps(body["captions"])
+	if len(cues) != 2 || cues[0]["text"] != "原字幕" || numberValue(cues[0]["endMs"], 0) != 700 || numberValue(cues[1]["startMs"], 0) != 700 {
+		t.Error(cues)
+	}
+	pip := creationMaps(body["overlays"])[0]
+	if pip["corner"] != "bl" || numberValue(pip["startMs"], 0) != 700 || numberValue(pip["inMs"], 0) != 300 || numberValue(pip["durationMs"], 0) != 700 {
+		t.Error(pip)
+	}
+	if cut["agentRequest"].(map[string]any)["operation"] != "mix" || len(creationMaps(cut["agentQueue"])) != 1 {
+		t.Error("待执行操作被覆盖")
+	}
+}
+
+func TestCloudAgentCutSaveAndRead(t *testing.T) {
+	s, _ := layoutFixture(t, []map[string]any{layoutNode("n", "text", 0, 0)})
+	policy := mustRuntimePolicy(t, s)
+	call := arrangeCall(t, map[string]any{"nodeId": "desk", "nodeSnapshotHash": currentCanvasHash(t, s), "action": "create"})
+	call.Function.Name = "canvas_cut_edit"
+	if _, err := cloudAgentPreviewCutEdit(s.repo, "user", "layout-canvas", call); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := applyCloudAgentCutEdit(s.repo, "user", "layout-canvas", call, policy); err != nil {
+		t.Fatal(err)
+	}
+	state := &cloudAgentRuntime{}
+	state.Request.CanvasID = "layout-canvas"
+	read := arrangeCall(t, map[string]any{"nodeId": "desk"})
+	read.Function.Name = "canvas_cut_read"
+	result, err := cloudAgentHandleCanvasCutRead(s.repo, "user", state, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call = arrangeCall(t, map[string]any{"nodeId": "desk", "nodeSnapshotHash": result.(map[string]any)["nodeSnapshotHash"], "action": "settings", "fps": 24})
+	call.Function.Name = "canvas_cut_edit"
+	if _, err = applyCloudAgentCutEdit(s.repo, "other", "layout-canvas", call, policy); err == nil {
+		t.Fatal("跨账号写入")
+	}
+	if _, err = applyCloudAgentCutEdit(s.repo, "user", "layout-canvas", call, policy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = applyCloudAgentCutEdit(s.repo, "user", "layout-canvas", call, policy); err == nil {
+		t.Fatal("过期快照未被拒绝")
+	}
+	result, err = cloudAgentHandleCanvasCutRead(s.repo, "user", state, read)
+	if err != nil || result.(map[string]any)["cut"].(map[string]any)["fps"] != float64(24) {
+		t.Fatal(result, err)
+	}
+}
+
+func TestCloudAgentCutCreateImport(t *testing.T) {
+	doc := map[string]any{"nodes": []any{map[string]any{"id": "photo", "type": "image", "metadata": map[string]any{"storageKey": "resource:p"}}}}
+	args := cloudAgentCutEditArgs{NodeID: "desk", Action: "create", SourceIDs: []string{"photo"}, NodeSnapshotHash: cloudAgentCanvasHash(doc)}
+	if err := createCloudAgentCut(doc, args); err != nil {
+		t.Fatal(err)
+	}
+	if len(creationMaps(doc["connections"])) != 1 {
+		t.Fatal(doc)
+	}
+	if createCloudAgentCut(doc, args) == nil {
+		t.Fatal("不能覆盖已有节点")
+	}
+}
+
+func TestCloudAgentCutLayersAndHandoff(t *testing.T) {
+	cut := cloudAgentCutTestDocument()
+	for _, raw := range []string{
+		`{"action":"cue","newId":"sub","startMs":0,"durationMs":500,"text":"字幕","translation":"line"}`,
+		`{"action":"text","newId":"title","startMs":0,"durationMs":500,"text":"片头"}`,
+		`{"action":"annotation","newId":"note","startMs":100,"text":"检查"}`,
+		`{"action":"transition","clipId":"clip-2","preset":"dissolve","durationMs":300}`,
+		`{"action":"overlay","newId":"pip","sourceIds":["video-1"],"durationMs":500}`,
+		`{"action":"grade","brightness":110}`,
+		`{"action":"settings","fps":24,"resolution":"720p","bilingual":true}`,
+		`{"action":"request","preset":"separate","clipId":"clip-2"}`,
+		`{"action":"deleteItem","preset":"texts","newId":"title"}`,
+	} {
+		var args cloudAgentCutEditArgs
+		if err := decodeCloudAgentJSONObject(raw, &args); err != nil {
+			t.Fatal(err)
+		}
+		if err := applyCloudAgentCutAction(cut, args); err != nil {
+			t.Fatal(raw, err)
+		}
+	}
+	if len(creationMaps(cut["texts"])) != 0 || len(creationMaps(cut["transitions"])) != 1 || cut["agentRequest"] == nil || cut["bilingualSubtitles"] != true {
+		t.Fatal(cut)
+	}
+	for _, raw := range []string{`{"action":"grade","brightness":999}`, `{"action":"request","preset":"unknown"}`, `{"action":"deleteItem","preset":"sources","newId":"video-1"}`, `{"action":"transition","clipId":"clip-1","durationMs":100,"preset":"push"}`} {
+		var args cloudAgentCutEditArgs
+		if err := decodeCloudAgentJSONObject(raw, &args); err != nil {
+			t.Fatal(err)
+		}
+		if applyCloudAgentCutAction(cut, args) == nil {
+			t.Fatal(raw)
+		}
+	}
+}
+
+func TestCloudAgentCutTracks(t *testing.T) {
+	cut := cloudAgentCutTestDocument()
+	cut["sources"] = append(cut["sources"].([]any), map[string]any{"id": "a", "kind": "audio", "durationMs": float64(3000)})
+	body := cut["cut"].(map[string]any)
+	for _, action := range []string{"music", "voice", "ambience"} {
+		if err := applyCloudAgentCutAction(cut, cloudAgentCutEditArgs{Action: action, SourceIDs: []string{"a"}, NewID: action}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(creationMaps(body["audioLayers"])) != 2 || body["music"].(map[string]any)["volume"] != float64(1) {
+		t.Fatal(body)
+	}
+	if err := applyCloudAgentCutAction(cut, cloudAgentCutEditArgs{Action: "music", SourceIDs: []string{"video-1"}}); err == nil {
+		t.Fatal("不能将视频当配乐")
+	}
+	body["captions"] = []any{map[string]any{"id": "old"}}
+	if err := composeCloudAgentCut(cut, []string{"video-1"}); err != nil || len(creationMaps(body["captions"])) != 0 {
+		t.Fatal(body)
+	}
+}
+
 func TestComposeCloudAgentCutUsesSourceOrder(t *testing.T) {
 	cut := map[string]any{
 		"version": float64(1),

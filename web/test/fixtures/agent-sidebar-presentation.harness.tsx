@@ -251,6 +251,9 @@ function SidebarFixture() {
                         includeAssetLibrary={false}
                         left={
                             <ComposerControls
+                                draftMode="chat"
+                                modeLocked={false}
+                                onDraftModeChange={noop}
                                 config={defaultConfig}
                                 selectedModel=""
                                 permissionMode="read_only"

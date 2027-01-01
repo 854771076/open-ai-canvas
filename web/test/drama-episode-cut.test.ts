@@ -1,3 +1,4 @@
+import { applyCutEdit as editCanvasCut } from "../src/lib/cut/cut-document";
 import { expect, test } from "bun:test";
 import { cutCaptionFrames, cutCaptionTrack, cutSrt, editedCueTrack, importCutSrt } from "../src/lib/drama/cut-captions";
 import {
@@ -21,6 +22,27 @@ import {
     type EpisodeCut,
 } from "../src/lib/drama/episode-cut";
 import { hasPartialAudioFade } from "../src/services/drama-timeline-studio";
+
+test("删除前一条音频不让隐式轨道和已手动移动的轨道合并", () => {
+    const asset = { id: "wav", name: "配音", durationMs: 1500, origin: "file" as const };
+    const layer = { asset, role: "voice" as const, startMs: 0, volume: 1 };
+    const result = editCanvasCut(
+        {
+            clips: [],
+            music: null,
+            audioLayers: [
+                { ...layer, id: "a" },
+                { ...layer, id: "b" },
+                { ...layer, id: "c", track: 1 },
+            ],
+        },
+        { type: "removeAudioLayer", id: "a" },
+    );
+    expect(result.audioLayers?.map(({ id, track }) => [id, track])).toEqual([
+        ["b", 2],
+        ["c", 1],
+    ]);
+});
 
 test("新建剧情段以正片作为初始出点，手动剪点仍可用完整素材", () => {
     const asset = { id: "video", origin: "episode" as const, name: "来信", durationMs: 15000, contentDurationMs: 9200 };

@@ -22,12 +22,12 @@ const conversation = (id: string, latest: AgentRun | null = null): CloudAgentCon
     createdAt: "2026-10-23T00:00:00Z",
     updatedAt: "2026-10-23T00:00:00Z",
 });
-const decision = (current: CloudAgentConversation, candidate: CloudAgentConversation, blocked = false) => cloudAgentFollowDecision({ current, candidate, canvasId: "canvas", blocked });
+const decision = (current: CloudAgentConversation, candidate: CloudAgentConversation, blocked = false) => cloudAgentFollowDecision({ current, candidate, blocked });
 
 describe("工作区 Agent 多端接续选择", () => {
-    test("手机初次打开同画布接入桌面会话，并持续接入其下一轮", () => {
+    test("手机初次打开同画布只提示接续，选中后持续接入下一轮", () => {
         const desktop = conversation("desktop", run("first", "canvas", "running"));
-        expect(decision(conversation("mobile-local"), desktop)).toBe("switch");
+        expect(decision(conversation("mobile-local"), desktop)).toBe("offer");
         const mobile = { ...desktop, id: "mobile-local", run: run("first") };
         const next = { ...desktop, run: run("second", "canvas", "running") };
         expect(decision(mobile, next)).toBe("current");

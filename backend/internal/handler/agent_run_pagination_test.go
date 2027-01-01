@@ -1,11 +1,26 @@
 package handler
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"yingce/backend/internal/service"
 )
+
+func TestAgentAccountDirectoryHTTP(t *testing.T) {
+	router, _ := newCanvasOperationsHTTPTest(t)
+	for query, want := range map[string]int{"scope=account": 200, "scope=account&canvasId=x": 400, "scope=other": 400, "": 400, "scope=account&limit=101": 400} {
+		req := httptest.NewRequest(http.MethodGet, "/api/agent/conversations?"+query, nil)
+		req.AddCookie(&http.Cookie{Name: service.SessionCookieName, Value: "session.test-token"})
+		out := httptest.NewRecorder()
+		router.ServeHTTP(out, req)
+		if out.Code != want {
+			t.Fatalf("%s: %d %s", query, out.Code, out.Body.String())
+		}
+	}
+}
 
 // 运行详情分页参数（?sinceSeq= / ?eventLimit=）。合法值按原样进入视图选项，
 // 非法或越界一律拒绝：静默夹取会让客户端以为拿到的是它请求的那一页，

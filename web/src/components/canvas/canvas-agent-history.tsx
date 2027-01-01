@@ -3,6 +3,7 @@ import { Button, Input, Popconfirm, type InputRef } from "antd";
 import { ArrowLeft, CircleAlert, Cloud, HardDrive, History, LoaderCircle, MessageSquarePlus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { EmptyState } from "@/components/ui/product/empty-state";
 import { markdownPlainText } from "@/lib/markdown-plain-text";
+import type { AgentConversationSummary } from "@/services/api/agent";
 import { cloudAgentConversationServerId, type CloudAgentConversation } from "@/services/cloud-agent-conversations";
 import { parseCloudAgentFormAnswer } from "./canvas-cloud-agent-chat-ui";
 
@@ -21,7 +22,7 @@ function historyPreview(conversation: CloudAgentConversation) {
         if (text) return text;
         if (message.attachments?.length) return message.attachments.map((attachment) => attachment.name).join("、");
     }
-    return conversation.messages.length ? "查看工作记录" : "暂无消息";
+    return conversation.messages.length ? "查看工作记录" : cloudAgentConversationServerId(conversation) ? "打开云端对话" : "暂无消息";
 }
 
 function highlightMatch(text: string, keyword: string) {
@@ -39,6 +40,9 @@ function highlightMatch(text: string, keyword: string) {
 
 export function AgentHistory({
     conversations,
+    summaries,
+    onLoadMore,
+    loadingMore,
     activeConversationId,
     onBack,
     onNew,
@@ -53,6 +57,9 @@ export function AgentHistory({
     onCollapse,
 }: {
     conversations: CloudAgentConversation[];
+    summaries?: AgentConversationSummary[];
+    onLoadMore?: () => void;
+    loadingMore?: boolean;
     activeConversationId: string;
     onBack: () => void;
     onNew: () => void;
@@ -88,6 +95,7 @@ export function AgentHistory({
         return (date.getFullYear() === today.getFullYear() ? monthDay : yearMonthDay).format(date);
     });
     const disabled = Boolean(disabledReason || openingId);
+    const directory = new Map(summaries?.map((item) => [item.id, item]));
     return (
         <div className="canvas-agent-history-root flex min-h-0 min-w-0 flex-1 flex-col">
             <header data-agent-drag-handle className="agent-panel-header flex shrink-0 items-center gap-2">
@@ -132,7 +140,21 @@ export function AgentHistory({
                         <ul>
                             {entries.map(({ item, preview, date }) => {
                                 const current = item.id === activeConversationId;
-                                const cloud = Boolean(cloudAgentConversationServerId(item));
+                                const serverId = cloudAgentConversationServerId(item);
+                                const cloud = Boolean(serverId);
+                                const summary = serverId ? directory.get(serverId) : undefined;
+                                const latest = !summary || (item.run && (item.run.id === summary.latestRunId ? (item.run.revision || 0) >= summary.revision : item.run.createdAt > summary.createdAt)) ? item.run : summary;
+                                const activity = latest?.cleanupPending
+                                    ? "收尾中"
+                                    : latest?.status === "waiting_approval"
+                                      ? "待审批"
+                                      : latest?.status === "waiting_user"
+                                        ? "待回复"
+                                        : latest?.status === "running"
+                                          ? "运行中"
+                                          : latest?.status === "queued"
+                                            ? "等待启动"
+                                            : "";
                                 return (
                                     <li key={item.id} className="canvas-agent-history-item" data-current={current || undefined}>
                                         <button type="button" className="canvas-agent-history-open" disabled={disabled} onClick={() => onOpen(item)} aria-current={current ? "page" : undefined} title={disabledReason || item.title}>
@@ -147,6 +169,7 @@ export function AgentHistory({
                                                     <span className="sr-only">{cloud ? "云端" : "本机"}</span>
                                                 </span>
                                                 <span className="canvas-agent-history-preview" title={preview}>
+                                                    {activity ? `${activity} · ` : null}
                                                     {highlightMatch(preview, keyword)}
                                                 </span>
                                             </span>
@@ -164,7 +187,7 @@ export function AgentHistory({
                                                 type="text"
                                                 size="small"
                                                 shape="circle"
-                                                disabled={disabled || Boolean(deletingId && deletingId !== item.id)}
+                                                disabled={disabled || Boolean(activity && !item.cloudMissing) || Boolean(deletingId && deletingId !== item.id)}
                                                 className="canvas-agent-history-delete"
                                                 icon={deletingId === item.id ? <LoaderCircle className="size-3.5 motion-safe:animate-spin" /> : <Trash2 className="size-3.5" />}
                                                 aria-label={`删除对话 ${item.title}`}
@@ -177,6 +200,11 @@ export function AgentHistory({
                         </ul>
                     </section>
                 ))}
+                {onLoadMore ? (
+                    <Button block type="text" loading={loadingMore} onClick={onLoadMore}>
+                        加载更多对话
+                    </Button>
+                ) : null}
                 {!visible.length && (keyword || (!loading && !error)) ? (
                     <EmptyState
                         icon={keyword ? Search : History}

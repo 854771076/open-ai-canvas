@@ -111,12 +111,21 @@ func browserTestRoot(t *testing.T) (*Service, *CloudAgentRun, *gorm.DB) {
 
 func TestBrowserAgentClaimFenceAndPausedStates(t *testing.T) {
 	s, root, _ := browserTestRoot(t)
+	assertDiscoverable := func(want bool) {
+		t.Helper()
+		ids, err := s.BrowserAgentRuns("user")
+		if err != nil || (want && (len(ids) != 1 || ids[0] != root.ID)) || (!want && len(ids) != 0) {
+			t.Fatalf("discoverable=%v, got %v: %v", want, ids, err)
+		}
+	}
+	assertDiscoverable(true)
 	input := BrowserAgentControl{ProtocolVersion: 1, Owner: "browser-one"}
 	view, err := s.ClaimBrowserAgent("user", root.ID, input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	input.Epoch = view.Epoch
+	assertDiscoverable(false)
 	if _, err = s.ClaimBrowserAgent("user", root.ID, BrowserAgentControl{ProtocolVersion: 1, Owner: "browser-two"}); err == nil {
 		t.Fatal("two owners claimed live lease")
 	}
@@ -140,6 +149,7 @@ func TestBrowserAgentClaimFenceAndPausedStates(t *testing.T) {
 	if view.Status != "waiting_user" || view.Connection != "disconnected" || view.NextAction.Kind != "wait_user" {
 		t.Fatalf("lost business status: %+v", view)
 	}
+	assertDiscoverable(true)
 	if _, err = s.HeartbeatBrowserAgent("user", root.ID, input); err == nil {
 		t.Fatal("expired lease renewed")
 	}

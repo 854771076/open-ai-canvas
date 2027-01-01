@@ -1,7 +1,7 @@
-import type { ArkCertification, ArkCertificationKind, Asset, AssetKind, AssetStatus, AudioAsset, EntityAsset, ImageAsset, ModelAsset, TextAsset, VideoAsset } from "@/stores/use-asset-store";
+import type { ArkCertification, ArkCertificationKind, Asset, AssetKind, AssetStatus, AudioAsset, EntityAsset, ImageAsset, TextAsset, VideoAsset } from "@/stores/use-asset-store";
 import { normalizeAssetCategory, parseAssetCategory } from "@/lib/asset-category";
 
-const ASSET_KINDS: readonly AssetKind[] = ["text", "image", "video", "audio", "model", "entity"];
+const ASSET_KINDS: readonly AssetKind[] = ["text", "image", "video", "audio", "model", "file", "entity"];
 const ASSET_STATUSES: readonly AssetStatus[] = ["draft", "review", "confirmed", "archived"];
 
 /**
@@ -89,7 +89,7 @@ export function parseAssetRecord(value: unknown): Asset {
         requireMediaLocator(parsed.url, parsed.storageKey, "音频", "url");
         return { ...base, kind, data: parsed } satisfies AudioAsset;
     }
-    if (kind === "model") {
+    if (kind === "model" || kind === "file") {
         const parsed = {
             url: requireString(data, "url"),
             storageKey: optionalString(data, "storageKey"),
@@ -97,8 +97,8 @@ export function parseAssetRecord(value: unknown): Asset {
             mimeType: requireConcreteMimeType(data),
             fileName: requireTrimmedString(data, "fileName"),
         };
-        requireMediaLocator(parsed.url, parsed.storageKey, "模型", "url");
-        return { ...base, kind, data: parsed } satisfies ModelAsset;
+        requireMediaLocator(parsed.url, parsed.storageKey, kind === "model" ? "模型" : "文件", "url");
+        return { ...base, kind, data: parsed };
     }
     if (kind === "entity") {
         const entity: EntityAsset["data"] = { definition: requireRecord(data.definition, "definition") };

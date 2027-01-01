@@ -6,7 +6,7 @@ import (
 )
 
 func TestUserAssetBytesRequiresNonNegativeNumber(t *testing.T) {
-	for _, kind := range []string{"image", "video", "audio", "model"} {
+	for _, kind := range []string{"image", "video", "audio", "model", "file"} {
 		for _, raw := range []string{"null", " null ", `"12"`, "-1", "true", "{}", "[]", "1e400", "0", "12"} {
 			t.Run(kind+"/"+raw, func(t *testing.T) {
 				data := map[string]json.RawMessage{

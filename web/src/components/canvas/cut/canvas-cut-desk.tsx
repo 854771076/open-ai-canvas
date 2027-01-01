@@ -1,4 +1,5 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { App, Button, ConfigProvider, Dropdown, Input, InputNumber, Select, Slider, theme as antdTheme } from "antd";
 import { createPortal } from "react-dom";
 import { createStore, useStore } from "zustand";
@@ -23,7 +24,7 @@ import {
     Search,
     Scissors,
     Settings2,
-    SlidersHorizontal,
+    PanelLeftClose,
     SkipBack,
     SkipForward,
     Sparkles,
@@ -46,6 +47,16 @@ import { CutTaskProgress } from "@/lib/canvas-clip/task-progress";
 import { CutTimeline } from "@/lib/canvas-clip/timeline";
 import {
     canvasCutAssetFromNode,
+    applyCanvasCutTranscription,
+    cutFileDropLane,
+    cutRequestClip,
+    sameCutAudioInput,
+    finishCutRequest,
+    pruneCanvasCutDeletedSources,
+    reconcileConnectedCanvasCutSources,
+    type CutRequest,
+    type CutResult,
+    editCanvasCutDocument,
     placeCanvasCutStems,
     sameCanvasCutSource,
     upsertCanvasCutSource,
@@ -59,9 +70,11 @@ import {
 import {
     applyCutEdit,
     canSplitClip,
+    cutAudioDuration,
     clipDuration,
     clipOffsetAt,
     cutClipTrack,
+    cutLayerTrack,
     CUT_FPS,
     CUT_FPS_OPTIONS,
     cutFramingAt,
@@ -87,7 +100,7 @@ import { CUT_CAPTION_STYLES, cutCaptionStyleById, cutCaptionStyleWithOverride, t
 import { CUT_GRADE_PRESETS, NEUTRAL_CUT_GRADE, gradeFromImagePixels, isNeutralCutGrade, isSameCutGrade } from "@/lib/cut/cut-grade";
 import { parseCutLutCube, scaleCutLutCube, type CutLut } from "@/lib/cut/cut-lut";
 import { CUT_TEXT_PRESETS, activeCutTexts, cutTextStyleById, type CutTextLayer } from "@/lib/cut/cut-text";
-import { CUT_TRANSITION_PRESETS, cutLayoutWithTransitions, normalizeCutTransitions, type CutTransition, type CutTransitionKind } from "@/lib/cut/cut-transition";
+import { CUT_TRANSITION_PRESETS, cutLayoutWithTransitions, normalizeCutTransitions, shiftTransitionCaptions, shiftTransitionRow, type CutTransition, type CutTransitionKind } from "@/lib/cut/cut-transition";
 import { colorGradeCssFilter, type CanvasColorGrade } from "@/lib/canvas/canvas-color-grade";
 import { smartSplitTimes, sceneSignatureDifference } from "@/lib/cut/cut-smart-split";
 import { cutClipAroundSilences, findSilenceRanges } from "@/lib/cut/cut-rough-cut";
@@ -96,17 +109,17 @@ import { AUDIO_STEM_LABELS } from "@/lib/audio-stem/contracts";
 import { separateAudioLocally as separateAudioStems } from "@/services/audio-stem";
 import { probeMediaDurationMs } from "@/lib/media-metadata";
 import { resourceFileUrl, uploadResourceFile } from "@/services/api/resources";
-import { cutAssetBlob, cutLocalThumbnails, downloadCutFile } from "@/lib/canvas-clip/media";
+import { cutAssetBlob, cutLocalThumbnails, cutWaveform, downloadCutFile } from "@/lib/canvas-clip/media";
 import type { CutRenderProgress } from "@/lib/canvas-clip/render";
 import { canvasEditLeases } from "@/services/canvas-edit-leases";
-import type { CanvasNodeData } from "@/types/canvas";
+import type { CanvasNodeData, CanvasConnection } from "@/types/canvas";
 
 import "@/lib/canvas-clip/episode-cut.css";
 import "./canvas-cut-desk.css";
 
 type PanelId = "media" | "captions" | "transitions" | "grade" | "text" | "settings";
 type History = { past: CanvasCutDocument[]; present: CanvasCutDocument; future: CanvasCutDocument[] };
-type TimelineSelection = { kind: "overlay"; index: number } | { kind: "caption"; id: string } | { kind: "text"; id: string } | { kind: "music" } | { kind: "audio"; id: string };
+type TimelineSelection = { kind: "video" | "source"; id: string } | { kind: "overlay"; index: number } | { kind: "caption"; id: string } | { kind: "text"; id: string } | { kind: "music" } | { kind: "audio"; id: string };
 
 const PANELS: Array<{ id: PanelId; label: string; icon: typeof Film }> = [
     { id: "media", label: "媒体资源", icon: FolderOpen },
@@ -171,6 +184,7 @@ export type CanvasCutDeskProps = {
     nodeTitle: string;
     canvasId: string;
     initialDocument: CanvasCutDocument;
+    connections: CanvasConnection[];
     nodes: CanvasNodeData[];
     onCommit: (nodeId: string, document: CanvasCutDocument) => void;
     onClose: () => void;
@@ -180,7 +194,7 @@ export type CanvasCutDeskProps = {
     onAskAgent?: (message: string) => void;
 };
 
-export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, nodes, onCommit, onClose, insertCutAssets, attachCutOutput, onAskAgent }: CanvasCutDeskProps) {
+export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, nodes, connections, onCommit, onClose, insertCutAssets, attachCutOutput, onAskAgent }: CanvasCutDeskProps) {
     const { message, modal } = App.useApp();
     const toast = {
         success: (content: string) => message.success({ content, className: "canvas-cut-toast" }),
@@ -189,11 +203,21 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
     };
     const [history, setHistory] = useState<History>(() => ({ past: [], present: initialDocument, future: [] }));
     const cutDocument = history.present;
-    const [panel, setPanel] = useState<PanelId>("media");
+    const narrow = useMediaQuery("(max-width: 760px)");
+    const compactTools = useMediaQuery("(max-width: 1100px)");
+    const [panel, setPanel] = useState<PanelId | null>("media");
+    const hasClips = cutDocument.cut.clips.length > 0;
+    useLayoutEffect(() => {
+        if (narrow && hasClips) setPanel(null);
+    }, [narrow, hasClips]);
     const [settingsTab, setSettingsTab] = useState<(typeof SETTINGS_TABS)[number][0]>("project");
     const [pickerOpen, setPickerOpen] = useState(false);
     const [error, setError] = useState("");
-    const [head, setHead] = useState(0);
+    const [head, setHead] = useState(() => {
+        const target = cutRequestClip(initialDocument.cut.clips, initialDocument.agentRequest);
+        const row = cutLayoutWithTransitions(initialDocument.cut.clips, initialDocument.transitions).find((row) => row.clip.id === target?.id);
+        return row ? Math.floor((row.start + row.end) / 2) : 0;
+    });
     const [seekSerial, setSeekSerial] = useState(0);
     const [playing, setPlaying] = useState(false);
     const [timelineHeight, setTimelineHeight] = useState<number | null>(null);
@@ -226,7 +250,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
     const [previewMuted, setPreviewMuted] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [cueTarget, setCueTarget] = useState<{ id?: string; startMs: number; serial: number }>({ startMs: 0, serial: 0 });
-    const [mixPreview, setMixPreview] = useState<{ cut: typeof cutDocument.cut; url: string } | null>(null);
+    const [mixPreview, setMixPreview] = useState<{ input: CanvasCutDocument; url: string } | null>(null);
     const [progressStore] = useState(() => createStore<CutRenderProgress | null>(() => null));
     const busy = useStore(progressStore, Boolean);
     const pending = useRef<AbortController | null>(null);
@@ -240,15 +264,15 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
     latest.current = cutDocument;
     const deleteKeyHandler = useRef<(event: KeyboardEvent) => void>(() => {});
     const committed = useRef(JSON.stringify(initialDocument));
-    const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const executing = useRef<CutRequest | null>(null);
     const commitCallback = useRef(onCommit);
     commitCallback.current = onCommit;
 
     const storageKey = `canvas-cut:${canvasId}:${nodeId}`;
     const layout = useMemo(() => cutLayoutWithTransitions(cutDocument.cut.clips, cutDocument.transitions), [cutDocument.cut.clips, cutDocument.transitions]);
-    const duration = layout.reduce((max, row) => Math.max(max, row.end), 0);
+    const duration = layout.reduce((max, row) => Math.max(max, row.end), cutAudioDuration(cutDocument.cut));
     const position = Math.min(head, duration);
-    const cues = useMemo(() => cutCaptionTrack(cutDocument.cut), [cutDocument.cut]);
+    const cues = useMemo(() => cutCaptionTrack(cutDocument.cut, cutDocument.transitions), [cutDocument.cut, cutDocument.transitions]);
     const captionStyle = useMemo(() => cutCaptionStyleWithOverride(cutDocument.captionStyle, captionStylePreview ?? cutDocument.captionStyleOverride), [cutDocument.captionStyle, cutDocument.captionStyleOverride, captionStylePreview]);
     const cue = cues.find((item) => item.startMs <= position && position < item.endMs);
     const cueCaption = cutCueCaptionText(cue, cutDocument.bilingualSubtitles ?? false);
@@ -260,8 +284,11 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
         transitionFrom ??
         layout.filter((item) => position >= item.start && position < item.end).sort((left, right) => cutClipTrack(right.clip) - cutClipTrack(left.clip) || right.end - left.end)[0] ??
         (position >= duration && layout.length ? (layout.filter((item) => item.end === duration).sort((left, right) => cutClipTrack(right.clip) - cutClipTrack(left.clip))[0] ?? layout[layout.length - 1]) : undefined);
-    const index = activeRow ? layout.indexOf(activeRow) : -1;
-    const active = activeRow;
+    // 监看遵循合成顺序，编辑则跟随用户点中的片段，即使它被上层画面覆盖。
+    const previewIndex = activeRow ? layout.indexOf(activeRow) : -1;
+    const picked = selectedTimelineItem?.kind === "video" || selectedTimelineItem?.kind === "source" ? layout.find((row) => row.clip.id === selectedTimelineItem.id) : undefined;
+    const active = picked ?? activeRow;
+    const index = active ? layout.indexOf(active) : -1;
     const selected = active?.clip;
     const overlays = useMemo(() => cutOverlays(cutDocument.cut), [cutDocument.cut]);
     const selectedOverlayIndexSafe = Math.min(selectedOverlayIndex, Math.max(0, overlays.length - 1));
@@ -269,8 +296,19 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
     const sourceMs = active ? sourceAt(active.clip, position - active.start) : 0;
     const framing = framingPreview ?? (selected ? cutFramingAt(selected, sourceMs) : ORIGINAL_FRAMING);
     const mixPreviewUrl = mixPreview?.url;
-    const mixUrl = mixPreview?.cut === cutDocument.cut ? mixPreviewUrl : undefined;
+    const mixUrl = mixPreview && sameCutAudioInput(cutDocument, mixPreview.input) ? mixPreviewUrl : undefined;
     const disabled = busy;
+    const request = cutDocument.agentRequest;
+    const requestedClip = cutRequestClip(cutDocument.cut.clips, request);
+    const requestLabels = {
+        transcribe: "上传混音至语音服务并替换字幕轨",
+        separate: "上传片段原声至语音服务并分离人声和伴奏",
+        exportVideo: "导出 MP4、上传成片并写回画布",
+        exportAudio: "下载 M4A 音频",
+        smartSplit: "按镜头变化拆分片段",
+        roughCut: "按静音段剪短片段",
+        mix: "生成混音试听",
+    };
     const gradeScopeActive = gradeScope === "clip" && selected ? "clip" : "all";
     const grade = gradePreview ?? (gradeScopeActive === "clip" ? (selected?.grade ?? null) : (cutDocument.grade ?? null));
     const documentFps = cutDocument.fps ?? 30;
@@ -283,17 +321,19 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
     const selectedMusic = selectedTimelineItem?.kind === "music";
     const selectedAudioLayerId = selectedTimelineItem?.kind === "audio" ? selectedTimelineItem.id : undefined;
     const selectedTimelineDeleteLabel =
-        selectedTimelineItem?.kind === "overlay"
-            ? "移除所选画中画"
-            : selectedTimelineItem?.kind === "caption"
-              ? "移除所选字幕"
-              : selectedTimelineItem?.kind === "text"
-                ? "移除所选文本"
-                : selectedTimelineItem?.kind === "music"
-                  ? "移除所选配乐"
-                  : selectedTimelineItem?.kind === "audio"
-                    ? "移除所选音频"
-                    : "移除当前片段";
+        selectedTimelineItem?.kind === "source"
+            ? "静音所选原声"
+            : selectedTimelineItem?.kind === "overlay"
+              ? "移除所选画中画"
+              : selectedTimelineItem?.kind === "caption"
+                ? "移除所选字幕"
+                : selectedTimelineItem?.kind === "text"
+                  ? "移除所选文本"
+                  : selectedTimelineItem?.kind === "music"
+                    ? "移除所选配乐"
+                    : selectedTimelineItem?.kind === "audio"
+                      ? "移除所选音频"
+                      : "移除当前片段";
     const boundaryOptions = cutDocument.cut.clips.slice(1).map((clip, i) => ({ afterClipId: clip.id, beforeClipId: cutDocument.cut.clips[i].id }));
     const boundaryChoice = boundaryOptions.find((item) => item.afterClipId === boundaryAfterId) ?? boundaryOptions[Math.min(Math.max(index, 0), Math.max(0, boundaryOptions.length - 1))];
     const boundaryTransition = boundaryChoice ? cutDocument.transitions?.find((item) => item.afterClipId === boundaryChoice.afterClipId) : undefined;
@@ -418,27 +458,42 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
     }, []);
 
     const commitNow = useCallback(() => {
-        if (commitTimer.current) {
-            clearTimeout(commitTimer.current);
-            commitTimer.current = null;
-        }
         const encoded = JSON.stringify(latest.current);
         if (encoded === committed.current) return;
         committed.current = encoded;
         commitCallback.current(nodeId, latest.current);
     }, [nodeId]);
 
+    // 同步写回画布内存，持久化仍由画布统一调度。外部新版本不能被旧副本延时覆盖。
+    useLayoutEffect(() => {
+        const remote = JSON.stringify(initialDocument);
+        if (remote !== committed.current) {
+            committed.current = remote;
+            latest.current = initialDocument;
+            setSelectedTimelineItem(null);
+            setHistory({ past: [], present: initialDocument, future: [] });
+            return;
+        }
+        commitNow();
+    }, [initialDocument, cutDocument, commitNow]);
+
     useEffect(() => {
-        if (JSON.stringify(cutDocument) === committed.current) return;
-        if (commitTimer.current) clearTimeout(commitTimer.current);
-        commitTimer.current = setTimeout(commitNow, 600);
-        return () => {
-            if (commitTimer.current) clearTimeout(commitTimer.current);
-        };
-    }, [cutDocument, commitNow]);
+        if (busy) return;
+        const byId = new Map(nodes.map((n) => [n.id, n]));
+        const links = connections.flatMap((edge) => {
+            const source = edge.toNodeId === nodeId && byId.get(edge.fromNodeId);
+            const asset = source && canvasCutAssetFromNode(source);
+            return asset ? [{ connectionId: edge.id, asset }] : [];
+        });
+        setHistory((current) => {
+            const present = reconcileConnectedCanvasCutSources(pruneCanvasCutDeletedSources(current.present, new Set(byId.keys())), links);
+            return present === current.present ? current : { ...current, present };
+        });
+    }, [nodes, connections, nodeId, busy]);
 
     useEffect(
         () => () => {
+            if (executing.current) latest.current = finishCutRequest(latest.current, executing.current, "cancelled");
             commitNow();
             pending.current?.abort();
         },
@@ -489,17 +544,20 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
     }
 
     function historyStep(direction: "undo" | "redo") {
+        setSelectedTimelineItem(null);
         setMixPreview(null);
         setError("");
         setFramingPreview(null);
         setPlaying(false);
         setHistory((current) => {
+            const { agentRequest, agentQueue, agentResults, autoClipConnectionIds, audioConnectionsSynced } = current.present;
+            const restore = (doc: CanvasCutDocument) => ({ ...doc, agentRequest, agentQueue, agentResults, autoClipConnectionIds, audioConnectionsSynced });
             if (direction === "undo") {
                 if (!current.past.length) return current;
-                return { past: current.past.slice(0, -1), present: current.past.at(-1)!, future: [current.present, ...current.future] };
+                return { past: current.past.slice(0, -1), present: restore(current.past.at(-1)!), future: [current.present, ...current.future] };
             }
             if (!current.future.length) return current;
-            return { past: [...current.past, current.present], present: current.future[0], future: current.future.slice(1) };
+            return { past: [...current.past, current.present], present: restore(current.future[0]), future: current.future.slice(1) };
         });
     }
 
@@ -520,7 +578,9 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
     function deleteSelectedTimelineItem() {
         const selection = selectedTimelineItem;
         if (!selection) return false;
-        if (selection.kind === "overlay") {
+        if (selection.kind === "video") change({ type: "remove", id: selection.id });
+        else if (selection.kind === "source") change({ type: "volume", id: selection.id, value: 0 });
+        else if (selection.kind === "overlay") {
             change({ type: "overlays", overlays: overlays.filter((_, index) => index !== selection.index) });
             setSelectedOverlayIndex(Math.max(0, Math.min(selection.index, overlays.length - 2)));
         } else if (selection.kind === "caption") {
@@ -564,7 +624,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
         const startHeight = shell.getBoundingClientRect().height;
         const startY = event.clientY;
         const minHeight = 160;
-        const maxHeight = Math.max(minHeight, window.innerHeight - 120);
+        const maxHeight = Math.max(minHeight, (shell.parentElement?.clientHeight ?? window.innerHeight) - 160);
         function move(pointer: PointerEvent) {
             setTimelineHeight(Math.max(minHeight, Math.min(maxHeight, Math.round(startHeight + startY - pointer.clientY))));
         }
@@ -580,6 +640,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
 
     function togglePlayback() {
         if (!duration || disabled) return;
+        if (!playing) setSelectedTimelineItem(null);
         if (!playing && position >= duration) seek(0);
         setPlaying(!playing);
     }
@@ -603,10 +664,16 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
         setError(reason instanceof Error ? reason.message : String(reason));
     }
 
+    function settleRequest(entry: CutRequest, status: CutResult["status"]) {
+        setHistory((current) => ({ ...current, present: finishCutRequest(current.present, entry, status) }));
+    }
+
     async function runTask(label: string, task: (signal: AbortSignal, report: (progress: CutRenderProgress) => void) => Promise<void>) {
         if (pending.current) return;
         const controller = new AbortController();
         pending.current = controller;
+        const entry = executing.current;
+        let status: CutResult["status"] = "completed";
         setPlaying(false);
         setError("");
         progressStore.setState({ kind: "indeterminate", label }, true);
@@ -615,14 +682,19 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                 if (!controller.signal.aborted && pending.current === controller) progressStore.setState(progress, true);
             });
         } catch (reason) {
+            status = "failed";
             if (!controller.signal.aborted) fail(reason);
         } finally {
             pending.current = null;
+            if (entry) {
+                executing.current = null;
+                settleRequest(entry, controller.signal.aborted ? "cancelled" : status);
+            }
             progressStore.setState(null, true);
         }
     }
 
-    async function importFile(file: File | undefined, kind: "video" | "audio" | "voice" | "ambience" | "overlay", dropTime?: number, replaceOverlayIndex?: number) {
+    async function importFile(file: File | undefined, kind: "video" | "audio" | "voice" | "ambience" | "overlay", dropTime?: number, replaceOverlayIndex?: number, track?: number) {
         if (!file) return;
         void runTask(`正在导入 ${file.name}`, async (signal) => {
             const mediaType = kind === "video" || kind === "overlay" ? "video" : "audio";
@@ -652,6 +724,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                               id: crypto.randomUUID(),
                               asset,
                               startMs: at,
+                              track,
                               durationMs: Math.min(Math.max(0, currentDuration - at), asset.durationMs),
                               corner: (["tr", "br", "bl", "tl"] as const)[currentOverlays.length % 4],
                               scale: 0.35,
@@ -659,9 +732,12 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                     const nextOverlays = replaced ? currentOverlays.map((item, itemIndex) => (itemIndex === replaceOverlayIndex ? overlay : item)) : [...currentOverlays, overlay];
                     cut = applyCutEdit(cut, { type: "overlays", overlays: nextOverlays });
                 } else if (kind === "audio") {
-                    cut = applyCutEdit(cut, { type: "music", music: { asset, startMs: dropTime ?? 0, volume: 0.5 } });
+                    cut =
+                        dropTime !== undefined && cut.music
+                            ? applyCutEdit(cut, { type: "audioLayer", layer: { id: crypto.randomUUID(), asset, role: "voice", startMs: dropTime, volume: 1, track } })
+                            : applyCutEdit(cut, { type: "music", music: { asset, startMs: dropTime ?? 0, volume: 1, track } });
                 } else if (kind === "voice" || kind === "ambience") {
-                    cut = applyCutEdit(cut, { type: "audioLayer", layer: { id: crypto.randomUUID(), role: kind, asset, startMs: at, volume: kind === "voice" ? 1 : 0.35 } });
+                    cut = applyCutEdit(cut, { type: "audioLayer", layer: { id: crypto.randomUUID(), role: kind, asset, startMs: at, volume: 1 } });
                 } else {
                     cut = applyCutEdit(cut, { type: "append", clip: wholeClip(asset, crypto.randomUUID()) });
                 }
@@ -679,6 +755,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
             const { blob, durationMs } = await (
                 await import("@/lib/canvas-clip/render")
             ).renderEpisodeCut(sequence, storageKey, latest.current.ratio, signal, report, false, {
+                includeAudioTail: true,
                 captionStyle: cutCaptionStyleWithOverride(latest.current.captionStyle, latest.current.captionStyleOverride),
                 grade: latest.current.grade ?? null,
                 texts: latest.current.texts,
@@ -705,6 +782,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
             const { blob } = await (
                 await import("@/lib/canvas-clip/render")
             ).renderEpisodeCut(latest.current.cut, storageKey, latest.current.ratio, signal, report, true, {
+                includeAudioTail: true,
                 transitions: latest.current.transitions,
             });
             signal.throwIfAborted();
@@ -727,28 +805,52 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                 const target = event.target as HTMLElement | null;
                 if (target?.closest("input, textarea, select, [contenteditable=true]")) return;
                 event.preventDefault();
-                close();
+                if (narrow && panel) setPanel(null);
+                else close();
             }
         }
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [commitNow]);
+    }, [commitNow, narrow, panel]);
+
+    function dropMedia(files: File[]) {
+        void runTask("正在导入素材…", async (signal) => {
+            const payloads: InsertAssetPayload[] = [];
+            for (const file of files) {
+                const kind = file.type.split("/")[0];
+                if (kind !== "audio" && kind !== "video" && kind !== "image") throw new Error(`不支持的素材：${file.name}`);
+                const durationMs = kind === "image" ? undefined : await probeMediaDurationMs(file);
+                if (kind !== "image" && !durationMs) throw new Error(`无法读取「${file.name}」的时长`);
+                const resource = await uploadResourceFile(file, kind, { fileName: file.name, durationMs, signal });
+                signal.throwIfAborted();
+                const data = { title: file.name, storageKey: `resource:${resource.id}`, width: resource.width, height: resource.height, bytes: file.size, mimeType: file.type };
+                const url = resourceFileUrl(resource.id);
+                payloads.push(kind === "image" ? { ...data, kind, dataUrl: url } : { ...data, kind, url, durationMs });
+            }
+            await addMedia(payloads);
+        });
+    }
+
+    async function addMedia(payloads: InsertAssetPayload[]) {
+        const created = await insertCutAssets(payloads, nodeId);
+        const assets = created.map(canvasCutAssetFromNode).filter((asset): asset is CutAsset => Boolean(asset));
+        mutateDocument((current) => {
+            let next = current;
+            for (const asset of assets) {
+                if (next.sources.some((source) => sameCanvasCutSource(source, asset))) continue;
+                next = upsertCanvasCutSource(next, asset);
+                next = withConnectedCanvasCutClip(next, asset);
+            }
+            return next;
+        });
+        if (assets.length !== payloads.length) throw new Error(`已导入 ${assets.length}/${payloads.length} 项，请检查素材是否已保存为图片、音频或视频`);
+    }
 
     function handlePickerInsert(payloads: InsertAssetPayload[]) {
         void (async () => {
             try {
-                const created = await insertCutAssets(payloads, nodeId);
-                const assets = created.map(canvasCutAssetFromNode).filter((asset): asset is CutAsset => Boolean(asset));
-                mutateDocument((current) => {
-                    let next = current;
-                    for (const asset of assets) {
-                        if (next.sources.some((source) => sameCanvasCutSource(source, asset))) continue;
-                        next = upsertCanvasCutSource(next, asset);
-                        next = withConnectedCanvasCutClip(next, asset);
-                    }
-                    return next;
-                });
+                await addMedia(payloads);
                 setPickerOpen(false);
             } catch (reason) {
                 fail(reason);
@@ -764,33 +866,37 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
             return;
         }
         if (mode === "music") {
-            change({ type: "music", music: { asset, startMs: position < duration ? position : 0, volume: 0.5 } });
+            change({ type: "music", music: { asset, startMs: position < duration ? position : 0, volume: 1 } });
             setSettingsTab("mix");
             setPanel("settings");
             return;
         }
         change({
             type: "audioLayer",
-            layer: { id: crypto.randomUUID(), role: mode, asset, startMs: position < duration ? position : 0, volume: mode === "voice" ? 1 : 0.35 },
+            layer: { id: crypto.randomUUID(), role: mode, asset, startMs: position < duration ? position : 0, volume: 1 },
         });
         setSettingsTab("mix");
         setPanel("settings");
     }
 
     function onMix() {
-        if (mixUrl) {
+        if (mixUrl && !executing.current) {
             setPlaying(false);
             setMixPreview(null);
             return;
         }
         void runTask("正在渲染混音试听…", async (signal, report) => {
+            const input = latest.current;
             const { blob } = await (
                 await import("@/lib/canvas-clip/render")
-            ).renderEpisodeCut(latest.current.cut, storageKey, latest.current.ratio, signal, report, true, {
-                transitions: latest.current.transitions,
+            ).renderEpisodeCut(input.cut, storageKey, input.ratio, signal, report, true, {
+                includeAudioTail: true,
+                transitions: input.transitions,
             });
             signal.throwIfAborted();
-            setMixPreview({ cut: latest.current.cut, url: URL.createObjectURL(blob) });
+            if (!sameCutAudioInput(latest.current, input)) throw new Error("时间线已变更，请重新混音");
+            setMixPreview({ input, url: URL.createObjectURL(blob) });
+            setSelectedTimelineItem(null);
             if (position >= duration) seek(0);
             setPlaying(true);
         });
@@ -918,7 +1024,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                 return;
             }
         }
-        mutateDocument((current) => {
+        const applyTransition = (current: CanvasCutDocument): CanvasCutDocument | null => {
             const clips = current.cut.clips;
             const clipIndex = clips.findIndex((clip) => clip.id === afterClipId);
             const before = clips[clipIndex - 1];
@@ -928,7 +1034,7 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
             const oldRowIndex = oldLayout.findIndex((row) => row.clip.id === afterClipId);
             const oldTransition = oldLayout[oldRowIndex]?.transition;
             const oldOverlap = oldTransition?.durationMs ?? 0;
-            const oldBoundary = oldLayout[oldRowIndex - 1]?.end ?? 0;
+            const oldBoundary = oldLayout[oldRowIndex]?.start ?? 0;
             const maxDuration = Math.floor(Math.min(clipDuration(before), clipDuration(after)) / 2);
             const nextDuration = Math.min(maxDuration, Math.max(MIN_CUT_MS, Math.round(durationMs ?? oldTransition?.durationMs ?? 500)));
             const nextTransitions = (current.transitions ?? []).filter((transition) => transition.afterClipId !== afterClipId);
@@ -937,21 +1043,26 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
             const nextOverlap = transitions.find((transition) => transition.afterClipId === afterClipId)?.durationMs ?? 0;
             const delta = nextOverlap - oldOverlap;
             if (!delta) return { ...current, transitions };
-            const shift = (value: number) => Math.max(0, value - delta);
-            const captions = current.cut.captions?.map((cue) =>
-                cue.startMs >= oldBoundary ? { ...cue, startMs: shift(cue.startMs), endMs: shift(cue.endMs) } : cue.endMs > oldBoundary ? { ...cue, endMs: Math.max(cue.startMs + 1, shift(cue.endMs)) } : cue,
-            );
-            const music = current.cut.music && current.cut.music.startMs >= oldBoundary ? { ...current.cut.music, startMs: shift(current.cut.music.startMs) } : current.cut.music;
-            const audioLayers = current.cut.audioLayers?.map((layer) => (layer.startMs >= oldBoundary ? { ...layer, startMs: shift(layer.startMs) } : layer));
-            const overlays = cutOverlays(current.cut).map((overlay) => (overlay.startMs >= oldBoundary ? { ...overlay, startMs: shift(overlay.startMs) } : overlay));
-            const texts = current.texts?.map((layer) => (layer.startMs >= oldBoundary ? { ...layer, startMs: shift(layer.startMs), endMs: shift(layer.endMs) } : layer));
+            const shift = <T extends { startMs: number }>(row: T) => shiftTransitionRow(row, oldBoundary, delta, afterClipId, oldOverlap);
+            const captions = shiftTransitionCaptions(current.cut.captions, oldBoundary, delta, current.fps, afterClipId, oldOverlap);
+            if (captions === null) return null;
+            const music = current.cut.music && shift(current.cut.music);
+            const audioLayers = current.cut.audioLayers?.map(shift);
+            const overlays = cutOverlays(current.cut).map(shift);
+            const texts = current.texts?.map(shift);
             return { ...current, transitions, cut: { ...current.cut, captions, music, audioLayers, overlays, overlay: null }, texts };
-        });
+        };
+        const next = applyTransition(cutDocument);
+        if (!next) {
+            void toast.warning("转场会覆盖字幕，请缩短转场或先调整字幕");
+            return;
+        }
+        mutateDocument((current) => (current === cutDocument ? next : (applyTransition(current) ?? current)));
     }
 
     function smartSplitActiveClip() {
-        if (!active || disabled) return;
-        const clip = active.clip;
+        const clip = executing.current ? requestedClip : active?.clip;
+        if (!clip || disabled) return;
         void runTask("正在分析画面切换点…", async (signal) => {
             const blob = await cutAssetBlob(clip.asset, storageKey);
             signal.throwIfAborted();
@@ -986,7 +1097,9 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
             );
             const offsets = candidateTimes.map((time) => clipOffsetAt(clip, time)).filter((offset) => canSplitClip(clip, offset));
             if (!offsets.length) throw new Error("没有检测到明显的镜头切换点");
+            if (!latest.current.cut.clips.includes(clip)) throw new Error("片段已变更，请重新分割");
             mutateDocument((current) => {
+                if (!current.cut.clips.includes(clip)) return current;
                 let cut = current.cut;
                 for (const offset of [...offsets].sort((left, right) => right - left)) {
                     const next = applyCutEdit(cut, { type: "split", id: clip.id, offsetMs: offset, newId: crypto.randomUUID() });
@@ -1000,8 +1113,8 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
     }
 
     function separateActiveClipAudio() {
-        if (!active || disabled) return;
-        const clip = active.clip;
+        const clip = executing.current ? requestedClip : active?.clip;
+        if (!clip || disabled) return;
         const ratio = latest.current.ratio;
         void runTask("正在准备声音分离…", async (signal, report) => {
             const { renderEpisodeCut } = await import("@/lib/canvas-clip/render");
@@ -1059,8 +1172,8 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
     }
 
     function smartRoughCutActiveClip() {
-        if (!active || disabled) return;
-        const clip = active.clip;
+        const clip = executing.current ? requestedClip : active?.clip;
+        if (!clip || disabled) return;
         void runTask("正在分析原声静音段…", async (signal) => {
             const blob = await cutAssetBlob(clip.asset, storageKey);
             signal.throwIfAborted();
@@ -1088,8 +1201,9 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                     pieceStart += clipDuration(piece);
                     return { ...piece, startMs, gapBeforeMs: undefined };
                 });
+                if (!latest.current.cut.clips.includes(clip)) throw new Error("片段已变更，请重新粗剪");
                 mutateDocument((current) => {
-                    const index = current.cut.clips.findIndex((item) => item.id === clip.id);
+                    const index = current.cut.clips.indexOf(clip);
                     if (index < 0) return current;
                     const clips = [...current.cut.clips.slice(0, index), ...positionedPieces, ...current.cut.clips.slice(index + 1)];
                     return { ...current, cut: { ...current.cut, clips }, transitions: normalizeCutTransitions(clips, current.transitions) };
@@ -1145,10 +1259,12 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
     function startSubtitleGeneration(language: CutCaptionLanguage | undefined) {
         if (disabled || !duration) return;
         void runTask("正在准备生成字幕…", async (signal, report) => {
+            const input = latest.current;
             const { blob, durationMs: renderedDurationMs } = await (
                 await import("@/lib/canvas-clip/render")
-            ).renderEpisodeCut(latest.current.cut, storageKey, latest.current.ratio, signal, report, true, {
-                transitions: latest.current.transitions,
+            ).renderEpisodeCut(input.cut, storageKey, input.ratio, signal, report, true, {
+                includeAudioTail: true,
+                transitions: input.transitions,
             });
             signal.throwIfAborted();
             const cues = await transcribeCutAudio(
@@ -1162,7 +1278,8 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
             );
             signal.throwIfAborted();
             if (!cues.length) throw new Error("没有识别到语音内容；请确认片段中有清晰的人声");
-            mutateDocument((current) => ({ ...current, cut: { ...current.cut, captions: cues } }));
+            if (!applyCanvasCutTranscription(latest.current, input, cues)) throw new Error("时间线或字幕语言已变更，请重新生成字幕");
+            mutateDocument((current) => applyCanvasCutTranscription(current, input, cues) ?? current);
             setCueTarget((target) => ({ startMs: 0, serial: target.serial + 1 }));
             void toast.success(`已生成 ${cues.length} 条字幕，可在字幕列表里继续校对`);
         });
@@ -1178,6 +1295,12 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
         }
     }
 
+    const smartActions = [
+        { key: "captions", label: "生成字幕", icon: <Captions />, disabled: disabled || !duration, onClick: () => setCaptionDialogLanguage(cutDocument.captionLanguage ?? "auto") },
+        { key: "split", label: "智能分割", icon: <Sparkles />, disabled: !active || disabled, title: "本地检测画面切换点并拆分当前片段", onClick: smartSplitActiveClip },
+        { key: "audio", label: "声音分离", icon: <AudioLines />, disabled: !active || disabled, title: "把当前片段的声音分离为人声与伴奏", onClick: separateActiveClipAudio },
+        { key: "rough", label: "智能粗剪", icon: <Scissors />, disabled: !active || disabled, title: "按原声静音段自动剪短当前片段（本地分析）", onClick: smartRoughCutActiveClip },
+    ];
     return createPortal(
         <ConfigProvider
             getPopupContainer={(trigger) => deskRef.current ?? trigger ?? document.body}
@@ -1190,6 +1313,22 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                 ref={deskRef}
                 className="episode-cut canvas-cut-desk"
                 data-canvas-cut-desk
+                onDragOver={(event) => {
+                    if (event.dataTransfer.types.includes("Files")) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                    }
+                }}
+                onDropCapture={(event) => {
+                    const files = Array.from(event.dataTransfer.files);
+                    if (!files.length) return;
+                    const lane = (event.target as HTMLElement).closest<HTMLElement>("[data-cut-track-kind]");
+                    if (!disabled && files.length === 1 && lane && cutFileDropLane(lane.className, lane.getAttribute("data-cut-track-kind"), files[0].type, duration)) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (!disabled) dropMedia(files);
+                }}
+                onDrop={(event) => event.stopPropagation()}
                 data-canvas-no-zoom
                 aria-label="画布剪辑台"
                 role="dialog"
@@ -1229,13 +1368,34 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                 <header className="canvas-cut-header">
                     <div className="canvas-cut-heading">
                         <Clapperboard className="size-4" aria-hidden />
-                        <h2>{nodeTitle || "剪辑"}</h2>
+                        <h2 title={nodeTitle || "剪辑"}>{nodeTitle || "剪辑"}</h2>
                         {leaseState.remote && (
                             <span className="canvas-cut-lease" role="status">
                                 其他设备正在编辑
                             </span>
                         )}
                     </div>
+                    {onAskAgent && (
+                        <form
+                            className="canvas-cut-ai"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                const text = aiPrompt.trim();
+                                if (!text || disabled) return;
+                                commitNow();
+                                onAskAgent(
+                                    `${text}\n剪辑台上下文：${JSON.stringify({ nodeId, positionMs: position, clipId: selected?.id, selection: selectedTimelineItem, overlayId: selectedTimelineItem?.kind === "overlay" ? overlays[selectedTimelineItem.index]?.id : undefined })}`,
+                                );
+                                setAiPrompt("");
+                            }}
+                        >
+                            <Sparkles aria-hidden />
+                            <input aria-label="告诉 AI 你想怎么剪" placeholder="告诉我你想怎么剪？" value={aiPrompt} onChange={(event) => setAiPrompt(event.target.value)} />
+                            <button type="submit" aria-label="发送给 AI" disabled={disabled || !aiPrompt.trim()}>
+                                <ArrowRight aria-hidden />
+                            </button>
+                        </form>
+                    )}
                     <div className="canvas-cut-actions">
                         <Dropdown
                             trigger={["click"]}
@@ -1272,24 +1432,28 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                             {PANELS.map((item) => {
                                 const Icon = item.icon;
                                 return (
-                                    <button key={item.id} type="button" aria-pressed={panel === item.id} title={item.label} aria-label={item.label} onClick={() => setPanel(item.id)}>
+                                    <button key={item.id} type="button" aria-pressed={panel === item.id} title={item.label} aria-label={item.label} onClick={() => setPanel(panel === item.id ? null : item.id)}>
                                         <Icon />
+                                        <span>{item.id === "media" ? "素材" : item.id === "grade" ? "调色" : item.label}</span>
                                     </button>
                                 );
                             })}
                             <span className="canvas-cut-rail-spacer" />
-                            <button type="button" aria-pressed={panel === "settings"} title="剪辑设置" aria-label="剪辑设置" onClick={() => setPanel("settings")}>
+                            <button type="button" aria-pressed={panel === "settings"} title="剪辑设置" aria-label="剪辑设置" onClick={() => setPanel(panel === "settings" ? null : "settings")}>
                                 <Settings2 />
+                                <span>设置</span>
                             </button>
                         </nav>
-                        <aside className="canvas-cut-panel" aria-label={`${PANELS.find((item) => item.id === panel)?.label ?? "剪辑设置"}面板`}>
+                        <aside hidden={!panel} className="canvas-cut-panel" aria-label={`${PANELS.find((item) => item.id === panel)?.label ?? "剪辑设置"}面板`}>
+                            <button type="button" className="canvas-cut-collapse" title="收起面板" aria-label="收起面板" onClick={() => setPanel(null)}>
+                                <PanelLeftClose />
+                            </button>
                             {panel === "media" && (
                                 <div className="canvas-cut-pane">
-                                    <div className="canvas-cut-pane-tabs">
-                                        <button type="button" aria-pressed="true">
-                                            画布资源
-                                        </button>
+                                    <div className="canvas-cut-media-heading">
+                                        <h3>画布资源</h3>
                                         <button type="button" onClick={() => setPickerOpen(true)}>
+                                            <Plus aria-hidden />
                                             资产库
                                         </button>
                                         <button type="button" aria-label="导入本机视频" onClick={() => videoInput.current?.click()}>
@@ -1312,9 +1476,8 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                         />
                                         <label className="canvas-cut-media-search">
                                             <Search aria-hidden />
-                                            <input aria-label="搜索素材" placeholder="搜索素材" value={mediaQuery} onChange={(event) => setMediaQuery(event.target.value)} />
+                                            <input type="search" aria-label="搜索素材" placeholder="搜索素材" value={mediaQuery} onChange={(event) => setMediaQuery(event.target.value)} />
                                         </label>
-                                        <SlidersHorizontal className="canvas-cut-media-filter-icon" aria-hidden />
                                     </div>
                                     <div className="canvas-cut-media-grid">
                                         {standaloneSources.map((asset) => (
@@ -1322,13 +1485,11 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                                 <div className="canvas-cut-media-card" key={asset.id}>
                                                     <div className="canvas-cut-media-thumb">
                                                         {asset.kind === "audio" ? <Music2 className="size-6" aria-hidden /> : <CanvasCutMediaThumb asset={asset} cacheKey={storageKey} />}
-                                                        {asset.kind === "video" && (
-                                                            <>
-                                                                <span className="canvas-cut-media-badge">{formatClock(asset.durationMs)}</span>
-                                                                <button type="button" className="canvas-cut-media-add" aria-label={`将 ${asset.name} 加入主轨`} title="添加到末尾" onClick={() => addSourceAsset(asset, "append")}>
-                                                                    <Plus />
-                                                                </button>
-                                                            </>
+                                                        <span className="canvas-cut-media-badge">{formatClock(asset.durationMs)}</span>
+                                                        {(asset.kind === "video" || asset.kind === "image") && (
+                                                            <button type="button" className="canvas-cut-media-add" aria-label={`将 ${asset.name} 加入主轨`} title="添加到末尾" onClick={() => addSourceAsset(asset, "append")}>
+                                                                <Plus />
+                                                            </button>
                                                         )}
                                                         {asset.nodeId && !nodeById.has(asset.nodeId) && <span className="canvas-cut-media-missing">来源节点已删除</span>}
                                                     </div>
@@ -1344,8 +1505,6 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                                                 配音
                                                             </button>
                                                         </span>
-                                                    ) : asset.kind === "image" ? (
-                                                        <span className="canvas-cut-media-note">图片暂不能加入时间线</span>
                                                     ) : null}
                                                 </div>
 
@@ -2085,11 +2244,11 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                 </div>
                             )}
                         </aside>
-                        <section className="cut-viewer canvas-cut-viewer" aria-label="剪辑监看">
+                        <section inert={narrow && !!panel} className="cut-viewer canvas-cut-viewer" aria-label="剪辑监看">
                             <CutPreview
-                                active={active}
-                                nextClip={index >= 0 ? layout[index + 1]?.clip : undefined}
-                                framing={framing}
+                                active={activeRow}
+                                nextClip={previewIndex >= 0 ? layout[previewIndex + 1]?.clip : undefined}
+                                framing={activeRow && activeRow !== active ? cutFramingAt(activeRow.clip, sourceAt(activeRow.clip, position - activeRow.start)) : framing}
                                 caption={cueCaption}
                                 storageKey={storageKey}
                                 ratio={cutDocument.ratio}
@@ -2102,10 +2261,10 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                 mixUrl={mixUrl}
                                 timelineDuration={duration}
                                 clips={cutDocument.cut.clips}
-                                index={index}
+                                index={previewIndex}
                                 overlays={overlays}
                                 captionStyle={captionStyle}
-                                grade={grade}
+                                grade={(activeRow === active || gradeScopeActive === "all" ? gradePreview : null) ?? activeRow?.clip.grade ?? cutDocument.grade ?? null}
                                 gradeLut={previewGradeLut}
                                 texts={activeTexts}
                                 transition={transitionPreview}
@@ -2126,36 +2285,76 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                 }}
                                 onTime={setHead}
                                 onEnd={() => {
-                                    if (active) {
-                                        setHead(active.end);
-                                        if (active.end >= duration) setPlaying(false);
+                                    if (activeRow) {
+                                        setHead(activeRow.end);
+                                        if (activeRow.end >= duration) setPlaying(false);
                                     }
                                 }}
                                 onError={fail}
                             />
-                            <div className="canvas-cut-annotation-control">
-                                {annotationOpen && (
-                                    <form
-                                        className="canvas-cut-annotation-form"
-                                        onSubmit={(event) => {
-                                            event.preventDefault();
-                                            addAnnotation();
-                                        }}
-                                    >
-                                        <input autoFocus aria-label="剪辑标注" placeholder="在这一帧写下标注…" value={annotationDraft} onChange={(event) => setAnnotationDraft(event.target.value)} />
-                                        <button type="submit" disabled={!annotationDraft.trim()}>
-                                            保存
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setAnnotationOpen(false);
-                                                setAnnotationDraft("");
+                            <div className="canvas-cut-transport">
+                                <div className="canvas-cut-annotation-control">
+                                    {annotationOpen && (
+                                        <form
+                                            className="canvas-cut-annotation-form"
+                                            onSubmit={(event) => {
+                                                event.preventDefault();
+                                                addAnnotation();
                                             }}
                                         >
-                                            取消
-                                        </button>
-                                    </form>
+                                            <input autoFocus aria-label="剪辑标注" placeholder="在这一帧写下标注…" value={annotationDraft} onChange={(event) => setAnnotationDraft(event.target.value)} />
+                                            <button type="submit" disabled={!annotationDraft.trim()}>
+                                                保存
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setAnnotationOpen(false);
+                                                    setAnnotationDraft("");
+                                                }}
+                                            >
+                                                取消
+                                            </button>
+                                        </form>
+                                    )}
+                                    <button
+                                        type="button"
+                                        className="canvas-cut-annotation-trigger"
+                                        title="标注剪辑"
+                                        aria-label="标注剪辑"
+                                        aria-expanded={annotationOpen}
+                                        onClick={() => {
+                                            setAnnotationOpen((value) => !value);
+                                            setAnnotationDraft("");
+                                        }}
+                                    >
+                                        <PencilLine aria-hidden />
+                                        <span>标注剪辑{cutDocument.annotations?.length ? ` (${cutDocument.annotations.length})` : ""}</span>
+                                    </button>
+                                </div>
+                                {duration > 0 && (
+                                    <div className="canvas-cut-timeline-center">
+                                        <Button size="small" type="text" aria-label="上一片段" title="上一片段" disabled={!previousRow || disabled} icon={<SkipBack />} onClick={() => previousRow && seek(previousRow.start)} />
+                                        <span className="cut-time cut-timecode" title={`时：分：秒：帧，每秒 ${CUT_FPS} 帧`}>
+                                            {cutTimecode(position)}
+                                        </span>
+                                        <Button size="small" type="text" aria-label="上一帧" title="上一帧（←）" disabled={!position || disabled} icon={<StepBack />} onClick={() => stepFrame(-1)} />
+                                        <Button
+                                            size="small"
+                                            type="text"
+                                            className="canvas-cut-play"
+                                            aria-label={playing ? "暂停预览" : "播放剪辑"}
+                                            title={playing ? "暂停预览" : "播放剪辑"}
+                                            disabled={disabled}
+                                            icon={playing ? <Pause /> : <Play />}
+                                            onClick={togglePlayback}
+                                        />
+                                        <Button size="small" type="text" aria-label="下一帧" title="下一帧（→）" disabled={position >= duration || disabled} icon={<StepForward />} onClick={() => stepFrame(1)} />
+                                        <span className="cut-time cut-timecode" title={`总时长 · ${CUT_FPS} fps`}>
+                                            {cutTimecode(duration)}
+                                        </span>
+                                        <Button size="small" type="text" aria-label="下一片段" title="下一片段" disabled={!nextRow || disabled} icon={<SkipForward />} onClick={() => nextRow && seek(nextRow.start)} />
+                                    </div>
                                 )}
                                 <button
                                     type="button"
@@ -2202,8 +2401,8 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                 onKeyDown={(event) => {
                                     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
                                     event.preventDefault();
-                                    const current = timelineHeight ?? timelineShellRef.current?.getBoundingClientRect().height ?? 200;
-                                    const maxHeight = Math.max(160, window.innerHeight - 120);
+                                    const current = event.currentTarget.parentElement?.getBoundingClientRect().height ?? 200;
+                                    const maxHeight = Math.max(160, (timelineShellRef.current?.parentElement?.clientHeight ?? window.innerHeight) - 160);
                                     setTimelineHeight(Math.max(160, Math.min(maxHeight, Math.round(current + (event.key === "ArrowUp" ? 24 : -24)))));
                                 }}
                             />
@@ -2213,21 +2412,6 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                 active={active}
                                 position={position}
                                 duration={duration}
-                                center={
-                                    <div className="canvas-cut-timeline-center">
-                                        <Button size="small" type="text" aria-label="上一片段" disabled={!previousRow || disabled} icon={<SkipBack />} onClick={() => previousRow && seek(previousRow.start)} />
-                                        <span className="cut-time cut-timecode" title={`时：分：秒：帧，每秒 ${CUT_FPS} 帧`}>
-                                            {cutTimecode(position)}
-                                        </span>
-                                        <Button size="small" type="text" aria-label="上一帧" title="上一帧（←）" disabled={!position || disabled} icon={<StepBack />} onClick={() => stepFrame(-1)} />
-                                        <Button size="small" className="canvas-cut-play" aria-label={playing ? "暂停预览" : "播放剪辑"} disabled={!duration || disabled} icon={playing ? <Pause /> : <Play />} onClick={togglePlayback} />
-                                        <Button size="small" type="text" aria-label="下一帧" title="下一帧（→）" disabled={position >= duration || disabled} icon={<StepForward />} onClick={() => stepFrame(1)} />
-                                        <span className="cut-time cut-timecode" title={`总时长 · ${CUT_FPS} fps`}>
-                                            {cutTimecode(duration)}
-                                        </span>
-                                        <Button size="small" type="text" aria-label="下一片段" disabled={!nextRow || disabled} icon={<SkipForward />} onClick={() => nextRow && seek(nextRow.start)} />
-                                    </div>
-                                }
                                 extraTools={
                                     <>
                                         <Dropdown
@@ -2272,18 +2456,20 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                                 添加
                                             </Button>
                                         </Dropdown>
-                                        <Button size="small" type="text" icon={<Captions />} disabled={disabled || !duration} onClick={() => setCaptionDialogLanguage(cutDocument.captionLanguage ?? "auto")}>
-                                            生成字幕
-                                        </Button>
-                                        <Button size="small" type="text" icon={<Sparkles />} disabled={!active || disabled} title="本地检测画面切换点并拆分当前片段" onClick={smartSplitActiveClip}>
-                                            智能分割
-                                        </Button>
-                                        <Button size="small" type="text" icon={<AudioLines />} disabled={!active || disabled} title="把当前片段的声音分离为人声与伴奏" onClick={separateActiveClipAudio}>
-                                            声音分离
-                                        </Button>
-                                        <Button size="small" type="text" icon={<Scissors />} disabled={!active || disabled} title="按原声静音段自动剪短当前片段（本地分析）" onClick={smartRoughCutActiveClip}>
-                                            智能粗剪
-                                        </Button>
+                                        {compactTools ? (
+                                            <Dropdown trigger={["click"]} menu={{ items: smartActions }} disabled={disabled}>
+                                                <Button size="small" type="text" icon={<Sparkles />} disabled={disabled}>
+                                                    智能工具
+                                                    <ChevronDown aria-hidden />
+                                                </Button>
+                                            </Dropdown>
+                                        ) : (
+                                            smartActions.map(({ key, label, ...props }) => (
+                                                <Button key={key} size="small" type="text" {...props}>
+                                                    {label}
+                                                </Button>
+                                            ))
+                                        )}
                                     </>
                                 }
                                 annotations={cutDocument.annotations}
@@ -2329,15 +2515,64 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                                         seek(atMs);
                                     });
                                 }}
-                                onImport={importFile}
+                                onImport={(file, kind, time, track) => importFile(file, kind, time, undefined, track)}
                                 onSetKey={() => {
                                     if (!selected) return;
                                     change({ type: "framingKey", id: selected.id, sourceMs, framing });
                                     setSettingsTab("clip");
                                     setPanel("settings");
                                 }}
-                                onSourceAudio={(time) => {
+                                onSelectClip={(time, id) => {
                                     seek(time);
+                                    setSelectedTimelineItem({ kind: "video", id });
+                                }}
+                                onSelectSound={(id) => setSelectedTimelineItem(id === undefined ? { kind: "music" } : { kind: "audio", id })}
+                                selectedSourceId={selectedTimelineItem?.kind === "source" ? selectedTimelineItem.id : undefined}
+                                onRemoveTrack={(name, edits) =>
+                                    modal.confirm({
+                                        className: "canvas-cut-confirm",
+                                        title: `删除整轨 ${name}？`,
+                                        content: `将从时间线移除 ${edits.length} 个片段，素材库中的文件会保留。`,
+                                        okText: "删除整轨",
+                                        okButtonProps: { danger: true },
+                                        cancelText: "取消",
+                                        onOk: () => {
+                                            if (latest.current.cut !== cutDocument.cut) {
+                                                message.warning("时间线已变化，请重新选择轨道");
+                                                return;
+                                            }
+                                            seek(position);
+                                            setMixPreview(null);
+                                            mutateDocument((current) => edits.reduce(editCanvasCutDocument, current));
+                                        },
+                                    })
+                                }
+                                onDetach={(clip, start) => {
+                                    if ((clip.speed ?? 1) !== 1 || clip.fadeInMs || clip.fadeOutMs || clip.matchLoudness || clip.softenJoin) {
+                                        message.warning("请先恢复原速并关闭片段音效，再提取原声");
+                                        return;
+                                    }
+                                    void runTask("正在读取原声…", async (signal) => {
+                                        try {
+                                            await cutWaveform(clip.asset, storageKey);
+                                        } catch {
+                                            throw new Error("无法读取视频原声，请确认视频包含可解码的音轨");
+                                        }
+                                        signal.throwIfAborted();
+                                        if (latest.current.cut !== cutDocument.cut) throw new Error("时间线已变化，请重新提取");
+                                        const id = crypto.randomUUID();
+                                        const track = Math.max(0, cutDocument.cut.music?.track ?? 0, ...(cutDocument.cut.audioLayers ?? []).map(cutLayerTrack)) + 1;
+                                        const layer = { id, role: "ambience" as const, track, asset: clip.asset, volume: clip.volume, startMs: start, inMs: clip.inMs, outMs: clip.outMs };
+                                        const next = editCanvasCutDocument(cutDocument, { type: "audioLayer", layer });
+                                        if (next === cutDocument) throw new Error("原声片段过短，无法提取");
+                                        mutateDocument((current) => (current.cut === cutDocument.cut ? editCanvasCutDocument({ ...current, cut: next.cut }, { type: "volume", id: clip.id, value: 0 }) : current));
+                                        seek(start);
+                                        setSelectedTimelineItem({ kind: "audio", id });
+                                    });
+                                }}
+                                onSourceAudio={(time, id) => {
+                                    seek(time);
+                                    setSelectedTimelineItem({ kind: "source", id });
                                     setSettingsTab("clip");
                                     setPanel("settings");
                                 }}
@@ -2480,23 +2715,50 @@ export function CanvasCutDesk({ nodeId, nodeTitle, canvasId, initialDocument, no
                     <p>浏览器内离线 Whisper Tiny 英语模型，首次使用需读取约 39 MB 模型，不提交音频到在线语音服务。</p>
                     {!!cutDocument.cut.captions?.length && <p>生成的新字幕会替换当前字幕轨。</p>}
                 </AppModal>
-                {onAskAgent && (
-                    <form
-                        className="canvas-cut-ai"
-                        onSubmit={(event) => {
-                            event.preventDefault();
-                            const text = aiPrompt.trim();
-                            if (!text) return;
-                            onAskAgent(text);
-                            setAiPrompt("");
+                {request && !busy && (
+                    <AppModal
+                        open
+                        centered
+                        title="确认剪辑操作"
+                        width={420}
+                        getContainer={() => deskRef.current ?? document.body}
+                        okText="执行"
+                        cancelText="取消"
+                        okButtonProps={{
+                            disabled: disabled || !duration || !Object.hasOwn(requestLabels, request.operation) || (["separate", "smartSplit", "roughCut"].includes(request.operation) && (!requestedClip || requestedClip.asset.kind === "image")),
+                        }}
+                        onCancel={() => settleRequest(request, "cancelled")}
+                        onOk={() => {
+                            if (pending.current || executing.current) return;
+                            executing.current = request;
+                            switch (request.operation) {
+                                case "exportAudio":
+                                    exportAudio();
+                                    break;
+                                case "exportVideo":
+                                    exportCut();
+                                    break;
+                                case "separate":
+                                    separateActiveClipAudio();
+                                    break;
+                                case "transcribe":
+                                    startSubtitleGeneration(cutDocument.captionLanguage);
+                                    break;
+                                case "mix":
+                                    onMix();
+                                    break;
+                                case "roughCut":
+                                    smartRoughCutActiveClip();
+                                    break;
+                                case "smartSplit":
+                                    smartSplitActiveClip();
+                                    break;
+                            }
                         }}
                     >
-                        <Sparkles aria-hidden />
-                        <input aria-label="告诉 AI 你想怎么剪" placeholder="告诉我你想怎么剪？" value={aiPrompt} onChange={(event) => setAiPrompt(event.target.value)} />
-                        <button type="submit" aria-label="发送给 AI" disabled={!aiPrompt.trim()}>
-                            <ArrowRight aria-hidden />
-                        </button>
-                    </form>
+                        {Object.hasOwn(requestLabels, request.operation) ? requestLabels[request.operation] : "不支持此操作"}
+                        {request.clipId && <p>{requestedClip?.asset.name ?? "目标片段或剪辑范围已变化，请取消并重新选择"}</p>}
+                    </AppModal>
                 )}
             </div>
         </ConfigProvider>,

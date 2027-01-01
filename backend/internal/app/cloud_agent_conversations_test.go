@@ -20,6 +20,34 @@ func finishConversationTestRun(t *testing.T, db *gorm.DB, runID string) {
 	}
 }
 
+func TestCloudAgentStandaloneHistory(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
+	req := agentTestRequest()
+	req.Standalone = true
+	if err := validateCloudAgentRequest(&req); err == nil {
+		t.Fatal("独立聊天不能绑定画布")
+	}
+	req.CanvasID, req.ContextScope = "", nil
+	root, err := s.CreateCloudAgentRun("user", req, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishConversationTestRun(t, db, root.ID)
+	req.IdempotencyKey = "standalone-next-turn"
+	req.Standalone = false
+	if _, err := s.CreateCloudAgentRun("user", req, root.ID); err == nil {
+		t.Fatal("续轮不能退出独立聊天")
+	}
+	req.Standalone = true
+	if _, err := s.CreateCloudAgentRun("user", req, root.ID); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.CloudAgentConversationRuns("user", root.ID, "", 10)
+	if err != nil || len(page.Items) != 2 || !page.Items[0].Standalone || !page.Items[1].Standalone {
+		t.Fatalf("历史丢失独立聊天标记: %+v %v", page, err)
+	}
+}
+
 func TestCloudAgentConversationHistoryRestoresTurnsAndOwnership(t *testing.T) {
 	s, db, root := reliableAgentRoot(t)
 	finishConversationTestRun(t, db, root.ID)
@@ -117,6 +145,32 @@ func TestCloudAgentConversationDirectoryKeysetAndValidation(t *testing.T) {
 		if _, err := s.CloudAgentConversations("user", args.canvas, args.cursor, args.limit); err == nil {
 			t.Fatalf("invalid directory input accepted: %+v", args)
 		}
+	}
+}
+
+func TestCloudAgentAccountDirectory(t *testing.T) {
+	s, db, root := reliableAgentRoot(t)
+	free, err := s.CreateCloudAgentRun("user", unboundAgentTestRequest("parallel-chat"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.CloudAgentExecution{ID: "foreign", UserID: "other", ConversationID: "foreign", Status: "running"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.AccountAgentConversations("user", "", 1)
+	if err != nil || len(first.Items) != 1 || first.NextCursor == "" {
+		t.Fatalf("首页异常: %+v %v", first, err)
+	}
+	last, err := s.AccountAgentConversations("user", first.NextCursor, 1)
+	if err != nil || len(last.Items) != 1 || last.NextCursor != "" {
+		t.Fatalf("末页异常: %+v %v", last, err)
+	}
+	seen := map[string]bool{first.Items[0].ID: true, last.Items[0].ID: true}
+	if !seen[root.ID] || !seen[free.ID] {
+		t.Fatalf("目录缺失或串账号: %v", seen)
+	}
+	if _, err := s.AccountAgentConversations("", "", 1); err == nil {
+		t.Fatal("不允许匿名读取")
 	}
 }
 

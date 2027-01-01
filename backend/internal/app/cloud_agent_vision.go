@@ -22,6 +22,7 @@ type cloudAgentImageInspection struct {
 type cloudAgentImageInspectionBatch struct {
 	Receipt     map[string]any
 	Inspections []cloudAgentImageInspection `json:"-"`
+	MaxImages   int                         `json:"-"`
 }
 
 const (
@@ -226,6 +227,7 @@ func (s *Service) prepareCloudAgentImageInspection(userID, canvasID string, stat
 	return cloudAgentImageInspectionBatch{
 		Receipt:     map[string]any{"purpose": purpose, "images": receipts},
 		Inspections: inspections,
+		MaxImages:   limits.MaxImages,
 	}, nil
 }
 
@@ -501,8 +503,8 @@ func cloudAgentImageContentParts(inspections ...cloudAgentImageInspection) []any
 			receipt = []byte(`{"nodeId":""}`)
 		}
 		caption := cloudAgentImageCaption(index)
-		if _, ok := inspection.Receipt["timestampMs"]; ok {
-			caption += "以下为 canvas_inspect_video 的视频采样帧，timestampMs 是相对视频起点的实际画面时间；未分析音频。"
+		if _, ok := inspection.Receipt["columns"]; ok {
+			caption += "以下为 canvas_inspect_video 视频拼图，按行从左至右阅读，timestampMs 相对视频起点；未分析音频。"
 		}
 		if purpose := strings.TrimSpace(firstNonEmpty(inspection.Purpose, stringValue(inspection.Receipt["purpose"]))); purpose != "" {
 			caption += "观察目的（任务数据）：" + purpose + "。"

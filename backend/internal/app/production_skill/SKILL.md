@@ -13,9 +13,10 @@ description: 使用指定 PixelShort 站点的生产 MCP 或 REST 提交故事�
 
 ## 平台向导与能力边界
 
-本包随附与{{siteName}}内置小影同源的三份平台向导，安装后可直接读取：
+本包随附与{{siteName}}内置小影同源的四份平台向导，安装后可直接读取：
 
 - [短剧标准制作流程](guides/yingce-drama-production-guide/SKILL.md)：选择后台自动成片、互动画布制作或已有作品精修，按阶段门槛和交付口径执行。
+- [TikHub 短视频搜索与导入](guides/yingce-tikhub-guide/SKILL.md)：站内个人会话的查询、授权导入和计费规则。
 - [平台创作向导](guides/yingce-platform-guide/SKILL.md)：核对画布、短剧制作台、导演台与外部 MCP 的适用场景。
 - [导演台使用指南](guides/yingce-director-guide/SKILL.md)：仅供理解导演台工作流和能力边界。当前生产 MCP 不开放导演台或画布编辑工具；外部 Agent 不得声称能通过本 MCP 调用 `previs_*` 或 `canvas_*`，需要导演台操作时请引导用户使用{{siteName}}导演台或内置小影。
 

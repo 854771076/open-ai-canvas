@@ -35,6 +35,8 @@ export async function driveBrowserAgent(io: BrowserAgentLoopIO, signal: AbortSig
             const error = cause as { status?: number; reason?: string };
             if (error.status !== 409 || error.reason === "browser_protocol_mismatch") io.failure(method, error, state?.epoch || 0, stepId);
             if (error.status === 401 || error.status === 403 || error.status === 404 || error.reason === "browser_protocol_mismatch") return;
+            // 多端同时发现时只有一个能领取。退出本轮，让宿主在租约过期后重新发现。
+            if (method === "claim" && error.status === 409) return;
             // A lost response is reconciled from state after reclaiming, never with a new step ID.
             state = undefined;
             await io.wait(Math.min(30_000, 1_000 * 2 ** Math.min(failures++, 5)));

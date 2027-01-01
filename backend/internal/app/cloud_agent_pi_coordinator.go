@@ -561,6 +561,11 @@ func (s *Service) completeCloudAgentPiRun(userID, runID string) error {
 				cloudAgentDropInterjections(runID, "本轮已达到模型调用上限", &state)
 			}
 
+			if cloudAgentRequirePlan(current, &state, true) || cloudAgentContinueGoal(current, &state, true) {
+				resumed = current.Status == "running"
+				return cloudAgentSave(current, &state)
+			}
+
 			// 模型只回正文就停下、清单仍有未完成项（例如回复“准备提交生成…”却没发出调用）：
 			// 与旧执行循环相同，用 pending_plan 催办一次，由模型执行、更新清单或说明阻塞。
 			if pending := cloudAgentPendingPlanItems(state.Plan); len(pending) > 0 && !state.ActionNudged && !cloudAgentStepBudgetExhausted(&state) {

@@ -62,7 +62,7 @@ func TestCloudAgentVideoSourceValidationOnlyChecksRetainedFrames(t *testing.T) {
 					t.Fatalf("请求未仅引用新图片: %#v", refs)
 				}
 			}
-			if cloudAgentCanonicalImageCount(messages) != 2+count {
+			if cloudAgentCanonicalImageCount(messages) != 1+count {
 				t.Fatal("请求裁剪修改了调用方的完整历史")
 			}
 		})

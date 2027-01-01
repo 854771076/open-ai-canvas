@@ -37,6 +37,7 @@ func TestPlatformGuidesAreAutoAvailableToCanvasAgent(t *testing.T) {
 		model.PlatformGuideSkillID:        "SKILL.md",
 		model.DramaProductionGuideSkillID: "SKILL.md",
 		model.DirectorGuideSkillID:        "SKILL.md",
+		model.TikHubGuideSkillID:          "SKILL.md",
 	} {
 		result, err := cloudAgentReadTool(nil, "user", state, skillFeedbackCall(id, path), s)
 		if err != nil {
@@ -100,6 +101,15 @@ func TestCanvasCutGuideAutoAvailableAndSearchableForCanvasAgent(t *testing.T) {
 	}
 }
 
+func requireTikHubInstalled(t *testing.T, s *Service, userID string) {
+	t.Helper()
+	// 直接读安装记录，避免 SkillDetail 的补装逻辑掩盖连接创建时漏装。
+	row, err := s.repo.UserSkillState(userID, model.TikHubGuideSkillID)
+	if err != nil || row == nil || !row.Added || row.AgentMode != model.UserSkillAgentModeAuto || row.InstalledVersionID == "" {
+		t.Fatalf("MCP 未自动安装 TikHub 向导: %+v %v", row, err)
+	}
+}
+
 func TestNewMCPConnectionInstallsUsageGuideSkill(t *testing.T) {
 	remote := newAgentMCPTestServer(t)
 	s, _, _, _ := creationTestService(t)
@@ -111,6 +121,7 @@ func TestNewMCPConnectionInstallsUsageGuideSkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	requireTikHubInstalled(t, s, actor.ID)
 	detail, err := s.SkillDetail("user", model.MCPUsageGuideSkillID)
 	if err != nil || !detail.IsAdded || detail.AgentMode != model.UserSkillAgentModeAuto {
 		t.Fatalf("new MCP connection did not install the usage guide in auto mode: %#v, %v", detail, err)
@@ -163,6 +174,7 @@ func TestNewPlatformMCPConnectionInstallsGuideForGrantedUsers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	requireTikHubInstalled(t, s, "other")
 	granted, err := s.SkillDetail("other", model.MCPUsageGuideSkillID)
 	if err != nil || !granted.IsAdded {
 		t.Fatalf("granted user did not receive the MCP guide: %#v, %v", granted, err)

@@ -1,4 +1,7 @@
 [
+  "social_search_videos",
+  "social_resolve_video",
+  "social_import_video",
   "memory_search",
   "mcp_list_tools",
   "mcp_call_tool",

@@ -107,20 +107,27 @@ func (e *cloudAgentReadLoopError) Error() string {
 }
 
 type cloudAgentApproval struct {
-	SourceChoices []cloudAgentMediaSourceChoice `json:"sourceChoices,omitempty"`
-	Prepared      *cloudAgentPreparedMedia      `json:"prepared,omitempty"`
-	ModelName     string                        `json:"modelName,omitempty"`
-	ID            string                        `json:"approvalId"`
-	Call          cloudAgentCall                `json:"call"`
-	CallHash      string                        `json:"callHash,omitempty"`
-	Preview       cloudAgentApprovalPreview     `json:"preview"`
-	Decision      string                        `json:"decision,omitempty"`
-	Reason        string                        `json:"reason,omitempty"`
+	TikHubQuote     *socialQuote                  `json:"tikHubQuote,omitempty"`
+	TikHubStarted   bool                          `json:"tikHubStarted,omitempty"`
+	TikHubStartedAt time.Time                     `json:"tikHubStartedAt,omitzero"`
+	SourceChoices   []cloudAgentMediaSourceChoice `json:"sourceChoices,omitempty"`
+	Prepared        *cloudAgentPreparedMedia      `json:"prepared,omitempty"`
+	ModelName       string                        `json:"modelName,omitempty"`
+	ID              string                        `json:"approvalId"`
+	Call            cloudAgentCall                `json:"call"`
+	CallHash        string                        `json:"callHash,omitempty"`
+	Preview         cloudAgentApprovalPreview     `json:"preview"`
+	Decision        string                        `json:"decision,omitempty"`
+	Reason          string                        `json:"reason,omitempty"`
 }
 
 type cloudAgentRuntime struct {
+	Goal               cloudAgentGoalProgress       `json:"goal,omitzero"`
+	SocialKeys         []string                     `json:"socialKeys,omitempty"`
 	ProductionDefaults *contract.ProductionDefaults `json:"productionDefaults,omitempty"`
 	Browser            *browserAgentRuntime         `json:"browser,omitempty"`
+	// 外部 MCP 复用自动执行预算，但来源仍须按客户端授权流程确认。
+	RequireMediaSourceChoice bool `json:"-"`
 	// 只由用户审批写入；模型省略或更换来源不能解除当前调用的绑定，空值表示明确独立创作。
 	MediaSourceBindings map[string]cloudAgentMediaSourceBinding `json:"mediaSourceBindings,omitempty"`
 	RuntimeRunID        string                                  `json:"-"`
@@ -279,9 +286,20 @@ func (s *Service) ensureCloudAgentExecution(task *model.Task, initial cloudAgent
 	// fail its first checkpoint with "Agent runtime task history is invalid".
 	state := cloudAgentRuntime{Request: initial.Request, Policy: initial.Policy, ParentID: initial.ParentID, Fingerprint: initial.Fingerprint, CreativeAnchor: initial.CreativeAnchor, TextHistory: input.TextHistory, Skills: initial.Skills, SkillVersions: initial.SkillVersions, SkillHints: initial.SkillHints, Memory: initial.Memory, Profile: initial.Profile, Canonical: canonical, ActiveTaskID: "", TaskIDs: []string{task.ID}, Step: 0, Decisions: map[string]string{}, CatalogRevision: initial.CatalogRevision, Plan: initial.Plan, ConfirmationRounds: initial.ConfirmationRounds, ConfirmationFingerprints: append([]string(nil), initial.ConfirmationFingerprints...), PendingConfirmationFingerprint: "", Events: []CloudAgentEvent{}, StepLimits: limits}
 	state.ProductionDefaults = initial.ProductionDefaults
+	state.Goal = initial.Goal
+	state.Step, state.Generations, state.VideoSeconds = initial.GoalStep, initial.GoalGenerations, initial.GoalVideoSeconds
+	if state.Goal.Cancelled {
+		state.Plan = nil
+		state.event(task.ID, "run_cancelled", map[string]any{"source": "user_request", "text": "已取消整个目标"})
+		run := &model.CloudAgentExecution{ID: task.ID, UserID: task.UserID, Status: "cancelled", Revision: 1, CreatedAt: task.CreatedAt, UpdatedAt: time.Now()}
+		if err := cloudAgentSave(run, &state); err != nil {
+			return err
+		}
+		return s.repo.EnsureCloudAgent(run)
+	}
 	if !carrier {
 		state.ActiveTaskID = task.ID
-		state.Step = 1
+		state.Step++
 	}
 	if len(initial.Skills) > 0 {
 		skillIDs := make([]string, 0, len(initial.Skills))

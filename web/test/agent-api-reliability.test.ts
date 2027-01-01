@@ -149,6 +149,13 @@ describe("Agent SSE recovery", () => {
         expect(headers).toEqual([undefined, "0"]);
     });
 
+    it("同一运行状态下仍转发浏览器租约连接变化", async () => {
+        globalThis.fetch = (async () => stream(snapshot("running", { runtimeConnection: "disconnected" }) + snapshot("running", { runtimeConnection: "connected" }) + snapshot("completed"))) as typeof fetch;
+        const result = observe();
+        await result.done;
+        expect(result.events.filter((e) => e.type === "run_status").map((e) => e.payload.runtimeConnection)).toEqual(["disconnected", "connected", undefined]);
+    });
+
     it("waits for durable cleanup after a terminal status", async () => {
         let requests = 0;
         globalThis.fetch = (async () => stream(snapshot("cancelled", { cleanupPending: ++requests === 1 }))) as typeof fetch;
@@ -195,7 +202,7 @@ describe("Agent SSE recovery", () => {
         globalThis.fetch = (async (_url, init) => {
             requests++;
             if (requests === 1) return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted", "AbortError")), { once: true }));
-            return stream(snapshot("completed"));
+            return stream(snapshot("completed", { goalMode: true, goalVerified: true }));
         }) as typeof fetch;
         const result = observe({ timeoutMs: 10 });
         await expect(result.done).resolves.toBeUndefined();
@@ -203,6 +210,7 @@ describe("Agent SSE recovery", () => {
         expect(result.statuses).toContain("reconnecting");
         expect(result.statuses.at(-1)).toBe("connected");
         expect(result.events.filter((item) => item.type === "run_status").map((item) => item.payload.status)).toEqual(["completed"]);
+        expect(result.events.find((item) => item.type === "run_status")?.payload).toMatchObject({ goalMode: true, goalVerified: true });
     });
 
     it("unsubscribe aborts the live reader without reporting a run failure", async () => {

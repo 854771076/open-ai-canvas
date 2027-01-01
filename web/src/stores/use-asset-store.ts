@@ -15,7 +15,7 @@ import { cleanupUnusedMedia, collectMediaStorageKeys, resolveMediaUrl } from "@/
 import { flushGenerationAssetStorageLocks, insertOrReturnGenerationAsset, withGenerationArtifactCommitLock, withGenerationAssetStorageLock } from "@/services/generation-asset-repository";
 import { CANVAS_STORE_KEY, commitPendingCanvasStorePersistenceLocked, pendingCanvasStorePersistence, withCanvasStorePersistenceLock } from "@/stores/canvas/use-canvas-store";
 
-export type AssetKind = "text" | "image" | "video" | "audio" | "model" | "entity";
+export type AssetKind = "text" | "image" | "video" | "audio" | "model" | "file" | "entity";
 export type { AssetCategory } from "@/lib/asset-category";
 export type AssetStatus = "draft" | "review" | "confirmed" | "archived";
 export type TextAsset = AssetBase<"text"> & { data: { content: string } };
@@ -35,13 +35,15 @@ export type EntityAsset = AssetBase<"entity"> & {
         voiceStatus?: string;
     };
 };
-export type Asset = TextAsset | ImageAsset | VideoAsset | AudioAsset | ModelAsset | EntityAsset;
+export type FileAsset = AssetBase<"file"> & { data: ModelAsset["data"] };
+export type Asset = TextAsset | ImageAsset | VideoAsset | AudioAsset | ModelAsset | FileAsset | EntityAsset;
 export type NewAsset =
     | Omit<TextAsset, "id" | "createdAt" | "updatedAt">
     | Omit<ImageAsset, "id" | "createdAt" | "updatedAt">
     | Omit<VideoAsset, "id" | "createdAt" | "updatedAt">
     | Omit<AudioAsset, "id" | "createdAt" | "updatedAt">
     | Omit<ModelAsset, "id" | "createdAt" | "updatedAt">
+    | Omit<FileAsset, "id" | "createdAt" | "updatedAt">
     | Omit<EntityAsset, "id" | "createdAt" | "updatedAt">;
 
 export type ArkCertificationKind = "real" | "virtual" | "ip";
@@ -309,7 +311,7 @@ async function normalizePersistedAsset(asset: Asset): Promise<Asset> {
     const resourceId = resourceIdFromStorageKey(storageKey);
     if (resourceId) {
         const url = resourceFileUrl(resourceId);
-        if (asset.kind === "video" || asset.kind === "audio" || asset.kind === "model") return { ...asset, data: { ...asset.data, url } } as Asset;
+        if (asset.kind === "video" || asset.kind === "audio" || asset.kind === "model" || asset.kind === "file") return { ...asset, data: { ...asset.data, url } } as Asset;
         if (asset.kind === "image") return { ...asset, coverUrl: asset.coverUrl.startsWith("blob:") ? url : asset.coverUrl, data: { ...asset.data, dataUrl: url } };
     }
 
@@ -317,7 +319,7 @@ async function normalizePersistedAsset(asset: Asset): Promise<Asset> {
     // 但只在确有本地 key 时读取，不让远程资源重新走逐条网络查询。
     if (asset.kind === "video" && storageKey) return { ...asset, data: { ...asset.data, url: await resolveMediaUrl(storageKey, asset.data.url) } };
     if (asset.kind === "audio" && storageKey) return { ...asset, data: { ...asset.data, url: await resolveMediaUrl(storageKey, asset.data.url) } };
-    if (asset.kind === "model" && storageKey) return { ...asset, data: { ...asset.data, url: await resolveMediaUrl(storageKey, asset.data.url) } };
+    if ((asset.kind === "model" || asset.kind === "file") && storageKey) return { ...asset, data: { ...asset.data, url: await resolveMediaUrl(storageKey, asset.data.url) } };
     if (asset.kind !== "image") return asset;
     if (storageKey) {
         return {

@@ -7,7 +7,7 @@ import { resolveMediaUrl } from "@/services/file-storage";
 import type { Asset, AssetKind } from "@/stores/use-asset-store";
 
 export function personalAssetIcon(kind: AssetKind) {
-    return { audio: AudioLines, video: Video, image: ImageIcon, text: FileText, model: Box, entity: UserRound }[kind];
+    return { audio: AudioLines, video: Video, image: ImageIcon, text: FileText, model: Box, file: FileText, entity: UserRound }[kind];
 }
 
 function PlayablePreview({ asset }: { asset: Extract<Asset, { kind: "audio" | "video" }> }) {
@@ -51,7 +51,7 @@ export function CanvasWorkspacePersonalAssetPreview({ asset, onClose }: { asset:
             ) : null}
             {asset?.kind === "video" || asset?.kind === "audio" ? <PlayablePreview key={asset.id} asset={asset} /> : null}
             {asset?.kind === "text" ? <pre className="max-h-[65vh] overflow-auto whitespace-pre-wrap break-words">{asset.data.content || "暂无内容"}</pre> : null}
-            {asset?.kind === "model" ? <p>此文件暂不支持在线预览，请在素材库中查看。</p> : null}
+            {asset?.kind === "model" || asset?.kind === "file" ? <p>此文件暂不支持在线预览，请在素材库中查看。</p> : null}
         </Modal>
     );
 }

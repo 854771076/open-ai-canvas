@@ -13,6 +13,29 @@ const state = (kind: BrowserAgentState["nextAction"]["kind"], stepId?: string): 
 });
 
 describe("browser orchestration", () => {
+    test("领取冲突交回宿主重新发现，不持续争抢有效租约", async () => {
+        const methods: string[] = [];
+        const controller = new AbortController();
+        const waits: number[] = [];
+        await driveBrowserAgent(
+            {
+                request: async (method) => {
+                    methods.push(method);
+                    throw { status: 409 };
+                },
+                wait: async (ms) => {
+                    waits.push(ms);
+                    controller.abort();
+                },
+                failure: () => {
+                    throw new Error("正常竞争不应报告故障");
+                },
+            },
+            controller.signal,
+        );
+        expect(methods).toEqual(["claim"]);
+        expect(waits).toEqual([]);
+    });
     test("lost step ACK reconciles accepted work without inventing a new step", async () => {
         const requests: Array<[string, string | undefined]> = [];
         const replies = [state("model", "run:browser:0"), new Error("network"), state("wait_task"), state("tool", "run:browser:1"), state("done")];

@@ -51,6 +51,9 @@ export const AGENT_TOOL_NAMES = [
     "image_layer_split",
     "image_text_detect",
     "mcp_call_tool",
+    "social_search_videos",
+    "social_resolve_video",
+    "social_import_video",
     "mcp_list_tools",
     "media_batch_control",
     "memory_search",
@@ -73,6 +76,9 @@ export type AgentToolMetadataEntry = {
 };
 
 export const AGENT_TOOL_METADATA: Record<string, AgentToolMetadataEntry> = {
+    social_search_videos: { summary: ({ pending }) => (pending ? "准备搜索短视频" : "短视频搜索已完成"), failureMessage: "短视频搜索未完成" },
+    social_resolve_video: { summary: ({ pending }) => (pending ? "准备查询视频资料" : "已读取视频资料"), failureMessage: "视频资料查询未完成" },
+    social_import_video: { summary: ({ pending }) => (pending ? "准备导入短视频" : "视频已保存到个人资源库"), failureMessage: "短视频导入未完成" },
     workspace_form_action: { summary: ({ pending }) => (pending ? "准备操作页面控件" : "页面操作已获准"), failureMessage: "页面操作未获准" },
     workspace_page_control: { summary: ({ pending }) => (pending ? "定位页面控件" : "已请求操作当前页面"), failureMessage: "页面操作失败" },
     drama_model_list: { summary: ({ pending }) => (pending ? "查询作品可用模型" : "已读取作品模型目录"), failureMessage: "读取作品模型目录失败" },
@@ -224,6 +230,7 @@ function toolArguments(detail?: unknown) {
  * 未登记的工具落 `other`（"其他操作"）：兜底不能让任何工具看起来像在写画布。
  */
 export function agentToolCategory(toolName: string, detail?: unknown): AgentToolCategory {
+    if (toolName === "social_import_video") return "operate";
     if (["workspace_read", "admin_channel_read", "drama_model_list", "drama_chapter_read"].includes(toolName)) return "read";
     if (["workspace_open", "workspace_page_control", "workspace_form_action", "admin_channel_update"].includes(toolName)) return "operate";
     if (toolName === "workspace_canvas_create") return "create";
@@ -250,6 +257,9 @@ export function isAgentCanvasReadTool(toolName: string): boolean {
 }
 
 export function agentToolCategoryLabel(toolName: string, category: AgentToolCategory): string {
+    if (toolName === "social_import_video") return "导入视频";
+    if (toolName === "social_search_videos") return "搜索视频";
+    if (toolName === "social_resolve_video") return "查询视频";
     if (toolName === "workspace_open") return "打开页面";
     if (toolName === "workspace_page_control" || toolName === "workspace_form_action") return "操作页面";
     if (toolName === "workspace_canvas_create") return "新建画布";

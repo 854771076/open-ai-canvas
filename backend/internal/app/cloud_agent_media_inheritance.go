@@ -34,7 +34,7 @@ func cloudAgentMediaSourceBindingKey(state *cloudAgentRuntime, call cloudAgentCa
 	return fmt.Sprintf("%d:%d:%s", state.Step, state.CallIndex, call.ID)
 }
 
-// 焦点和提示词不能证明修改对象；存在可继承版本时，省略来源必须进入用户确认。
+// 焦点、提示词和参考素材都不能作为版本继承的依据。
 func (s *Service) resolveCloudAgentMediaSource(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, a *cloudAgentMediaArgs) error {
 	// 显式处理源是媒体引用，不代表请求继承其他成品的生成版本。
 	if a.Operation != "" && a.InheritFromNodeID == "" {
@@ -84,6 +84,10 @@ func (s *Service) resolveCloudAgentMediaSource(run *model.CloudAgentExecution, s
 		if state.CallIndex >= 0 && state.CallIndex < len(state.Calls) && state.Calls[state.CallIndex].Function.Name == "generate_media_batch" {
 			return nil
 		}
+	}
+	// 已确认的选择和草稿来源优先；全权执行未指定来源时默认独立新建。
+	if state.Request.PermissionMode == "auto" && !state.RequireMediaSourceChoice {
+		return nil
 	}
 	choices := []cloudAgentMediaSourceChoice{{Label: "独立新建，不继承已有版本"}}
 	for _, node := range creationMaps(doc["nodes"]) {

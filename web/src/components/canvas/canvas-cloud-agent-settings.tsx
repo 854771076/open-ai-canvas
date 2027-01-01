@@ -183,7 +183,7 @@ function SettingsHome({ props, theme, onOpen }: { props: AgentSettingsProps; the
                     })}
                 </div>
                 <p className="mt-2 text-xs leading-5" style={{ color: theme.node.muted }}>
-                    默认逐项审批。全权执行会直接修改画布、提交图片/视频等收费生成并执行跨业务写入，不再逐项弹窗；仍受本轮积分、生成次数、视频时长预算和服务端校验约束。
+                    首次使用默认全权执行，可直接写入画布、修改短剧等业务数据，并在预算内提交单条或批量收费任务。外部 MCP 仍按连接授权。
                 </p>
             </section>
             <section>

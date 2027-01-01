@@ -1,19 +1,34 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { App, Button, Modal, Progress } from "antd";
 import { useTranslation } from "react-i18next";
 import { StatusBadge } from "@/components/ui/base/badges";
-import { FileImage, UploadCloud, X } from "lucide-react";
+import { FileIcon, UploadCloud, X } from "lucide-react";
+import { assetUploadKind, uploadAssetMedia } from "./asset-upload";
 
 import { ASSET_ASSIGNABLE_CATEGORY_OPTIONS, type AssetCategory } from "@/lib/asset-category";
 import { uploadImage } from "@/services/image-storage";
 import { localSavedRemotePendingMessage, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
-import type { AssetFolder } from "@/services/api/user-data";
+import { AssetFolderField, type CreateFolder } from "./asset-folder-field";
 import { Select } from "@/components/ui/base/select";
 
 type BatchItem = { id: string; file: File; status: "queued" | "uploading" | "done" | "error"; error?: string; percent?: number };
 
-export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose, onComplete }: { open: boolean; defaultFolderId: string; folders: AssetFolder[]; onClose: () => void; onComplete: () => Promise<void> }) {
+export function AssetBatchUploadModal({
+    open,
+    defaultFolderId,
+    folderOptions,
+    onCreateFolder,
+    onClose,
+    onComplete,
+}: {
+    open: boolean;
+    defaultFolderId: string;
+    folderOptions: { label: string; value: string }[];
+    onCreateFolder: CreateFolder;
+    onClose: () => void;
+    onComplete: () => Promise<void>;
+}) {
     const { message } = App.useApp();
     const { t } = useTranslation();
     const addAsset = useAssetStore((state) => state.addAsset);
@@ -29,7 +44,6 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
     const doneCount = items.filter((item) => item.status === "done").length;
     const failedItems = items.filter((item) => item.status === "error");
     const hasFiles = items.length > 0;
-    const folderOptions = useMemo(() => [{ label: t("library.assets.uncategorized"), value: "" }, ...folders.map((folder) => ({ label: folder.name, value: folder.id }))], [folders, t]);
 
     const resetBatch = useCallback(() => {
         setItems([]);
@@ -50,12 +64,7 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
 
     const chooseFiles = (files: File[]) => {
         if (uploadingRef.current) return;
-        const images = files.filter((file) => file.type.startsWith("image/"));
-        if (!images.length) {
-            message.warning(t("library.assets.batch.chooseImages"));
-            return;
-        }
-        setItems((current) => [...current, ...images.map((file) => ({ id: `${file.name}-${file.lastModified}-${Math.random()}`, file, status: "queued" as const }))]);
+        setItems((current) => [...current, ...files.map((file) => ({ id: `${file.name}-${file.lastModified}-${Math.random()}`, file, status: "queued" as const }))]);
     };
 
     const uploadBatch = async () => {
@@ -71,22 +80,24 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
                 const item = pending[cursor++];
                 setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, status: "uploading", percent: 10, error: undefined } : entry)));
                 try {
-                    // uploadImage 已从本地文件读取尺寸，不再回读远端地址。
-                    const uploaded = await uploadImage(item.file, (loaded, total) => {
+                    const onProgress = (loaded: number, total: number) => {
                         const percent = total > 0 ? Math.min(95, Math.max(10, Math.round((loaded / total) * 95))) : 10;
                         setItems((current) => current.map((entry) => (entry.id === item.id && entry.status === "uploading" ? { ...entry, percent } : entry)));
-                    });
-                    addAsset({
-                        kind: "image",
-                        title: item.file.name.replace(/\.[^.]+$/, ""),
+                    };
+                    const base = {
+                        title: item.file.name.replace(/\.[^.]+$/, "") || item.file.name,
                         category,
                         folderId: folderId || undefined,
-                        coverUrl: uploaded.url,
                         tags,
                         source: "批量上传",
                         metadata: { source: "manual-batch" },
-                        data: { dataUrl: uploaded.url, storageKey: uploaded.storageKey, width: uploaded.width, height: uploaded.height, bytes: uploaded.bytes, mimeType: uploaded.mimeType },
-                    });
+                    };
+                    if (assetUploadKind(item.file) === "image") {
+                        const uploaded = await uploadImage(item.file, onProgress);
+                        addAsset({ ...base, kind: "image", coverUrl: uploaded.url, data: { dataUrl: uploaded.url, storageKey: uploaded.storageKey, width: uploaded.width, height: uploaded.height, bytes: uploaded.bytes, mimeType: uploaded.mimeType } });
+                    } else {
+                        addAsset({ ...base, ...(await uploadAssetMedia(item.file, onProgress)) });
+                    }
                     setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, status: "done", percent: 100 } : entry)));
                     succeeded++;
                 } catch (error) {
@@ -132,7 +143,7 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
     return (
         <Modal className="library-modal library-batch-upload-modal" title={t("library.assets.batch.title")} open={open} onCancel={close} footer={null} destroyOnHidden>
             <div className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-2">
                     <label className="text-xs font-medium text-foreground/65">
                         {t("library.assets.batch.category")}
                         <Select
@@ -145,19 +156,11 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
                             }}
                         />
                     </label>
-                    <label className="text-xs font-medium text-foreground/65">
-                        {t("library.assets.batch.folder")}
-                        <Select
-                            className="mt-1 w-full"
-                            value={folderId}
-                            options={folderOptions}
-                            disabled={uploading}
-                            onChange={(value) => {
-                                if (!uploadingRef.current) setFolderId(value);
-                            }}
-                        />
-                    </label>
-                    <label className="text-xs font-medium text-foreground/65">
+                    <div className="min-w-0 text-xs font-medium text-foreground/65">
+                        <div className="mb-1">{t("library.assets.batch.folder")}</div>
+                        <AssetFolderField value={folderId} options={folderOptions} disabled={uploading} onChange={setFolderId} onCreate={onCreateFolder} />
+                    </div>
+                    <label className="text-xs font-medium text-foreground/65 sm:col-span-2">
                         {t("library.assets.batch.tags")}
                         <Select
                             mode="tags"
@@ -204,7 +207,6 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
                     ref={inputRef}
                     type="file"
                     hidden
-                    accept="image/*"
                     multiple
                     disabled={uploading}
                     onChange={(event) => {
@@ -223,7 +225,7 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
                         <div className="batch-upload-list">
                             {items.map((item) => (
                                 <div key={item.id} className="batch-upload-item">
-                                    <FileImage className="size-4 shrink-0 text-foreground/45" />
+                                    <FileIcon className="size-4 shrink-0 text-foreground/45" />
                                     <span className="min-w-0 flex-1">
                                         <span className="block truncate" title={item.file.name}>
                                             {item.file.name}

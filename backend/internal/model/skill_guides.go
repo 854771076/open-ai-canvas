@@ -10,6 +10,7 @@ const (
 	DirectorGuideSkillID        = "yingce-director-guide"
 	CanvasCutGuideSkillID       = "yingce-canvas-cut-guide"
 	MCPUsageGuideSkillID        = "yingce-mcp-usage-guide"
+	TikHubGuideSkillID          = "yingce-tikhub-guide"
 	ShortDramaWorkflowSkillID   = "yingce-short-drama-workflow"
 	PlatformGuideOwnerID        = "yingce-system"
 	PlatformGuideSkillSource    = 3
@@ -25,6 +26,7 @@ var PlatformGuideSkillIDs = []string{
 	PlatformGuideSkillID,
 	DramaProductionGuideSkillID,
 	DirectorGuideSkillID,
+	TikHubGuideSkillID,
 }
 
 // OfficialAutoInstallSkillIDs are first-party skills added to every active
@@ -37,6 +39,7 @@ var OfficialAutoInstallSkillIDs = []string{
 	DirectorGuideSkillID,
 	CanvasCutGuideSkillID,
 	MCPUsageGuideSkillID,
+	TikHubGuideSkillID,
 }
 
 // RenderBuiltinBrand fills site-name placeholders without interpreting the

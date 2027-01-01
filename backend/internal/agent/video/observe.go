@@ -18,6 +18,7 @@ import (
 )
 
 const MaxRangeMs int64 = 30_000
+const MaxSamples = 31
 
 type Error struct {
 	Reason  string
@@ -76,7 +77,7 @@ var frameTime = regexp.MustCompile(`\bpts_time:([-+0-9.eE]+)`)
 // 调用方负责超时、并发、下载限额及输出目录的生命周期。
 func Observe(ctx context.Context, ffmpeg, ffprobe, input, output string, startMs int64, endMs *int64, maxFrames int) (Result, error) {
 	var result Result
-	if startMs < 0 || maxFrames < 1 || maxFrames > 16 {
+	if startMs < 0 || maxFrames < 1 || maxFrames > MaxSamples {
 		return result, failure("video_invalid_range", "视频时间范围或帧预算无效")
 	}
 	durationMs, origin, err := probeInfo(ctx, ffprobe, input)
@@ -98,13 +99,19 @@ func Observe(ctx context.Context, ffmpeg, ffprobe, input, output string, startMs
 	if err != nil {
 		return result, err
 	}
-	count := min(maxFrames, len(times), max(2, int(math.Ceil(end-start))+1))
+	steps := int((result.EndMs - startMs + 999) / 1000)
+	count := min(maxFrames, steps+1)
 	selected := make([]float64, 0, count)
 	for i := 0; i < count; i++ {
 		index := 0
-		if count > 1 {
-			// 按时间而非帧序号均匀取样，避免变帧率视频偏向帧密集的时间段。
-			target := times[0] + float64(i)*(times[len(times)-1]-times[0])/float64(count-1)
+		if i > 0 && i == count-1 {
+			index = len(times) - 1
+		} else if i > 0 {
+			// 从请求起点按秒采样，尾帧单独补齐，避免最后一帧偏移导致前面的切点提前。
+			target := origin + start + float64(i)
+			if count <= steps {
+				target = times[0] + float64(i)*(times[len(times)-1]-times[0])/float64(count-1)
+			}
 			index = min(sort.SearchFloat64s(times, target), len(times)-1)
 			if index > 0 && target-times[index-1] <= times[index]-target {
 				index--

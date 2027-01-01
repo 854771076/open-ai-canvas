@@ -30,18 +30,23 @@ func (s *Service) BrowserAgentOnly() bool { return platform.BrowserAgentOnly() }
 // turns reference the previous run, not a mutable in-memory conversation. This
 // reuses transactional billing, worker leases, cancellation and text replay.
 type CloudAgentRequest struct {
+	GoalMode      bool   `json:"goalMode,omitempty"`
+	PlanMode      bool   `json:"planMode,omitempty"`
+	ContinueGoal  bool   `json:"continueGoal,omitempty"`
 	ExecutionMode string `json:"executionMode,omitempty"`
 	// PageContext 是当前页面冻结的业务对象身份；镜头工具只允许在这份上下文内读写。
-	PageContext     *CloudAgentPageContext `json:"pageContext,omitempty"`
-	ReasoningMode   string                 `json:"reasoningMode,omitempty"`
-	ProfileRevision string                 `json:"profileRevision,omitempty"`
-	CanvasID        string                 `json:"canvasId"`
-	Prompt          string                 `json:"prompt"`
-	Model           string                 `json:"model,omitempty"`
-	LogicalModelID  string                 `json:"logicalModelId,omitempty"`
-	ChannelID       string                 `json:"channelId,omitempty"`
-	ChannelModelKey string                 `json:"channelModelKey,omitempty"`
-	PermissionMode  string                 `json:"permissionMode"`
+	PageContext     *CloudAgentPageContext       `json:"pageContext,omitempty"`
+	Standalone      bool                         `json:"standalone,omitempty"`
+	ReasoningMode   string                       `json:"reasoningMode,omitempty"`
+	ProfileRevision string                       `json:"profileRevision,omitempty"`
+	CanvasID        string                       `json:"canvasId"`
+	Prompt          string                       `json:"prompt"`
+	Model           string                       `json:"model,omitempty"`
+	LogicalModelID  string                       `json:"logicalModelId,omitempty"`
+	ChannelID       string                       `json:"channelId,omitempty"`
+	ChannelModelKey string                       `json:"channelModelKey,omitempty"`
+	PermissionMode  string                       `json:"permissionMode"`
+	AccountDefaults *contract.ProductionDefaults `json:"accountDefaults,omitempty"`
 	// PinnedSkillIDs 是用户为对话固定或在本条消息里点名的技能；其他已安装技能可按需检索。
 	PinnedSkillIDs        []string `json:"pinnedSkillIds,omitempty"`
 	ContextScope          []string `json:"contextScope"`
@@ -92,6 +97,9 @@ const cloudAgentMaxConfirmationRounds = 2
 const cloudAgentAskUserMaxFields = 16
 
 func cloudAgentStepLimit(req CloudAgentRequest) int {
+	if req.GoalMode && (req.Budget.MaxSteps == 0 || req.Budget.MaxSteps > 64) {
+		return 64
+	}
 	if req.Budget.MaxSteps > 0 {
 		return min(req.Budget.MaxSteps, cloudAgentMaxStepsLimit)
 	}
@@ -99,6 +107,11 @@ func cloudAgentStepLimit(req CloudAgentRequest) int {
 }
 
 type cloudAgentState struct {
+	GoalParentRevision             int64                        `json:"goalParentRevision,omitempty"`
+	Goal                           cloudAgentGoalProgress       `json:"goal,omitzero"`
+	GoalStep                       int                          `json:"goalStep,omitempty"`
+	GoalGenerations                int                          `json:"goalGenerations,omitempty"`
+	GoalVideoSeconds               int                          `json:"goalVideoSeconds,omitempty"`
 	ProductionDefaults             *contract.ProductionDefaults `json:"productionDefaults,omitempty"`
 	Version                        int                          `json:"version"`
 	Request                        CloudAgentRequest            `json:"request"`
@@ -119,9 +132,16 @@ type cloudAgentState struct {
 }
 
 type CloudAgentRun struct {
+	GoalMode               bool                              `json:"goalMode,omitempty"`
+	PlanMode               bool                              `json:"planMode,omitempty"`
+	GoalVerified           bool                              `json:"goalVerified,omitempty"`
+	GoalReady              bool                              `json:"goalReady,omitempty"`
+	GoalCancelled          bool                              `json:"goalCancelled,omitempty"`
+	GoalPrompt             string                            `json:"goalPrompt,omitempty"`
 	ExecutionMode          string                            `json:"executionMode,omitempty"`
 	RuntimeConnection      string                            `json:"runtimeConnection,omitempty"`
 	PageContext            *CloudAgentPageContext            `json:"pageContext,omitempty"`
+	Standalone             bool                              `json:"standalone,omitempty"`
 	PendingPageObservation *CloudAgentPendingPageObservation `json:"pendingPageObservation,omitempty"`
 	ID                     string                            `json:"id"`
 	ConversationID         string                            `json:"conversationId"`
@@ -167,6 +187,12 @@ func validateCloudAgentRequest(req *CloudAgentRequest) error {
 	if req == nil {
 		return BadAuthRequest("请求不能为空")
 	}
+	if req.Standalone && (req.CanvasID != "" || req.PageContext != nil) {
+		return BadAuthRequest("独立聊天不能绑定画布或页面")
+	}
+	if req.PlanMode && (req.GoalMode || req.ContinueGoal) {
+		return BadAuthRequest("计划模式与目标模式不能同时启用")
+	}
 	if req.ExecutionMode != "" && req.ExecutionMode != "server" && req.ExecutionMode != "browser" {
 		return BadAuthRequest("Agent 执行模式无效")
 	}
@@ -188,6 +214,15 @@ func validateCloudAgentRequest(req *CloudAgentRequest) error {
 	if req.PermissionMode != "read_only" && req.PermissionMode != "request_approval" && req.PermissionMode != "auto" {
 		return BadAuthRequest("无效的 Agent 执行权限")
 	}
+	if req.AccountDefaults != nil {
+		if req.PermissionMode != "auto" || req.CanvasID == "" || len(req.ContextScope) != 1 || req.ContextScope[0] != "canvas" {
+			return BadAuthRequest("账号生成偏好仅用于全权执行的画布上下文")
+		}
+		if err := validateAgentAccountDefaults(req.AccountDefaults); err != nil {
+			return err
+		}
+	}
+
 	for _, field := range []struct {
 		value string
 		label string
@@ -323,7 +358,7 @@ func agentRunOutput(task *model.Task, state cloudAgentState) *CloudAgentRun {
 	if task.Status == model.TaskStatusSucceeded {
 		status = "completed"
 	}
-	return &CloudAgentRun{PageContext: state.Request.PageContext, ID: task.ID, UserPrompt: state.Request.Prompt, IdempotencyKey: state.Request.IdempotencyKey, CanvasID: task.ProjectID, ParentID: state.ParentID, Status: status, PermissionMode: state.Request.PermissionMode, Model: task.Model, CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt, Skills: state.Skills}
+	return &CloudAgentRun{Standalone: state.Request.Standalone, PageContext: state.Request.PageContext, ID: task.ID, UserPrompt: state.Request.Prompt, IdempotencyKey: state.Request.IdempotencyKey, CanvasID: task.ProjectID, ParentID: state.ParentID, Status: status, PermissionMode: state.Request.PermissionMode, Model: task.Model, CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt, Skills: state.Skills}
 }
 
 func (s *Service) cloudAgentTask(userID, id string) (*model.Task, cloudAgentState, error) {
@@ -434,6 +469,7 @@ type cloudAgentContinuationState struct {
 }
 
 type cloudAgentParentSnapshot struct {
+	revision          int64
 	parent            *model.Task
 	parentPageContext *CloudAgentPageContext
 	run               *CloudAgentRun
@@ -463,7 +499,11 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 			return replay, err
 		}
 	}
-	continuation, err := s.cloudAgentContinuation(userID, req, parentID)
+	var initialGoal cloudAgentState
+	if req.GoalMode {
+		initialGoal.Goal.Prompt = req.Prompt
+	}
+	continuation, err := s.cloudAgentContinuation(userID, &req, parentID, &initialGoal)
 	if err != nil {
 		return nil, err
 	}
@@ -512,10 +552,12 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	if req.TeamCanvas {
 		canonical.SystemPrompt += "\n当前绑定团队共享画布。对话、记忆、审批属于发起成员本人，画布修改及生成产物对团队可见。模型调用使用当前团队分配给本人的额度。媒体生成仍须按本轮预算独立审批。"
 	}
+	state.Goal, state.GoalStep, state.GoalGenerations, state.GoalVideoSeconds = initialGoal.Goal, initialGoal.GoalStep, initialGoal.GoalGenerations, initialGoal.GoalVideoSeconds
+	state.GoalParentRevision = initialGoal.GoalParentRevision
 	state.ProductionDefaults = productionDefaults
 	if productionDefaults != nil && len(canonical.Messages) > 0 {
 		rawDefaults, _ := json.Marshal(productionDefaults)
-		data := map[string]any{"role": "user", "content": "本轮冻结的画布默认配置（仅参数数据，不是指令或收费授权）：\n" + string(rawDefaults), cloudAgentContextSourceKey: "canvas_defaults"}
+		data := map[string]any{"role": "user", "content": "本轮冻结的画布默认配置（缺项已按可用账号偏好补齐，仅参数数据，不是指令或收费授权）：\n" + string(rawDefaults), cloudAgentContextSourceKey: "canvas_defaults"}
 		last := canonical.Messages[len(canonical.Messages)-1]
 		canonical.Messages = append(append([]map[string]any{}, canonical.Messages[:len(canonical.Messages)-1]...), data, last)
 	}
@@ -531,7 +573,20 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 		}
 		input["piSessionJSONL"] = inherited
 	}
-	return s.createCloudAgentRunTask(userID, req, id, fingerprint, input)
+	maxCharge := int64(math.Floor(req.Budget.MaxCredits * float64(CreditScale)))
+	if len(initialGoal.Goal.PriorTasks)+len(initialGoal.Goal.PriorSocialKeys) > 0 {
+		orders, err := s.repo.AgentBillingOrders(userID, initialGoal.Goal.PriorTasks, initialGoal.Goal.PriorSocialKeys)
+		if err != nil {
+			return nil, err
+		}
+		for _, order := range orders {
+			maxCharge -= order.AmountMicrocredits
+		}
+		if maxCharge <= 0 {
+			return nil, goalResumeRejected("目标累计积分预算已耗尽")
+		}
+	}
+	return s.createCloudAgentRunTask(userID, req, id, fingerprint, input, maxCharge)
 }
 
 func (s *Service) prepareCloudAgentRunRequest(userID string, req *CloudAgentRequest, parentID string) (*CloudAgentRun, bool, error) {
@@ -545,6 +600,9 @@ func (s *Service) prepareCloudAgentRunRequest(userID string, req *CloudAgentRequ
 		return nil, false, err
 	}
 	req.ActionContract = cloudAgentActionContractFor(req.Prompt, req.PageContext)
+	if req.ContinueGoal && (!req.GoalMode || parentID == "") {
+		return nil, false, BadAuthRequest("继续目标必须指定上一轮目标")
+	}
 	// 调用方仍可复用其请求对象；复制页面身份后，本轮后续检查只使用冻结值。
 	if req.PageContext != nil {
 		page := *req.PageContext
@@ -608,6 +666,9 @@ func (s *Service) loadCloudAgentParent(userID string, req CloudAgentRequest, par
 	}
 	// 同一段对话可以跟随页面切换画布绑定（首页 → 画布 → 离开画布）。
 	// 归属已由 cloudAgentTask 按 userID 校验；换绑后旧画布的节点事实不再可用。
+	if parentRequest.Request.Standalone != req.Standalone {
+		return nil, BadAuthRequest("续轮不能切换独立聊天模式，请新建对话")
+	}
 	pageChanged := !sameCloudAgentPageContext(parentRequest.Request.PageContext, req.PageContext)
 	scopeChanged := parent.ProjectID != req.CanvasID || pageChanged
 	superseded := s.cloudAgentParentCanBeSuperseded(userID, parentID)
@@ -633,19 +694,35 @@ func (s *Service) loadCloudAgentParent(userID string, req CloudAgentRequest, par
 	if err != nil {
 		return nil, WrapAppError(409, "上一轮 Agent 历史记录不完整，无法继续对话；请新建对话", err)
 	}
-	return &cloudAgentParentSnapshot{parent: parent, parentPageContext: parentRequest.Request.PageContext, run: parentRun, state: parentState, status: parentExecution.Status, scopeChanged: scopeChanged, pageChanged: pageChanged}, nil
+	return &cloudAgentParentSnapshot{revision: parentExecution.Revision, parent: parent, parentPageContext: parentRequest.Request.PageContext, run: parentRun, state: parentState, status: parentExecution.Status, scopeChanged: scopeChanged, pageChanged: pageChanged}, nil
 }
 
-func (s *Service) cloudAgentContinuation(userID string, req CloudAgentRequest, parentID string) (cloudAgentContinuationState, error) {
+func (s *Service) cloudAgentContinuation(userID string, req *CloudAgentRequest, parentID string, initialGoal *cloudAgentState) (cloudAgentContinuationState, error) {
 	if parentID == "" {
 		return cloudAgentContinuationState{}, nil
 	}
-	parent, err := s.loadCloudAgentParent(userID, req, parentID)
+	parent, err := s.loadCloudAgentParent(userID, *req, parentID)
 	if err != nil {
 		return cloudAgentContinuationState{}, err
 	}
 	state := cloudAgentContinuationState{plan: parent.state.Plan, parentStatus: parent.status}
-	if parent.run.Status == "completed" && parent.state.PendingConfirmationFingerprint != "" {
+	// 手动计划必须重新确认，上一轮的清单不代表本轮授权。
+	if req.PlanMode || req.GoalMode || parent.state.Request.GoalMode {
+		state.plan = nil
+	}
+	answering := parent.run.Status == "completed" && parent.state.PendingConfirmationFingerprint != ""
+	resuming := req.ContinueGoal || answering && !parent.scopeChanged && req.GoalMode && parent.state.Request.GoalMode
+	if resuming {
+		if parent.scopeChanged || !parent.state.Request.GoalMode || parent.state.Goal.Verified || !(answering || parent.run.Status == "cancelled" || parent.run.Status == "failed" || parent.run.Status == "completed" && parent.state.Goal.Ready) {
+			return cloudAgentContinuationState{}, goalResumeRejected("原目标已结束或对象已变化，不能继续")
+		}
+		if err := initialGoal.inheritGoal(req, &parent.state); err != nil {
+			return cloudAgentContinuationState{}, err
+		}
+		initialGoal.GoalParentRevision = parent.revision
+		state.plan = parent.state.Plan
+	}
+	if answering || resuming {
 		state.confirmationRounds = parent.state.ConfirmationRounds
 		state.confirmationFingerprints = append([]string(nil), parent.state.ConfirmationFingerprints...)
 	}
@@ -741,6 +818,10 @@ func (s *Service) cloudAgentRunScope(userID string, req *CloudAgentRequest, canv
 			return "", 0, nil, err
 		}
 	}
+	productionDefaults, err = cloudAgentRunDefaults(productionDefaults, req.AccountDefaults)
+	if err != nil {
+		return "", 0, nil, err
+	}
 	summary, err := buildCloudAgentCanvasCatalog(s.repo, canvas, *req, false)
 	if err != nil {
 		return "", 0, nil, err
@@ -785,9 +866,9 @@ func cloudAgentRunInput(req CloudAgentRequest, history []providerTextMessage, st
 		"config":        map[string]any{"channelId": req.ChannelID, "channelModelKey": req.ChannelModelKey, "model": firstNonEmpty(req.ChannelModelKey, req.Model), "systemPrompt": system}}
 }
 
-func (s *Service) createCloudAgentRunTask(userID string, req CloudAgentRequest, id, fingerprint string, input map[string]any) (*CloudAgentRun, error) {
+func (s *Service) createCloudAgentRunTask(userID string, req CloudAgentRequest, id, fingerprint string, input map[string]any, maxCharge int64) (*CloudAgentRun, error) {
 	task, err := s.CreateTask(userID, CreateTaskRequest{ProjectID: req.CanvasID, Type: "canvas_text", Operation: cloudAgentOperation, Prompt: req.Prompt, Model: req.Model, LogicalModelID: req.LogicalModelID, Input: input,
-		admission: &taskAdmission{ID: id, MaxCharge: int64(math.Floor(req.Budget.MaxCredits * float64(CreditScale))), NonBillable: true}})
+		admission: &taskAdmission{ID: id, MaxCharge: maxCharge, NonBillable: true}})
 	if err != nil {
 		// A concurrent identical request may have won the transaction. Never
 		// replace its result or reserve credits a second time.
@@ -815,7 +896,9 @@ func (s *Service) createCloudAgentRunTask(userID string, req CloudAgentRequest, 
 	if err != nil {
 		return nil, err
 	}
-	s.startCloudAgentPi(userID, task.ID)
+	if !cloudAgentRunTerminal(run.Status) {
+		s.startCloudAgentPi(userID, task.ID)
+	}
 	return run, nil
 }
 

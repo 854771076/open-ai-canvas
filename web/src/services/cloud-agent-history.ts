@@ -106,6 +106,7 @@ export function projectCloudAgentConversation(conversationId: string, sourceRuns
     return {
         id: conversationId,
         serverConversationId: conversationId,
+        standalone: run?.standalone,
         runs,
         lastEventSeq,
         title: cloudAgentConversationTitle(messages),
@@ -219,6 +220,7 @@ export function mergeCloudAgentConversation(local: CloudAgentConversation, remot
     return {
         ...local,
         ...remote,
+        standalone: remote.run?.standalone ?? local.standalone,
         cloudMissing: remote.cloudMissing,
         id: local.id,
         messages: reconcileAgentSubmissionErrors(newerLocalRun ? local.messages : messages, local.id, remote.runs || []),
@@ -250,7 +252,7 @@ function unchanged(summary: AgentConversationSummary, cached: CloudAgentConversa
     return run?.id === summary.latestRunId && (run.revision || 0) === summary.revision && run.status === summary.status && Boolean(run.cleanupPending) === Boolean(summary.cleanupPending);
 }
 
-export async function refreshCloudAgentConversations(options: HistoryOptions & { canvasId?: string; existing?: CloudAgentConversation[]; observedConversationIds?: string[] } = {}): Promise<CloudAgentConversation[]> {
+export async function refreshCloudAgentConversations(options: HistoryOptions & { canvasId?: string; existing?: CloudAgentConversation[]; observedConversationIds?: string[]; skipBackgroundActive?: boolean } = {}): Promise<CloudAgentConversation[]> {
     const scope = options.scope || getActiveUserScope();
     const client = options.client || defaultClient;
     const summaries: AgentConversationSummary[] = [];
@@ -280,6 +282,10 @@ export async function refreshCloudAgentConversations(options: HistoryOptions & {
                 const current = index++;
                 const id = ids[current];
                 const cached = options.existing?.find((conversation) => cloudAgentConversationServerId(conversation) === id);
+                if (options.skipBackgroundActive && cached?.run && (!terminal.has(cached.run.status) || cached.run.cleanupPending) && !options.observedConversationIds?.includes(id)) {
+                    conversations[current] = cached;
+                    continue;
+                }
                 let summary = byId.get(id);
                 // 已选对话不在当前画布目录里时，先读单条摘要判断是否变化，不能每轮重读全部轮次。
                 if (!summary && cached) {

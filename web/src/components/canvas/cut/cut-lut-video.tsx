@@ -42,7 +42,7 @@ function compileShader(gl: WebGL2RenderingContext, type: number, source: string)
  * 预览层：把当前主视频帧用 WebGL2 3D 纹理套 LUT 后覆盖在视频元素上。
  * 主视频自身在 LUT 激活时不加 CSS grade filter，由这一层统一承接 grade 的近似 CSS filter。
  */
-export function CutLutVideo({ video, lut, intensity, width, height, style }: { video: RefObject<HTMLVideoElement | null>; lut: CutLut; intensity: number; width: number; height: number; style?: CSSProperties }) {
+export function CutLutVideo({ video, lut, intensity, width, height, style }: { video: RefObject<HTMLVideoElement | HTMLImageElement | null>; lut: CutLut; intensity: number; width: number; height: number; style?: CSSProperties }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const drawRef = useRef<(() => void) | null>(null);
     const intensityRef = useRef(intensity);
@@ -98,13 +98,16 @@ export function CutLutVideo({ video, lut, intensity, width, height, style }: { v
 
         drawRef.current = () => {
             const element = video.current;
-            if (!element || element.readyState < 2 || !element.videoWidth || !element.videoHeight) return;
+            if (!element || (element instanceof HTMLVideoElement && element.readyState < 2)) return;
+            const w = element instanceof HTMLImageElement ? element.naturalWidth : element.videoWidth;
+            const h = element instanceof HTMLImageElement ? element.naturalHeight : element.videoHeight;
+            if (!w || !h) return;
             if (gl.isContextLost()) return;
             gl.clearColor(0, 0, 0, 1);
             gl.clear(gl.COLOR_BUFFER_BIT);
-            const scale = Math.min(canvas.width / element.videoWidth, canvas.height / element.videoHeight);
-            const drawWidth = Math.max(1, Math.round(element.videoWidth * scale));
-            const drawHeight = Math.max(1, Math.round(element.videoHeight * scale));
+            const scale = Math.min(canvas.width / w, canvas.height / h);
+            const drawWidth = Math.max(1, Math.round(w * scale));
+            const drawHeight = Math.max(1, Math.round(h * scale));
             gl.viewport(Math.floor((canvas.width - drawWidth) / 2), Math.floor((canvas.height - drawHeight) / 2), drawWidth, drawHeight);
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, videoTexture);
@@ -141,11 +144,17 @@ export function CutLutVideo({ video, lut, intensity, width, height, style }: { v
         };
         markDirty();
         const element = video.current;
+        if (element instanceof HTMLImageElement) {
+            const draw = () => drawRef.current?.();
+            element.addEventListener("load", draw);
+            if (element.complete) draw();
+            return () => element.removeEventListener("load", draw);
+        }
         element?.addEventListener("seeked", markDirty);
         element?.addEventListener("loadeddata", markDirty);
         const tick = (now: number) => {
             const current = video.current;
-            if (current && current.readyState >= 2) {
+            if (current instanceof HTMLVideoElement && current.readyState >= 2) {
                 if (current !== lastVideo || current.currentTime !== lastVideoTime || dirty) {
                     if (now - lastDrawAt >= 30) {
                         drawRef.current?.();

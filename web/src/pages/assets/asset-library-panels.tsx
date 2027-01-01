@@ -1,7 +1,7 @@
 // 素材库的批量操作条、空态、筛选组、详情抽屉与图片放大。
 
 import { Button, Drawer, Tag } from "antd";
-import { Box, CheckCheck, Clapperboard, Copy, Download, FileText, FileUp, Link2, Maximize2, Mic, Plus, RotateCcw, ShieldCheck, Trash2, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { CheckCheck, Clapperboard, Copy, Download, FileText, FileUp, Link2, Maximize2, Mic, Plus, RotateCcw, ShieldCheck, Trash2, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AudioPlayButton, CharacterAssetCover } from "@/components/assets/asset-rich-cover";
 import { CachedResourceImage } from "@/components/cached-resource-image";
@@ -122,7 +122,7 @@ export function AssetsEmptyState({ onNew, onImport, onGoCanvas }: { onNew: () =>
                         <Plus />
                     </span>
                     <strong>新建素材</strong>
-                    <span>录入提示词、说明文案，或上传图片资产。</span>
+                    <span>录入文本，或上传图片、视频、音频、3D 模型和其他文件。</span>
                 </button>
                 <button type="button" className="assets-empty-card" onClick={onImport}>
                     <span className="assets-empty-card-icon">
@@ -305,9 +305,9 @@ export function AssetDrawer({
                                 <div className="asset-archive-audio">
                                     <audio src={asset.data.url} controls />
                                 </div>
-                            ) : asset.kind === "model" ? (
+                            ) : asset.kind === "model" || asset.kind === "file" ? (
                                 <div className="asset-archive-preview-model">
-                                    <Box />
+                                    <KindIcon />
                                     <span>
                                         {asset.data.fileName} · {formatBytes(asset.data.bytes)}
                                     </span>
@@ -360,7 +360,7 @@ export function AssetDrawer({
                                 复制文本
                             </Button>
                         ) : null}
-                        {asset.kind === "image" || asset.kind === "video" || asset.kind === "audio" || asset.kind === "model" ? (
+                        {asset.kind !== "text" && asset.kind !== "entity" ? (
                             <Button type="primary" icon={<Download className="size-4" />} onClick={() => onDownload(asset)}>
                                 {assetDownloadLabel(asset)}
                             </Button>
@@ -548,7 +548,7 @@ export function assetArchiveFacts(asset: LibraryAsset, audioSampleRate?: number)
 }
 
 export function StorageTag({ asset }: { asset: LibraryAsset }) {
-    if (asset.kind !== "image" && asset.kind !== "video" && asset.kind !== "audio" && asset.kind !== "model") return null;
+    if (asset.kind === "text" || asset.kind === "entity") return null;
     const location = resourceStorageLocation(asset.data.storageKey);
     const color = location === "oss" ? "green" : location === "local" ? "gold" : "default";
     return (

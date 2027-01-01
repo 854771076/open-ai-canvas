@@ -40,6 +40,12 @@ func (s *Service) cloudAgentExecutionOutput(task *model.Task, initial cloudAgent
 		out.ConversationID = run.ID
 	}
 	out.Status = run.Status
+	out.GoalMode = state.Request.GoalMode
+	out.PlanMode = state.Request.PlanMode
+	out.GoalVerified = run.Status == "completed" && state.Goal.Verified
+	out.GoalReady = run.Status == "completed" && state.Goal.Ready && !state.Goal.Verified
+	out.GoalCancelled = run.Status == "cancelled" && state.Goal.Cancelled
+	out.GoalPrompt = state.Goal.Prompt
 	out.ExecutionMode = state.Request.ExecutionMode
 	if state.Request.ExecutionMode == "browser" {
 		out.RuntimeConnection = "disconnected"
@@ -105,7 +111,7 @@ func (s *Service) cloudAgentExecutionOutput(task *model.Task, initial cloudAgent
 		skill.Files = nil
 		out.Skills = append(out.Skills, skill)
 	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(task.UserID, state.TaskIDs)
+	orders, err := s.repo.AgentBillingOrders(task.UserID, state.TaskIDs, state.SocialKeys)
 	if err != nil {
 		return nil, err
 	}
@@ -436,6 +442,9 @@ func (s *Service) finishCloudAgentNoCallTurn(run *model.CloudAgentExecution, cur
 			return cloudAgentSave(current, state)
 		}
 		cloudAgentDropInterjections(run.ID, "本轮已达到模型调用上限", state)
+	}
+	if cloudAgentRequirePlan(current, state, false) || cloudAgentContinueGoal(current, state, false) {
+		return cloudAgentSave(current, state)
 	}
 	if !cloudAgentStepBudgetExhausted(state) && !state.ActionNudged {
 		if pending := cloudAgentPendingPlanItems(state.Plan); len(pending) > 0 {

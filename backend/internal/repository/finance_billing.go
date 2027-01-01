@@ -123,17 +123,28 @@ func (r *Repository) BillingOrdersByIDs(ids []string) (map[string]model.BillingO
 }
 
 func (r *Repository) BillingOrdersByTaskIDs(userID string, taskIDs []string) (map[string]model.BillingOrder, error) {
-	result := make(map[string]model.BillingOrder, len(taskIDs))
-	if len(taskIDs) == 0 {
+	return r.AgentBillingOrders(userID, taskIDs, nil)
+}
+
+// 社媒查询没有生成任务，按审批幂等键归集，退款后不再占用预算。
+func (r *Repository) AgentBillingOrders(userID string, taskIDs, socialKeys []string) (map[string]model.BillingOrder, error) {
+	result := make(map[string]model.BillingOrder, len(taskIDs)+len(socialKeys))
+	if len(taskIDs)+len(socialKeys) == 0 {
 		return result, nil
 	}
 	var orders []model.BillingOrder
-	if err := r.db.Where("user_id = ? AND task_id IN ?", userID, taskIDs).Find(&orders).Error; err != nil {
+	filter := r.db.Where("task_id IN ?", taskIDs)
+	if len(socialKeys) > 0 {
+		filter = filter.Or("capability = ? AND idempotency_key IN ? AND status <> ?", "social", socialKeys, model.BillingStatusRefunded)
+	}
+	if err := r.db.Where("user_id = ?", userID).Where(filter).Find(&orders).Error; err != nil {
 		return nil, err
 	}
 	for _, order := range orders {
 		if order.TaskID != "" {
 			result[order.TaskID] = order
+		} else if order.Capability == "social" && len(socialKeys) > 0 {
+			result[order.IdempotencyKey] = order
 		}
 	}
 	return result, nil

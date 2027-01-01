@@ -1,5 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Button } from "antd";
+import { Button, Dropdown } from "antd";
+import { ChevronDown, Unlink } from "lucide-react";
+import { cutLayerTrack, type CutClip } from "@/lib/cut/cut-document";
 import { AudioLines, Captions, Copy, Diamond, Film, Magnet, Music2, PictureInPicture2, Redo2, Trash2, Type, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { CUT_FPS, clipOffsetAt, cutAudioRange, cutClipTrack, cutInsertionTime, cutTimecode, cutTrackValue, type cutLayout, type CutAudioLayer, type CutCue, type CutEdit, type CutMusic, type CutOverlay } from "@/lib/cut/cut-document";
 import { formatClock } from "@/lib/canvas-clip/shared";
@@ -34,6 +36,11 @@ export function CutTimeline({
     onSelectOverlay,
     onImport,
     onSourceAudio,
+    onSelectClip,
+    onSelectSound,
+    onRemoveTrack,
+    onDetach,
+    selectedSourceId,
     onSetKey,
     onMoveCue,
     onTitleCard,
@@ -73,8 +80,13 @@ export function CutTimeline({
     overlay?: CutOverlay | null;
     overlays?: CutOverlay[];
     cues: CutCue[];
-    onImport: (file: File, kind: "audio" | "overlay", time: number) => void;
-    onSourceAudio: (time: number) => void;
+    onImport: (file: File, kind: "audio" | "overlay", time: number, track: number) => void;
+    onSourceAudio: (time: number, id: string) => void;
+    onSelectClip?: (time: number, id: string) => void;
+    onSelectSound?: (id?: string) => void;
+    onRemoveTrack?: (name: string, edits: CutEdit[]) => void;
+    onDetach?: (clip: CutClip, start: number) => void;
+    selectedSourceId?: string;
     onSetKey: () => void;
     onMoveCue: (cue: CutCue, startMs: number) => void;
     onTitleCard: (atMs: number, text: string, durationMs: number) => void;
@@ -172,7 +184,7 @@ export function CutTimeline({
         return () => window.removeEventListener("keydown", onKeyDown, true);
     }, [changeZoom, disabled, zoom]);
 
-    function fileDrop(kind: "overlay" | "audio") {
+    function fileDrop(kind: "overlay" | "audio", track: number) {
         return {
             onDragOver(event: React.DragEvent<HTMLDivElement>) {
                 if (!disabled && event.dataTransfer.types.includes("Files")) {
@@ -191,7 +203,7 @@ export function CutTimeline({
                 const file = event.dataTransfer.files[0];
                 if (!disabled && file) {
                     const bounds = event.currentTarget.getBoundingClientRect();
-                    onImport(file, kind, Math.max(0, Math.min(duration - 1, Math.round(((event.clientX - bounds.left) / bounds.width) * duration))));
+                    onImport(file, kind, Math.max(0, Math.min(duration - 1, Math.round(((event.clientX - bounds.left) / bounds.width) * duration))), track);
                 }
             },
         };
@@ -219,9 +231,43 @@ export function CutTimeline({
     const audioEntries: Array<TrackedEntry<AudioEntry>> = [];
     if (music && music.startMs < duration) audioEntries.push({ item: { kind: "music", item: music }, index: 0, track: cutTrackValue(music.track) });
     for (const [index, layer] of (layers ?? []).entries()) {
-        if (layer.startMs < duration) audioEntries.push({ item: { kind: "layer", item: layer, index }, index: index + 1, track: layer.track === undefined ? index + 1 : cutTrackValue(layer.track) });
+        if (layer.startMs < duration) audioEntries.push({ item: { kind: "layer", item: layer, index }, index: index + 1, track: cutLayerTrack(layer, index) });
     }
     const audioLanes = buildTrackLanes(audioEntries);
+    useLayoutEffect(() => {
+        if (!selectedMusic && !selectedAudioLayerId) return;
+        trackScrollRef.current?.querySelector('.cut-music-block[data-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }, [selectedMusic, selectedAudioLayerId, layers, music]);
+    function trackMenu(kind: "audio" | "video", laneIndex: number, edits: CutEdit[], move?: (track: number) => void) {
+        const lanes = kind === "video" ? videoLanes : audioLanes;
+        const code = (i: number) => `${kind === "video" ? "V" : "A"}${lanes.length - i}`;
+        const name = code(laneIndex);
+        const targets = lanes.flatMap(({ track }, i) => (i === laneIndex ? [] : [{ key: String(track), label: `移至 ${code(i)}`, onClick: () => move?.(track) }]));
+        return (
+            <Dropdown
+                trigger={["click"]}
+                disabled={disabled}
+                getPopupContainer={(node) => node.closest<HTMLElement>(".canvas-cut-desk") ?? document.body}
+                menu={{
+                    items: [
+                        ...(move ? [...targets, { key: "new", label: "移至上方新轨", onClick: () => move(lanes[0].track + 1) }] : []),
+                        { key: "delete", label: `删除整轨 ${name}`, danger: true, icon: <Trash2 size={14} />, onClick: () => onRemoveTrack?.(name, edits) },
+                    ],
+                }}
+            >
+                <button className="cut-track-menu" type="button" disabled={disabled} aria-label={`${name} 轨道操作`} title={`${name} 轨道操作`}>
+                    {name}
+                    <ChevronDown />
+                </button>
+            </Dropdown>
+        );
+    }
+    function changeSound(edit: CutEdit) {
+        if (edit.type === "audioLayer") onSelectSound?.(edit.layer.id);
+        if (edit.type === "music") onSelectSound?.();
+        onChange(edit);
+    }
+    const soundSelected = selectedMusic || selectedAudioLayerId !== undefined || selectedSourceId !== undefined;
     return (
         <section className="cut-timeline" aria-label="剪辑时间线">
             <header className="cut-tools">
@@ -367,34 +413,82 @@ export function CutTimeline({
                     {videoLanes.map(({ track, rows }, laneIndex) => (
                         <Fragment key={track}>
                             <div className="cut-lane-title" data-cut-track-kind="video" data-cut-track-index={track} title={`视频轨 ${videoLanes.length - laneIndex}`}>
-                                <Film />
-                                视频 {videoLanes.length - laneIndex}
+                                {onRemoveTrack ? (
+                                    trackMenu(
+                                        "video",
+                                        laneIndex,
+                                        rows.map(({ clip }) => ({ type: "remove", id: clip.id })),
+                                        active && !soundSelected && rows.includes(active) ? (next) => onChange({ type: "position", id: active.clip.id, startMs: active.start, track: next }) : undefined,
+                                    )
+                                ) : (
+                                    <>
+                                        <Film />
+                                        视频 {videoLanes.length - laneIndex}
+                                    </>
+                                )}
                             </div>
-                            <CutPictureLane layout={rows} track={track} activeId={active?.clip.id} storageKey={storageKey} duration={duration} disabled={disabled} anchors={anchors} onSeek={onSeek} onChange={onChange} />
+                            <CutPictureLane
+                                layout={rows}
+                                track={track}
+                                activeId={soundSelected ? undefined : active?.clip.id}
+                                storageKey={storageKey}
+                                duration={duration}
+                                disabled={disabled}
+                                anchors={anchors}
+                                onSeek={onSelectClip ?? onSeek}
+                                onChange={onChange}
+                            />
                         </Fragment>
                     ))}
-                    <div className="cut-lane-title">
-                        <AudioLines />
-                        原声
-                    </div>
-                    <div className="cut-lane cut-source-audio">
-                        {layout.map(({ clip, start, end }) => (
-                            <button
-                                key={clip.id}
-                                type="button"
-                                aria-label={`调整原声 ${clip.asset.name}`}
-                                className="cut-source-wave"
-                                style={{ left: `${(start / duration) * 100}%`, width: `${((end - start) / duration) * 100}%` }}
-                                data-muted={clip.volume === 0}
-                                disabled={disabled}
-                                onClick={() => {
-                                    onSourceAudio(start);
-                                }}
-                            >
-                                <CutWaveform asset={clip.asset} storageKey={storageKey} from={clip.inMs} to={clip.outMs} />
-                            </button>
-                        ))}
-                    </div>
+                    {videoLanes.map(
+                        ({ track, rows }, i) =>
+                            rows.some(({ clip }) => clip.asset.kind !== "image") && (
+                                <Fragment key={`source-${track}`}>
+                                    <div className="cut-lane-title" title={`V${videoLanes.length - i} 原声`}>
+                                        <AudioLines />
+                                        {videoLanes.length > 1 && <span className="cut-source-number">V{videoLanes.length - i}</span>}
+                                        原声
+                                    </div>
+                                    <div className="cut-lane cut-source-audio">
+                                        {rows.map(
+                                            ({ clip, start, end }) =>
+                                                clip.asset.kind !== "image" && (
+                                                    <Fragment key={clip.id}>
+                                                        <button
+                                                            key={clip.id}
+                                                            type="button"
+                                                            aria-label={`调整原声 ${clip.asset.name}`}
+                                                            className="cut-source-wave"
+                                                            style={{ left: `${(start / duration) * 100}%`, width: `${((end - start) / duration) * 100}%` }}
+                                                            data-muted={clip.volume === 0}
+                                                            aria-pressed={selectedSourceId === clip.id}
+                                                            disabled={disabled}
+                                                            onClick={() => {
+                                                                onSourceAudio(start, clip.id);
+                                                            }}
+                                                        >
+                                                            <CutWaveform asset={clip.asset} storageKey={storageKey} from={clip.inMs} to={clip.outMs} />
+                                                        </button>
+                                                        {onDetach && clip.volume > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                className="cut-detach"
+                                                                style={{ right: `${100 - (100 * end) / duration}%`, maxWidth: `${(100 * (end - start)) / duration}%` }}
+                                                                disabled={disabled}
+                                                                title="提取原声到独立音轨"
+                                                                aria-label={`提取原声 ${clip.asset.name}`}
+                                                                onClick={() => onDetach(clip, start)}
+                                                            >
+                                                                <Unlink size={14} />
+                                                            </button>
+                                                        )}
+                                                    </Fragment>
+                                                ),
+                                        )}
+                                    </div>
+                                </Fragment>
+                            ),
+                    )}
                     {keyframes.length > 0 && (
                         <>
                             <div className="cut-lane-title">
@@ -424,7 +518,7 @@ export function CutTimeline({
                                 <PictureInPicture2 />
                                 叠加 {overlayLanes.length - laneIndex}
                             </div>
-                            <div className="cut-aux-lane" data-cut-track-kind="overlay" data-cut-track-index={track} data-drop={fileOver === "overlay"} {...fileDrop("overlay")}>
+                            <div className="cut-aux-lane" data-cut-track-kind="overlay" data-cut-track-index={track} data-drop={fileOver === "overlay"} {...fileDrop("overlay", track)}>
                                 {entries.map(({ item, index }) => (
                                     <CutTimedBlock
                                         key={item.id ?? `${item.asset.id}-${index}`}
@@ -498,82 +592,96 @@ export function CutTimeline({
                             </div>
                         </Fragment>
                     ))}
-                    {audioLanes.map(({ track, entries }, laneIndex) => (
-                        <Fragment key={track}>
-                            <div className="cut-lane-title" data-cut-track-kind="audio" data-cut-track-index={track}>
-                                <AudioLines />
-                                音频 {audioLanes.length - laneIndex}
-                            </div>
-                            <div className="cut-aux-lane" data-cut-track-kind="audio" data-cut-track-index={track} data-drop={fileOver === "audio"} {...fileDrop("audio")}>
-                                {entries.map(({ item }) => {
-                                    const range = cutAudioRange(item.item);
-                                    const cutRange = (startMs: number, endMs: number) => ({
-                                        inMs: range.inMs + (startMs - item.item.startMs),
-                                        outMs: range.inMs + (startMs - item.item.startMs) + (endMs - startMs),
-                                        startMs: startMs,
-                                    });
-                                    const waveform = <CutWaveform asset={item.item.asset} storageKey={storageKey} from={range.inMs} to={Math.min(range.outMs, range.inMs + duration - item.item.startMs)} />;
-                                    const resizeBounds = {
-                                        resizeMinStart: Math.max(0, item.item.startMs - range.inMs),
-                                        resizeMaxEnd: Math.min(duration, item.item.startMs + item.item.asset.durationMs - range.inMs),
-                                    };
-                                    return item.kind === "music" ? (
-                                        <CutTimedBlock
-                                            key="music"
-                                            className="cut-music-block"
-                                            start={item.item.startMs}
-                                            length={range.durationMs}
-                                            duration={duration}
-                                            maxStart={duration - 1}
-                                            anchors={anchors}
-                                            disabled={disabled}
-                                            {...resizeBounds}
-                                            label={`调整配乐 ${item.item.asset.name}`}
-                                            selected={selectedMusic === true}
-                                            track={track}
-                                            trackKind="audio"
-                                            onOpen={onMusic}
-                                            onMove={(startMs) => onChange({ type: "music", music: { ...item.item, startMs } })}
-                                            onResize={(startMs, endMs) => onChange({ type: "music", music: { ...item.item, ...cutRange(startMs, endMs) } })}
-                                            onDrop={(startMs, nextTrack) => onChange({ type: "music", music: { ...item.item, startMs, track: nextTrack } })}
-                                        >
-                                            {waveform}
-                                            <span>
-                                                <AudioLines aria-hidden />
-                                                {item.item.asset.name}
-                                            </span>
-                                        </CutTimedBlock>
+                    {audioLanes.map(({ track, entries }, laneIndex) => {
+                        const chosen = entries.find(({ item }) => (item.kind === "music" ? selectedMusic : item.item.id === selectedAudioLayerId))?.item;
+                        return (
+                            <Fragment key={track}>
+                                <div className="cut-lane-title" data-cut-track-kind="audio" data-cut-track-index={track}>
+                                    {onRemoveTrack ? (
+                                        trackMenu(
+                                            "audio",
+                                            laneIndex,
+                                            entries.map(({ item }) => (item.kind === "music" ? { type: "music", music: null } : { type: "removeAudioLayer", id: item.item.id })),
+                                            chosen ? (next) => changeSound(chosen.kind === "music" ? { type: "music", music: { ...chosen.item, track: next } } : { type: "audioLayer", layer: { ...chosen.item, track: next } }) : undefined,
+                                        )
                                     ) : (
-                                        <CutTimedBlock
-                                            key={item.item.id}
-                                            className="cut-music-block"
-                                            start={item.item.startMs}
-                                            length={range.durationMs}
-                                            duration={duration}
-                                            maxStart={duration - 1}
-                                            anchors={anchors}
-                                            disabled={disabled}
-                                            {...resizeBounds}
-                                            label={`调整${item.item.role === "voice" ? "配音" : "环境声"} ${item.item.asset.name}`}
-                                            selected={selectedAudioLayerId === item.item.id}
-                                            track={track}
-                                            trackKind="audio"
-                                            onOpen={() => onLayer(item.item)}
-                                            onMove={(startMs) => onChange({ type: "audioLayer", layer: { ...item.item, startMs } })}
-                                            onResize={(startMs, endMs) => onChange({ type: "audioLayer", layer: { ...item.item, ...cutRange(startMs, endMs) } })}
-                                            onDrop={(startMs, nextTrack) => onChange({ type: "audioLayer", layer: { ...item.item, startMs, track: nextTrack } })}
-                                        >
-                                            {waveform}
-                                            <span>
-                                                <AudioLines aria-hidden />
-                                                {item.item.asset.name}
-                                            </span>
-                                        </CutTimedBlock>
-                                    );
-                                })}
-                            </div>
-                        </Fragment>
-                    ))}
+                                        <>
+                                            <AudioLines />
+                                            音频 {audioLanes.length - laneIndex}
+                                        </>
+                                    )}
+                                </div>
+                                <div className="cut-aux-lane" data-cut-track-kind="audio" data-cut-track-index={track} data-drop={fileOver === "audio"} {...fileDrop("audio", track)}>
+                                    {entries.map(({ item }) => {
+                                        const range = cutAudioRange(item.item);
+                                        const cutRange = (startMs: number, endMs: number) => ({
+                                            inMs: range.inMs + (startMs - item.item.startMs),
+                                            outMs: range.inMs + (startMs - item.item.startMs) + (endMs - startMs),
+                                            startMs: startMs,
+                                        });
+                                        const waveform = <CutWaveform asset={item.item.asset} storageKey={storageKey} from={range.inMs} to={Math.min(range.outMs, range.inMs + duration - item.item.startMs)} />;
+                                        const resizeBounds = {
+                                            resizeMinStart: Math.max(0, item.item.startMs - range.inMs),
+                                            resizeMaxEnd: Math.min(duration, item.item.startMs + item.item.asset.durationMs - range.inMs),
+                                        };
+                                        return item.kind === "music" ? (
+                                            <CutTimedBlock
+                                                key="music"
+                                                className="cut-music-block"
+                                                start={item.item.startMs}
+                                                length={range.durationMs}
+                                                duration={duration}
+                                                maxStart={duration - 1}
+                                                anchors={anchors}
+                                                disabled={disabled}
+                                                {...resizeBounds}
+                                                label={`调整配乐 ${item.item.asset.name}`}
+                                                selected={selectedMusic === true}
+                                                track={track}
+                                                trackKind="audio"
+                                                onOpen={onMusic}
+                                                onMove={(startMs) => changeSound({ type: "music", music: { ...item.item, startMs } })}
+                                                onResize={(startMs, endMs) => changeSound({ type: "music", music: { ...item.item, ...cutRange(startMs, endMs) } })}
+                                                onDrop={(startMs, nextTrack) => changeSound({ type: "music", music: { ...item.item, startMs, track: nextTrack } })}
+                                            >
+                                                {waveform}
+                                                <span>
+                                                    <AudioLines aria-hidden />
+                                                    {item.item.asset.name}
+                                                </span>
+                                            </CutTimedBlock>
+                                        ) : (
+                                            <CutTimedBlock
+                                                key={item.item.id}
+                                                className="cut-music-block"
+                                                start={item.item.startMs}
+                                                length={range.durationMs}
+                                                duration={duration}
+                                                maxStart={duration - 1}
+                                                anchors={anchors}
+                                                disabled={disabled}
+                                                {...resizeBounds}
+                                                label={`调整${item.item.role === "voice" ? "配音" : "环境声"} ${item.item.asset.name}`}
+                                                selected={selectedAudioLayerId === item.item.id}
+                                                track={track}
+                                                trackKind="audio"
+                                                onOpen={() => onLayer(item.item)}
+                                                onMove={(startMs) => changeSound({ type: "audioLayer", layer: { ...item.item, startMs } })}
+                                                onResize={(startMs, endMs) => changeSound({ type: "audioLayer", layer: { ...item.item, ...cutRange(startMs, endMs) } })}
+                                                onDrop={(startMs, nextTrack) => changeSound({ type: "audioLayer", layer: { ...item.item, startMs, track: nextTrack } })}
+                                            >
+                                                {waveform}
+                                                <span>
+                                                    <AudioLines aria-hidden />
+                                                    {item.item.asset.name}
+                                                </span>
+                                            </CutTimedBlock>
+                                        );
+                                    })}
+                                </div>
+                            </Fragment>
+                        );
+                    })}
                     {duration > 0 && (
                         <div aria-hidden className="cut-cursor-track">
                             <i style={{ left: `${(100 * position) / duration}%` }} />

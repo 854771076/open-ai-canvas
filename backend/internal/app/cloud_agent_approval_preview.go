@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"yingce/backend/internal/assets"
 	"yingce/backend/internal/canvas/capability"
 	"yingce/backend/internal/canvas/layout"
 	"yingce/backend/internal/canvas/mediatool"
@@ -90,6 +91,18 @@ func prepareCloudAgentCanvasMutation(repo *repository.Repository, userID, canvas
 	if err != nil {
 		return nil, err
 	}
+	for i, op := range args.Ops {
+		if op.ResourceID == nil {
+			continue
+		}
+		// 资源绑定不能像普通空节点一样自动变基，避免审批后向已变化的画布写入视频。
+		if beforeHash != args.SnapshotHash {
+			return nil, cloudAgentFieldError("snapshotHash", "stale", "画布已变化，请重新读取并复用已导入的资源")
+		}
+		if err := bindCloudAgentSocialVideo(repo, userID, canvas.UserID, doc, op, &items[i]); err != nil {
+			return nil, err
+		}
+	}
 	return &cloudAgentCanvasMutationPlan{
 		Args:               args,
 		Canvas:             canvas,
@@ -98,6 +111,36 @@ func prepareCloudAgentCanvasMutation(repo *repository.Repository, userID, canvas
 		BeforeSnapshotHash: beforeHash,
 		Preview:            cloudAgentCanvasApprovalPreview(items),
 	}, nil
+}
+
+func bindCloudAgentSocialVideo(repo *repository.Repository, userID, owner string, doc map[string]any, op agentCanvasOp, item *cloudAgentApprovalPreviewItem) error {
+	if userID == "" || owner != userID {
+		return Forbidden("短视频只能添加到本人的个人画布")
+	}
+	id := *op.ResourceID
+	if op.Type != "add_node" || op.NodeType != "video" || op.Content != nil || id == "" || assets.ValidID(id) != id {
+		return cloudAgentFieldError("resourceId", "invalid_value", "只可在新增视频节点时填写有效的资源 ID，不可同时填写 content")
+	}
+	resource, err := repo.ReadyResourceForUser(userID, id)
+	if err != nil || resource.Kind != "video" || !strings.HasPrefix(resource.MimeType, "video/") || resource.Status != model.ResourceStatusReady || resource.UploadKey == nil || !strings.HasPrefix(*resource.UploadKey, "social:") {
+		return cloudAgentFieldError("resourceId", "not_found", "需要本人已就绪的 TikHub 视频资源")
+	}
+	nodes := creationMaps(doc["nodes"])
+	for _, existing := range nodes {
+		meta, _ := existing["metadata"].(map[string]any)
+		if existing["type"] == "video" && (meta["storageKey"] == "resource:"+id || meta["resourceId"] == id) {
+			return cloudAgentFieldError("resourceId", "duplicate", "该视频已在画布中，请复用节点 "+stringValue(existing["id"]))
+		}
+	}
+	node := cloudAgentNodeByID(nodes, op.ID)
+	meta, _ := node["metadata"].(map[string]any)
+	node["metadata"] = mergeCreationMaps(meta, canvasResourceMetadata(resource))
+	if width, ok := node["width"].(float64); ok && resource.Width > 0 && resource.Height > 0 {
+		node["height"] = width * float64(resource.Height) / float64(resource.Width)
+	}
+	item.Summary = fmt.Sprintf("添加已导入的 TikHub 视频《%s》", item.NodeTitle)
+	item.Details = []string{"来源：" + strings.TrimPrefix(*resource.UploadKey, "social:"), "复用个人资源，不重新下载或生成"}
+	return nil
 }
 
 func applyCloudAgentCanvasPlan(doc map[string]any, ops []agentCanvasOp) ([]cloudAgentApprovalPreviewItem, error) {

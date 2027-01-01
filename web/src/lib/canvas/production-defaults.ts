@@ -1,9 +1,33 @@
 import type { ModelSelection, ProductionDefaults, StyleDefaults } from "./generation-contract.generated";
 import { resolveGenerationSelection } from "./generation-contract";
 import type { StyleProfileSnapshot } from "./style-profile";
-import { decodeChannelModel, type AiConfig } from "@/stores/use-config-store";
+import { configuredModelMatchesCapability, normalizeModelOptionValue, resolveModelChannel, decodeChannelModel, type AiConfig } from "@/stores/use-config-store";
 
 export type CanvasProductionDefaultsMode = "image" | "video" | "audio" | "text";
+
+// 仅投影公开偏好，不能把自定义渠道、一次性创作内容或额外生成数量带入 Agent。
+export function agentAccountDefaults(config: AiConfig): ProductionDefaults {
+    function selection(mode: "image" | "video" | "audio") {
+        const model = normalizeModelOptionValue(config[`${mode}Model`], config.channels);
+        if (!model || resolveModelChannel(config, model).scope !== "system" || !configuredModelMatchesCapability(config, model, mode)) return;
+        return modelSelectionFromConfigValue(config, model);
+    }
+    const seconds = Number(config.videoSeconds);
+    return {
+        image: { modelSelection: selection("image"), options: { size: config.size, imageResolution: config.imageResolution, quality: config.quality } },
+        video: {
+            modelSelection: selection("video"),
+            options: {
+                size: config.size,
+                durationSeconds: Number.isFinite(seconds) && seconds > 0 ? seconds : undefined,
+                resolution: config.vquality,
+                generateAudio: config.videoGenerateAudio === "true",
+                watermark: config.videoWatermark === "true",
+            },
+        },
+        audio: { modelSelection: selection("audio"), options: { audioVoice: config.audioVoice || undefined, audioFormat: config.audioFormat || undefined, audioSpeed: config.audioSpeed || undefined } },
+    };
+}
 
 export function canvasDefaultsForMode(defaults: ProductionDefaults | undefined, mode: CanvasProductionDefaultsMode) {
     if (!defaults) return undefined;

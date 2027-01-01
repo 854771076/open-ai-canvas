@@ -52,7 +52,7 @@ export type CutClip = {
     grade?: CanvasColorGrade | null;
 };
 export type CutMusic = { asset: CutAsset; startMs: number; volume: number; fadeMs?: number; duckVoice?: boolean; track?: number; inMs?: number; outMs?: number };
-export type CutAudioLayer = { id: string; role: "voice" | "ambience"; asset: CutAsset; startMs: number; volume: number; track?: number; inMs?: number; outMs?: number };
+export type CutAudioLayer = { id: string; autoPlaced?: boolean; role: "voice" | "ambience"; asset: CutAsset; startMs: number; volume: number; track?: number; inMs?: number; outMs?: number };
 export type CutCue = {
     id: string;
     startMs: number;
@@ -80,6 +80,11 @@ export function cutAudioRange(track: { asset: CutAsset; inMs?: number; outMs?: n
     const inMs = Math.max(0, Math.min(limit, Math.round(track.inMs ?? 0)));
     const outMs = Math.max(inMs, Math.min(limit, Math.round(track.outMs ?? limit)));
     return { inMs, outMs, durationMs: outMs - inMs };
+}
+
+export function cutAudioDuration(cut: EpisodeCut) {
+    const tracks = [...(cut.audioLayers ?? []), ...(cut.music ? [cut.music] : [])];
+    return tracks.reduce((end, track) => Math.max(end, track.startMs + cutAudioRange(track).durationMs), 0);
 }
 
 function validCutAudioTrim(track: { asset: CutAsset; inMs?: number; outMs?: number }) {
@@ -238,7 +243,7 @@ export function initialCutOutMs(durationMs: number, contentDurationMs = 0) {
 }
 
 export function wholeClip(asset: CutAsset, id: string): CutClip {
-    if (!asset.durationMs || asset.kind === "image") throw new Error("图片或时长未知的素材不能直接加入主轨");
+    if (!asset.durationMs) throw new Error("时长未知的素材不能直接加入主轨");
     return { id, asset, inMs: 0, outMs: initialCutOutMs(asset.durationMs, asset.contentDurationMs), volume: 1, caption: "" };
 }
 
@@ -264,13 +269,17 @@ export function cutClipTrack(clip: CutClip) {
     return cutTrackValue(clip.track);
 }
 
+export function cutLayerTrack(layer: CutAudioLayer, index: number) {
+    return layer.track === undefined ? index + 1 : cutTrackValue(layer.track);
+}
+
 function materializeFreeClips(clips: CutClip[]) {
     const rows = cutLayout(clips);
     return clips.map((clip, index) => ({ ...clip, startMs: rows[index].start, gapBeforeMs: undefined }));
 }
 
 /** 按绝对起点重排，并在每条视频轨内从左到右把碰撞片段推到前一段结束处。 */
-function resolveFreeClips(clips: CutClip[]) {
+export function resolveFreeClips(clips: CutClip[]) {
     const byTrack = new Map<number, Array<{ clip: CutClip; index: number }>>();
     clips.forEach((clip, index) => {
         const track = cutClipTrack(clip);
@@ -408,15 +417,21 @@ export function applyCutEdit(project: EpisodeCut, edit: CutEdit): EpisodeCut {
     if (edit.type === "fps" || edit.type === "resolution") return { ...project };
     if (edit.type === "music") {
         if (edit.music && !validCutAudioTrim(edit.music)) return project;
-        return { ...project, music: edit.music };
+        return { ...project, music: edit.music, audioLayers: edit.music ? project.audioLayers?.filter((layer) => !layer.autoPlaced || layer.asset.id !== edit.music?.asset.id) : project.audioLayers };
     }
     if (edit.type === "audioLayer") {
         const layer = edit.layer;
         if (!Number.isSafeInteger(layer.startMs) || layer.startMs < 0 || !Number.isFinite(layer.volume) || layer.volume < 0 || layer.volume > 1 || !validCutAudioTrim(layer)) return project;
         const layers = project.audioLayers ?? [];
-        return { ...project, audioLayers: layers.some(({ id }) => id === layer.id) ? layers.map((item) => (item.id === layer.id ? layer : item)) : [...layers, layer] };
+        const previous = layers.find((item) => item.id === layer.id);
+        const moved = previous?.autoPlaced && (previous.startMs !== layer.startMs || previous.track !== layer.track);
+        const updated = moved ? { ...layer, autoPlaced: false } : layer;
+        return { ...project, audioLayers: previous ? layers.map((item) => (item.id === layer.id ? updated : item)) : [...layers.filter((item) => !item.autoPlaced || item.asset.id !== layer.asset.id), layer] };
     }
-    if (edit.type === "removeAudioLayer") return { ...project, audioLayers: project.audioLayers?.filter(({ id }) => id !== edit.id) };
+    if (edit.type === "removeAudioLayer") {
+        // 删除前固定隐式轨号，避免剩余片段因数组下标变化而并入手动指定的轨道。
+        return { ...project, audioLayers: project.audioLayers?.flatMap((layer, index) => (layer.id === edit.id ? [] : [{ ...layer, track: cutLayerTrack(layer, index) }])) };
+    }
     if (edit.type === "overlay") {
         const overlay = edit.overlay;
         if (

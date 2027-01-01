@@ -6,7 +6,7 @@ import { CutFilmstrip } from "./filmstrip";
 import { resolveCutDropTrack, snapCutTime, useCutTrackDrag, type CutDragPoint } from "./track-drag";
 
 type Layout = ReturnType<typeof cutLayout>;
-type CutLaneProps = { duration: number; disabled: boolean; anchors: number[]; onChange: (edit: CutEdit) => void; onSeek: (time: number) => void };
+type CutLaneProps = { duration: number; disabled: boolean; anchors: number[]; onChange: (edit: CutEdit) => void; onSeek: (time: number, id: string) => void };
 
 function CutTrimHandle({ clip, edge, start, end, duration, disabled, anchors, onChange, onSeek }: CutLaneProps & { clip: CutClip; edge: "inMs" | "outMs"; start: number; end: number }) {
     const gesture = useCutTrackDrag(disabled);
@@ -42,7 +42,7 @@ function CutTrimHandle({ clip, edge, start, end, duration, disabled, anchors, on
                 if (disabled || !event.isPrimary || event.button !== 0) return;
                 event.preventDefault();
                 event.currentTarget.focus({ preventScroll: true });
-                onSeek(start);
+                onSeek(start, clip.id);
                 gesture.begin(event, event.currentTarget.closest<HTMLElement>(".cut-picture-lane")!, {
                     preview: (point) => setGhost(trim(point)),
                     commit: (point) => commit(trim(point).value),
@@ -53,7 +53,7 @@ function CutTrimHandle({ clip, edge, start, end, duration, disabled, anchors, on
                 if (disabled || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
                 event.preventDefault();
                 event.stopPropagation();
-                onSeek(start);
+                onSeek(start, clip.id);
                 const step = ((speed * 1000) / CUT_FPS) * (event.shiftKey ? 10 : 1);
                 commit(event.key === "Home" ? min : event.key === "End" ? max : Math.round(Math.max(min, Math.min(max, clip[edge] + (event.key === "ArrowRight" ? step : -step)))));
             }}
@@ -101,7 +101,7 @@ export function CutPictureLane({ layout, activeId, storageKey, track, ...props }
                 const trackChanged = nextTrack !== cutClipTrack(clip);
                 button.focus({ preventScroll: true });
                 if (target !== start || trackChanged) onChange({ type: "position", id: clip.id, startMs: target, track: nextTrack });
-                onSeek(Math.max(0, Math.min(duration, target + grabOffset)));
+                onSeek(Math.max(0, Math.min(duration, target + grabOffset)), clip.id);
             },
             clear() {
                 setDragStart(null);
@@ -137,7 +137,7 @@ export function CutPictureLane({ layout, activeId, storageKey, track, ...props }
                                 event.currentTarget.focus({ preventScroll: true });
                                 const bounds = event.currentTarget.getBoundingClientRect();
                                 const offset = event.detail ? Math.round(((event.clientX - bounds.left) / bounds.width) * (end - start)) : 0;
-                                onSeek(start + Math.min(end - start - 1, Math.max(0, offset)));
+                                onSeek(start + Math.min(end - start - 1, Math.max(0, offset)), clip.id);
                             }}
                         >
                             <CutFilmstrip clip={clip} storageKey={storageKey} />

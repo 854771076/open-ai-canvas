@@ -433,7 +433,10 @@ func (s *Service) executeCloudAgentRuntimeTool(ctx context.Context, userID, runI
 		if !cloudAgentToolCallsEquivalent(expected, call) {
 			return nil, fmt.Errorf("工具调用 %q 与模型声明的工具调用不一致", call.ID)
 		}
-		state.Approval = nil
+		// TikHub 在外呼前已持久化占用标记，桥接重试不能清掉它再发起收费请求。
+		if state.Approval == nil || state.Approval.TikHubQuote == nil {
+			state.Approval = nil
+		}
 		err = s.advanceCloudAgentTool(run, &state, ctx)
 		if errors.Is(err, repository.ErrCreationConflict) {
 			time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)

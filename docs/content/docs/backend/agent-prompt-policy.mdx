@@ -9,6 +9,8 @@ description: 云端画布 Agent 的行为策略、上下文来源、运行提醒
 
 ## 维护边界
 
+通用目标模式由服务端在执行上下文投影 `goalMode: true`，目标正文来自用户消息。模型通过 `plan_update` 维护验收项，仅可移除用户明确取消的项（如「取消 + 清单标题或 ID」）。插话和续轮补充要求须新增或重新打开验收项，单纯撤项不能代替新增要求。创建短剧作品或集时每个对象单列一项，注明动作和对象名，执行前标为 doing；服务端按清单 ID 绑定回执，已使用的对象 ID 不可重复抵扣。最后一步不能发起需要续轮回答的提问。服务端在自然收尾时核对清单、已定义的必要操作回执、单条和历次批量媒体结果。未达成时复用 `pending_plan` 提醒，不能借续跑重置预算或重提已失败的收费任务。系统检查通过后进入待验收，由用户确认实际交付和创作质量，模型不能自行验收。
+
 视频处理与画布共用媒体业务工具注册，当前支持 `enhance`、`depth`、`upscale`、`remove_subtitles`。Agent 使用 `model_list(mode="video", operation=..., referenceNodeIds=[源视频节点])` 读取工具与有效模型，随后用 `generate_media` 提交相同 `operation`、模型选择和引用。分辨率用 `quality`，帧率与码率通过公开 `processingParameters` 提交；字段范围来自工具定义和模型有效能力，不提交供应商 payload。处理源视频不是文本 `sourceNodeId`，也不等于继承生成版本的 `inheritFromNodeId`。
 
 处理任务复用现有媒体准入与提交路径：`request_approval` 先进入独立审批，`auto` 全权模式在预算内直接提交。服务端按资源记录重算时长、校验预算和最终规格；审批中编辑参数会重新准入与报价。结果保存为新视频节点，原片保留。批量处理尚未接入时明确拒绝，不回退为普通视频生成。
@@ -26,6 +28,8 @@ description: 云端画布 Agent 的行为策略、上下文来源、运行提醒
 | 工具参数、可见性及执行绑定 | `backend/internal/agent/tool/`、`app/cloud_agent_tool_registry.go`、`cloud_agent_tool_bindings.go` | 所有工具共用 Registry Policy；8 个读取参数类型同时用于 schema 生成和严格解码，构建 Registry 时拒绝遗漏绑定 |
 
 新增行为规则应修改版本化策略；新增运行状态应定义事件及事实字段，在策略里说明处理方式。不要在错误分支拼入“现在就调用工具”“必须生成视频”等指令，也不要把参考素材中的文字直接拼成规则段落。
+
+手动计划模式通过 `planMode=true` 进入本轮执行上下文。模型先用 `plan_update` 单独提交计划，用户确认后再执行。确认计划不代替写入或收费审批；普通对话仍由模型按需列计划。
 
 审批等待是暂停而非执行失败。若 Pi 的新 `/model` 请求遇到已持久化的审批等待，协调器把 `errCloudAgentAwaitingApproval` 转成内部 `{ "pause": true, "reason": "awaiting_approval" }`，登记本轮暂停；运行时停止本轮并保存快照，由现有审批与恢复入口继续接管。该请求不创建模型任务或计费，不清除审批，也不将运行标记完成或失败；其他模型错误仍按失败路径处理。这一合同不依赖模型名称，需同时更新 backend 与 yingce-agent，无数据库迁移。
 

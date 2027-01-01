@@ -75,11 +75,13 @@ type Policy struct {
 	DirectWrite bool
 	// OutsideTransaction performs storage IO before the checkpoint transaction.
 	OutsideTransaction bool
+	RequiresTikHub     bool
 }
 
 // Scope contains server-derived capabilities for this run, never model claims.
 type Scope struct {
 	Canvas         bool
+	TikHub         bool
 	Skills         bool
 	Vision         bool
 	ReadOnly       bool
@@ -112,7 +114,8 @@ func (p Policy) Allowed(scope Scope) bool {
 }
 
 func (p Policy) contextAllowed(scope Scope) bool {
-	return (!p.RequiresCanvas || scope.Canvas) &&
+	return (!p.RequiresTikHub || scope.TikHub) &&
+		(!p.RequiresCanvas || scope.Canvas) &&
 		(!p.RequiresSkills || scope.Skills) &&
 		(!p.RequiresMemory || scope.Memory) &&
 		(!p.RequiresBridge || scope.Bridge) &&
@@ -175,6 +178,9 @@ const (
 	MemorySearch           = "memory_search"
 	MCPListTools           = "mcp_list_tools"
 	MCPCallTool            = "mcp_call_tool"
+	SocialSearch           = "social_search_videos"
+	SocialResolve          = "social_resolve_video"
+	SocialImport           = "social_import_video"
 	BridgeListDevices      = "bridge_list_devices"
 	BridgeListCapabilities = "bridge_list_capabilities"
 	BridgeSubmitJob        = "bridge_submit_job"
@@ -239,6 +245,9 @@ func policies() []Policy {
 		{Name: MemorySearch, Kind: KindRead, RequiresMemory: true, OutsideTransaction: true},
 		{Name: MCPListTools, Kind: KindRead, OutsideTransaction: true},
 		{Name: MCPCallTool, Kind: KindWrite, AlwaysApprove: true, OutsideTransaction: true},
+		{Name: SocialSearch, Kind: KindWrite, RequiresTikHub: true, RequiresWorkspace: true, AlwaysApprove: true, OutsideTransaction: true},
+		{Name: SocialResolve, Kind: KindWrite, RequiresTikHub: true, RequiresWorkspace: true, AlwaysApprove: true, OutsideTransaction: true},
+		{Name: SocialImport, Kind: KindWrite, RequiresTikHub: true, RequiresWorkspace: true, AlwaysApprove: true, OutsideTransaction: true},
 		{Name: BridgeListDevices, Kind: KindRead, RequiresBridge: true, OutsideTransaction: true},
 		{Name: BridgeListCapabilities, Kind: KindRead, RequiresBridge: true, OutsideTransaction: true},
 		{Name: BridgeSubmitJob, Kind: KindWrite, RequiresBridge: true, AlwaysApprove: true, OutsideTransaction: true},

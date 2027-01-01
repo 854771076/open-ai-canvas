@@ -178,6 +178,13 @@ export function applyAgentEvent(
                 ? {
                       ...current,
                       status: nextStatus || current.status,
+                      runtimeConnection: payload.runtimeConnection === "connected" || payload.runtimeConnection === "disconnected" ? payload.runtimeConnection : current.runtimeConnection,
+                      goalMode: Boolean(payload.goalMode ?? current.goalMode),
+                      planMode: Boolean(payload.planMode ?? current.planMode),
+                      goalVerified: payload.goalVerified === true,
+                      goalReady: payload.goalReady === true,
+                      goalCancelled: payload.goalCancelled === true,
+                      goalPrompt: typeof payload.goalPrompt === "string" ? payload.goalPrompt : current.goalPrompt,
                       updatedAt: event.createdAt,
                       revision: statusPayload.revision ?? 0,
                       cleanupPending: Boolean(statusPayload.cleanupPending),

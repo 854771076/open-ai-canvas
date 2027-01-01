@@ -7,7 +7,7 @@ import { assetCategoryLabel, type AssetCategory } from "@/lib/asset-category";
 import { type AssetKind } from "@/stores/use-asset-store";
 import { type AssetGridDensity, parseAssetGridDensity } from "./asset-grid-density";
 import { type Asset } from "@/stores/use-asset-store";
-import { type LucideIcon, FileText, Image as ImageIcon, Clapperboard, AudioLines, Box, UserRound, Mountain, Package, Layers, Shapes, ShieldCheck } from "lucide-react";
+import { type LucideIcon, FileText, FileIcon, Image as ImageIcon, Clapperboard, AudioLines, Box, UserRound, Mountain, Package, Layers, Shapes, ShieldCheck } from "lucide-react";
 
 export type LibraryAsset = Asset;
 
@@ -19,6 +19,7 @@ export const assetKindIcons: Record<LibraryAsset["kind"], LucideIcon> = {
     video: Clapperboard,
     audio: AudioLines,
     model: Box,
+    file: FileIcon,
     entity: UserRound,
 };
 
@@ -46,7 +47,7 @@ export function assetSummary(asset: LibraryAsset, audioSampleRate?: number) {
     if (asset.kind === "entity") return asset.category === "environment" || asset.category === "prop" ? String(asset.data.definition.description || "待生成图片") : characterAssetSummary(asset);
     if (asset.kind === "text") return asset.data.content;
     if (asset.kind === "audio") return [formatAssetClock(asset.data.durationMs) || formatAssetDuration(asset.data.durationMs), formatAudioSampleRate(audioSampleRate)].filter(Boolean).join(" · ");
-    if (asset.kind === "model") return `${asset.data.fileName} · ${formatBytes(asset.data.bytes)} · ${asset.data.mimeType}`;
+    if (asset.kind === "model" || asset.kind === "file") return `${asset.data.fileName} · ${formatBytes(asset.data.bytes)} · ${asset.data.mimeType}`;
     const tier = asset.kind === "video" ? videoResolutionTierLabel(asset.data.width, asset.data.height) : imageResolutionTierLabel(asset.data.width, asset.data.height);
     const spec = [tier, mediaAspectRatioLabel(asset.data.width, asset.data.height)].filter(Boolean).join(" · ");
     return spec || `尺寸未知 · ${formatBytes(asset.data.bytes)}`;
@@ -79,6 +80,7 @@ export function assetProjectLabel(asset: LibraryAsset) {
 }
 
 export function assetKindLabel(kind: AssetKind, category?: string) {
+    if (kind === "file") return "其他文件";
     if (kind === "entity" && (category === "environment" || category === "prop")) return `${assetCategoryLabel(category)}设定`;
     return kind === "image" ? "图片" : kind === "video" ? "视频" : kind === "audio" ? "音频" : kind === "model" ? "3D 模型" : kind === "entity" ? "角色" : "文本";
 }
@@ -87,6 +89,7 @@ export function assetDownloadLabel(asset: LibraryAsset) {
     if (asset.kind === "video") return "下载视频";
     if (asset.kind === "audio") return "下载音频";
     if (asset.kind === "model") return "下载模型";
+    if (asset.kind === "file") return "下载文件";
     return "下载图片";
 }
 

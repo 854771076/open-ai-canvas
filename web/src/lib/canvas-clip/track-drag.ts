@@ -32,6 +32,17 @@ export function useCutTrackDrag(disabled: boolean) {
         let moved = false;
         let frame: number | null = null;
         let lastFrameTime = 0;
+        let highlighted: HTMLElement | undefined;
+        function highlightTrack() {
+            const kind = lane.dataset.cutTrackKind;
+            if (!kind || !target.matches(".cut-block,.cut-music-block")) return;
+            const track = resolveCutDropTrack(lane, initialY, pointerClientY);
+            const next = track === null || track === Number(lane.dataset.cutTrackIndex) ? undefined : (scroller.querySelector<HTMLElement>(`[data-cut-track-kind="${kind}"][data-cut-track-index="${track}"]:not(.cut-lane-title)`) ?? undefined);
+            if (next === highlighted) return;
+            highlighted?.removeAttribute("data-track-target");
+            highlighted = next;
+            highlighted?.setAttribute("data-track-target", "true");
+        }
         suppressClick.current = false;
 
         function point(): CutDragPoint {
@@ -54,6 +65,7 @@ export function useCutTrackDrag(disabled: boolean) {
                 scroller.scrollLeft = nextScroll;
                 schedule();
             }
+            highlightTrack();
             actions.preview(point());
         }
         function move(next: PointerEvent) {
@@ -65,6 +77,7 @@ export function useCutTrackDrag(disabled: boolean) {
             schedule();
         }
         function clean() {
+            highlighted?.removeAttribute("data-track-target");
             cancel.current = null;
             if (frame !== null) window.cancelAnimationFrame(frame);
             target.removeEventListener("pointermove", move);
@@ -133,21 +146,27 @@ export function snapCutTime(value: number, min: number, max: number, anchors: nu
     return nearest;
 }
 
-/** 拖动 50% 轨道高度才切换轨道；超出最上/最下轨时返回相邻的新轨道编号。 */
+/** 按实际行框命中，避免轨道间距、滚动和不同轨高累积为落点偏差。 */
 export function resolveCutDropTrack(lane: HTMLElement, originY: number, pointerY: number) {
     const kind = lane.dataset.cutTrackKind;
     const current = Number(lane.dataset.cutTrackIndex);
     if (!kind || !Number.isInteger(current)) return null;
     const container = lane.closest(".cut-tracks") ?? document;
     const lanes = [...container.querySelectorAll<HTMLElement>(`[data-cut-track-kind="${kind}"]`)].filter((item) => !item.classList.contains("cut-lane-title")).sort((left, right) => left.getBoundingClientRect().top - right.getBoundingClientRect().top);
-    const originIndex = lanes.indexOf(lane);
-    if (originIndex < 0) return current;
-    const height = lane.getBoundingClientRect().height || 1;
-    const steps = Math.sign(pointerY - originY) * Math.floor(Math.abs(pointerY - originY) / height + 0.5);
-    if (!steps) return current;
-    const target = originIndex + steps;
-    if (target >= 0 && target < lanes.length) return Number(lanes[target].dataset.cutTrackIndex);
-    const tracks = lanes.map((item) => Number(item.dataset.cutTrackIndex)).filter(Number.isInteger);
-    if (!tracks.length) return current;
-    return target < 0 ? Math.max(...tracks) + 1 : Math.min(...tracks) - 1;
+    if (!lanes.includes(lane) || Math.abs(pointerY - originY) < 4) return current;
+    const first = lanes[0];
+    const last = lanes[lanes.length - 1];
+    if (pointerY < first.getBoundingClientRect().top - 6) return Number(first.dataset.cutTrackIndex) + 1;
+    if (pointerY > last.getBoundingClientRect().bottom + 6) return Number(last.dataset.cutTrackIndex) - 1;
+    let nearest = current;
+    let distance = Infinity;
+    for (const item of lanes) {
+        const rect = item.getBoundingClientRect();
+        const gap = Math.max(rect.top - pointerY, pointerY - rect.bottom, 0);
+        if (gap < distance) {
+            distance = gap;
+            nearest = Number(item.dataset.cutTrackIndex);
+        }
+    }
+    return nearest;
 }

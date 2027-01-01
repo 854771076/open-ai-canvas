@@ -25,7 +25,7 @@ func (s *Service) startResourceDeletionWorker(ctx context.Context) {
 		s.cleanupExpiredTeamAssetPublications()
 		s.cleanupStaleAnnouncementImageDrafts()
 		s.cleanupExpiredArchivedAssets()
-		s.cleanupDetachedResources()
+		cursor := s.cleanupDetachedResources(nil)
 		s.cleanupCloudAgentVideoCache()
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
@@ -42,7 +42,7 @@ func (s *Service) startResourceDeletionWorker(ctx context.Context) {
 					s.cleanupCanvasTransferSessions()
 					s.cleanupStaleAnnouncementImageDrafts()
 					s.cleanupExpiredArchivedAssets()
-					s.cleanupDetachedResources()
+					cursor = s.cleanupDetachedResources(cursor)
 					s.cleanupCloudAgentVideoCache()
 					lastPeriodicCleanup = time.Now()
 				}
@@ -63,16 +63,17 @@ func (s *Service) backfillTaskResourceReferences(ctx context.Context) {
 	}
 }
 
-func (s *Service) cleanupDetachedResources() {
+func (s *Service) cleanupDetachedResources(after *model.Resource) *model.Resource {
+	const batchSize = 500
 	now := time.Now()
 	candidates, err := s.repo.ResourceCleanupCandidates(
 		now.Add(-incompleteResourceRetention),
 		now.Add(-detachedReadyResourceRetention),
-		500,
+		batchSize, after,
 	)
 	if err != nil {
 		log.Printf("detached resource cleanup query failed: %v", err)
-		return
+		return after
 	}
 	byUser := map[string][]model.Resource{}
 	for _, resource := range candidates {
@@ -83,6 +84,12 @@ func (s *Service) cleanupDetachedResources() {
 			log.Printf("detached resource cleanup failed for user %s: %v", userID, err)
 		}
 	}
+	// 被长期引用的老资源不能一直占住首批；扫描到底后重新检查先前仍有引用的资源。
+	if len(candidates) == batchSize {
+		last := candidates[len(candidates)-1]
+		return &model.Resource{CreatedAt: last.CreatedAt, ID: last.ID}
+	}
+	return nil
 }
 
 func (s *Service) cleanupDetachedUserResources(userID string, candidates []model.Resource) error {

@@ -35,7 +35,7 @@ func TestObserveRealVideoTimestampsAndRanges(t *testing.T) {
 				end   *int64
 				want  []int64
 			}{
-				{"overview", 0, nil, []int64{0, 750, 1750}},
+				{"overview", 0, nil, []int64{0, 1000, 1750}},
 				{"detail", 500, ptr(1500), []int64{500, 1250}},
 			} {
 				t.Run(scenario.name, func(t *testing.T) {

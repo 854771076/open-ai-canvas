@@ -2,7 +2,7 @@
 name: {{siteName}}画布剪辑节点使用指南
 description: 用户要在画布剪辑已有视频、音频或图片素材，做多轨剪辑、字幕、配乐、画中画、转场、字卡、智能调色、声音分离并导出成片时先读：说明小影与 Canvas MCP 客户端用 canvas_cut_read/edit 读写时间线的真实合同、权限/幂等边界、剪辑节点内联编辑与全屏剪辑台的人工操作路线及本机导出验收。
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   author: {{siteName}}
   owner: yingce-system
   skillId: "yingce-canvas-cut-guide"
@@ -37,7 +37,7 @@ metadata:
 
 ### 1. 先发现节点，再读取真实剪辑稿
 
-1. 先用 `canvas_get_state` 找到 `type=cut` 的真实剪辑节点 ID；不要按标题猜 ID，也不要拿普通视频节点充当剪辑节点。没有剪辑节点时，让用户在画布新建并添加素材；工具不能创建剪辑节点或新增素材来源。
+1. 用 `canvas_get_state` 找到 `type=cut` 的真实节点。缺少节点时可 `create`，指定唯一新 nodeId。`create` 和 `import` 的 nodeSnapshotHash 必须使用最新 `canvas_get_state.snapshotHash`；sourceIds 为同画布已保存媒体节点 ID，图片默认 3 秒，音频独立上轨。不要把已导入音频再叠加一次。
 2. 调用 `canvas_cut_read(nodeId)`。成功结果包含 `nodeId`、`nodeTitle`、`nodeSnapshotHash`、`sources`、`clips`、`music`、`captions`、`cut` 与读取提示。
 3. 只能使用返回的真实 `sources[].id`、`clips[].id`、时间范围和素材时长。`sources` 是节点素材池，`clips` 是主轨片段；不要用素材文件名、数组序号或历史对话里的旧 ID 代替真实 ID。
 4. `nodeSnapshotHash` 只用于随后的 `canvas_cut_edit`；画布或节点被其他操作改变后会报 `stale_snapshot`，此时重新 `canvas_cut_read` 获取最新稿件，不覆盖他人修改。
@@ -48,7 +48,19 @@ metadata:
 
 | 动作 | 必填参数（除 nodeId、nodeSnapshotHash、action 外） | 语义与边界 |
 | --- | --- | --- |
-| `compose` | `sourceIds` | 用 `canvas_cut_read.sources` 中的视频素材 ID 按成片顺序重建主视频轨，1–32 个、不可重复、素材须为有效视频。**会替换现有主轨，并清空现有字幕、转场与标注**；若用户已有这些精修，不要用它覆盖，先确认取舍或改由用户在界面手工操作 |
+| `create` / `import` | `sourceIds`（新建可省略） | 仅这两项使用画布快照和媒体节点 ID；其余使用剪辑节点快照和素材池 ID |
+| `compose` | `sourceIds` | 用素材池内 1–32 个不同视频或图片 ID 重建主轨。**会替换现有主轨，并清空现有字幕、转场与标注**；先确认取舍 |
+| `music` / `voice` / `ambience` | 单个音频 `sourceIds`，独立轨另带 `newId` | 自动导入按配音顺排；指定用途后替换自动轨。更新同一素材保留未提供的起点、音量、裁剪。配乐可设 fadeMs、duckVoice。新建默认音量 1 |
+| `framing` / `framingKey` | `clipId`，关键帧另带 `sourceMs` | 源时间须在入出点内。scale 为 1 至 2，panX、panY 为 -1 至 1。删除关键帧用 preset=none |
+| `sourceAudio` | `clipId` 和至少一个开关 | matchLoudness 对齐响度，softenJoin 柔化接缝；保留原声时不要主动开启 |
+| `lut` | `intensity` | 调节已上传 LUT 强度（0 至 1），新文件由用户选择 |
+| `overlay` | 单个视频 `sourceIds`、`newId` | 画中画 startMs、durationMs、scale、preset（tl/tr/bl/br） |
+| `cue` / `text` / `annotation` | `newId`、`text`、`startMs`，前两者加 `durationMs` | 字幕可加 translation；文字可用 text-default、text-highlight 等 preset；标注不参与渲染 |
+| `deleteItem` | `preset`、`newId` | 删除 audioLayers、overlays、captions、texts、annotations 中对应 ID 的项；music 不需要 ID |
+| `transition` | 后段 `clipId`、`preset`、`durationMs` | 连续相邻主轨，时长不超较短段一半；dissolve、push、fadeblack、fadewhite、wipeleft、wiperight；none 移除。重读核对字幕、音轨等绝对时间 |
+| `grade` | brightness、contrast、saturate、hueRotate 按需填写 | 默认全片，指定 clipId 只改该片段；preset=none 清除 |
+| `settings` | 按需填写 | fps、resolution、ratio、bilingual、字幕样式 preset（default、highlight、movie 等） |
+| `request` | `preset` | transcribe、mix、exportVideo、exportAudio；separate、smartSplit、roughCut 另需 clipId。按顺序排队，用户在全屏剪辑台逐项确认。重读 cut.agentRequest、cut.agentQueue 与 cut.agentResults，按 id 核对 completed、failed、cancelled；不得把登记说成执行成功 |
 | `trim` | `clipId`、`inMs`、`outMs` | 设置片段的源素材入出点；`inMs>=0`、`outMs>inMs`、片段时长至少 100 毫秒且 `outMs` 不超过素材时长 |
 | `split` | `clipId`、`offsetMs`、`newId` | 在当前片段入点之后 `offsetMs` 毫秒处拆成两段；`offsetMs>=100`，拆分后两侧各至少 100 毫秒，`newId` 必须唯一 |
 | `move` | `clipId`、`toIndex` | 把片段移动到从 0 开始的当前片段序号，目标必须落在当前片段范围内 |
@@ -63,8 +75,7 @@ metadata:
 - 写入属于画布写操作：`read_only` 不暴露写工具；`request_approval` 按工具与审批合同先向用户展示准确变更并获批准；`auto` 在权限、归属、预算和策略范围内执行。不要口头豁免审批。
 - 成功回执包含 `committed=true`、`nodeSnapshotHash`、`action` 和“继续修改前重新读取”的提示。**每次成功后必须重新调用 `canvas_cut_read` 核对真实结果**；提交成功不等于画面节奏或成片质量已验收。
 - `not_found`、`invalid_value`、`duplicate`、`stale_snapshot`、权限不足或冲突都表示未完成。不要换一个 ID 重试掩盖错误；按回执让用户补素材、澄清顺序或重新读取。
-- 工具不能向素材池新增来源。需要加入新的本地文件或画布媒体时，让用户先在节点界面「添加素材」或接入已有媒体，再重新读取；`compose` 只能使用素材池中已经存在的视频来源。
-- 转场、智能调色、文本/画中画、配乐/混音、字幕轨识别/样式/双语、声音分离、输出渲染和下载不在 `canvas_cut_edit` 的动作内。用户要求这些效果时，明确区分“小影已写入的时间线编辑”和“需要用户在浏览器界面继续完成并验收的效果”。
+- 本机文件由用户选择或拖入；已有画布媒体用 `import`。新增独立轨道项用唯一 newId，编辑或删除用原 ID。字幕已有独立轨时用 cue，不用 caption。请求语音识别和声音分离前说明需要上传音频。
 - 全屏剪辑台底部的 AI 输入会把用户指令连同当前选中剪辑节点预填给小影，并关闭剪辑台回到画布对话。收到这类请求时同样先 `canvas_get_state` 与 `canvas_cut_read` 确认真实节点、`sourceId` 与 `clipId`；多个视频拼接可用 `compose`，其他动作按上表选择。用户没有指定入出点或效果时沿用现有素材范围，不擅自清空已有字幕、转场或标注。
 
 ### 3. 外部 MCP 客户端调用
